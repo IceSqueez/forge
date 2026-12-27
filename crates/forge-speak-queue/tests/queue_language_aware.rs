@@ -16,6 +16,7 @@ use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::{EngineId, TtsVoice, VoiceGender, VoiceId};
 use forge_tts_core::TtsRegistry;
 use forge_tts_pipeline::{OutputConfig, PipelineConfig};
+use rstest::rstest;
 
 use crate::common::{FakeFactory, make_deps, outcome_of, recording_bus, recording_sink, request};
 use forge_events::test_support::CapturingPublisher;
@@ -128,46 +129,94 @@ async fn narrowed_voice_for(
         .unwrap_or_else(|| panic!("no speak.started for {text:?} reported a detected language"))
 }
 
-#[tokio::test]
-async fn a_detected_language_picks_the_voice_that_speaks_it_for_the_same_viewer() {
-    let (handle, mut stream, bus, _pipeline) = spawn_bilingual_queue(true);
+mod detected_language {
+    use super::*;
 
-    let (uk_lang, uk_voice, uk_confidence) =
+    #[rstest]
+    #[case::ukrainian(UKRAINIAN, "uk", "poly-uk")]
+    #[case::english(ENGLISH, "en", "poly-en")]
+    #[tokio::test]
+    async fn picks_voice_speaking_it(
+        #[case] text: &str,
+        #[case] expected_language: &str,
+        #[case] expected_voice: &str,
+    ) {
+        let (handle, mut stream, bus, _pipeline) = spawn_bilingual_queue(true);
+
+        let (language, voice, _) = narrowed_voice_for(&handle, &mut stream, &bus, text).await;
+
+        assert_eq!(
+            (language.as_str(), voice.as_str()),
+            (expected_language, expected_voice)
+        );
+    }
+
+    #[tokio::test]
+    async fn switches_voice_with_message_language_for_same_viewer() {
+        let (handle, mut stream, bus, _pipeline) = spawn_bilingual_queue(true);
         narrowed_voice_for(&handle, &mut stream, &bus, UKRAINIAN).await;
-    assert_eq!(uk_lang, "uk");
-    assert_eq!(uk_voice, "poly-uk");
-    assert!(
-        uk_confidence >= REPORTED_CONFIDENCE_FLOOR,
-        "a reported detection must clear the confidence floor, got {uk_confidence}"
-    );
 
-    let (en_lang, en_voice, _) = narrowed_voice_for(&handle, &mut stream, &bus, ENGLISH).await;
-    assert_eq!(en_lang, "en");
-    assert_eq!(
-        en_voice, "poly-en",
-        "the same viewer must switch voices with the message language"
-    );
+        let (_, voice, _) = narrowed_voice_for(&handle, &mut stream, &bus, ENGLISH).await;
+
+        assert_eq!(
+            voice, "poly-en",
+            "the same viewer must switch voices with the message language"
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_confidence_at_or_above_floor() {
+        let (handle, mut stream, bus, _pipeline) = spawn_bilingual_queue(true);
+
+        let (_, _, confidence) = narrowed_voice_for(&handle, &mut stream, &bus, UKRAINIAN).await;
+
+        assert!(
+            confidence >= REPORTED_CONFIDENCE_FLOOR,
+            "a reported detection must clear the confidence floor, got {confidence}"
+        );
+    }
 }
 
-#[tokio::test]
-async fn toggling_the_preset_on_and_back_off_starts_and_stops_reporting_a_language() {
-    let (handle, mut stream, bus, pipeline) = spawn_bilingual_queue(false);
+mod language_aware_preset {
+    use super::*;
 
-    speak_and_settle(&handle, &mut stream, request("nova", UKRAINIAN)).await;
-    assert!(
-        language_of_last_started(&bus, UKRAINIAN).payload["detected_language"].is_null(),
-        "the preset is off, so nothing may be detected"
-    );
+    #[tokio::test]
+    async fn reports_no_language_when_off() {
+        let (handle, mut stream, bus, _pipeline) = spawn_bilingual_queue(false);
 
-    pipeline.swap(config_with(true));
-    speak_and_settle(&handle, &mut stream, request("nova", ENGLISH)).await;
-    let (lang, _, _) = narrowed_voice_for(&handle, &mut stream, &bus, UKRAINIAN).await;
-    assert_eq!(lang, "uk", "flipping the preset on must build a detector");
+        speak_and_settle(&handle, &mut stream, request("nova", UKRAINIAN)).await;
 
-    pipeline.swap(config_with(false));
-    speak_and_settle(&handle, &mut stream, request("nova", ENGLISH)).await;
-    assert!(
-        language_of_last_started(&bus, ENGLISH).payload["detected_language"].is_null(),
-        "flipping the preset back off must stop reporting a language"
-    );
+        assert!(
+            language_of_last_started(&bus, UKRAINIAN).payload["detected_language"].is_null(),
+            "the preset is off, so nothing may be detected"
+        );
+    }
+
+    #[tokio::test]
+    async fn builds_detector_when_switched_on_live() {
+        let (handle, mut stream, bus, pipeline) = spawn_bilingual_queue(false);
+
+        pipeline.swap(config_with(true));
+        speak_and_settle(&handle, &mut stream, request("nova", ENGLISH)).await;
+        let (language, _, _) = narrowed_voice_for(&handle, &mut stream, &bus, UKRAINIAN).await;
+
+        assert_eq!(
+            language, "uk",
+            "flipping the preset on must build a detector"
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_reporting_language_when_switched_off_live() {
+        let (handle, mut stream, bus, pipeline) = spawn_bilingual_queue(true);
+        narrowed_voice_for(&handle, &mut stream, &bus, UKRAINIAN).await;
+
+        pipeline.swap(config_with(false));
+        speak_and_settle(&handle, &mut stream, request("nova", ENGLISH)).await;
+
+        assert!(
+            language_of_last_started(&bus, ENGLISH).payload["detected_language"].is_null(),
+            "flipping the preset back off must stop reporting a language"
+        );
+    }
 }

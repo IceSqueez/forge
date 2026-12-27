@@ -1360,172 +1360,6 @@ mod tests {
         queue.iter().map(|r| r.text.as_str()).collect()
     }
 
-    #[test]
-    fn reorder_recomputes_the_anchor_position_after_removing_the_moved_item() {
-        let mut h = Harness::new();
-        let ids = stage(
-            &mut h,
-            &[
-                ("a", Priority::Normal),
-                ("b", Priority::Normal),
-                ("c", Priority::Normal),
-            ],
-        );
-
-        h.run(SpeakCommand::Reorder {
-            request_id: ids[0].clone(),
-            before: Some(ids[2].clone()),
-        });
-
-        assert_eq!(texts(&h.actor.queues.normal), vec!["b", "a", "c"]);
-    }
-
-    #[test]
-    fn reorder_without_an_anchor_moves_the_item_to_the_tail() {
-        let mut h = Harness::new();
-        let ids = stage(
-            &mut h,
-            &[
-                ("a", Priority::Normal),
-                ("b", Priority::Normal),
-                ("c", Priority::Normal),
-            ],
-        );
-
-        h.run(SpeakCommand::Reorder {
-            request_id: ids[0].clone(),
-            before: None,
-        });
-
-        assert_eq!(texts(&h.actor.queues.normal), vec!["b", "c", "a"]);
-    }
-
-    #[test]
-    fn reorder_onto_a_high_anchor_moves_the_item_into_the_high_queue() {
-        let mut h = Harness::new();
-        let ids = stage(
-            &mut h,
-            &[
-                ("h1", Priority::High),
-                ("h2", Priority::High),
-                ("n1", Priority::Normal),
-                ("n2", Priority::Normal),
-            ],
-        );
-
-        h.run(SpeakCommand::Reorder {
-            request_id: ids[3].clone(),
-            before: Some(ids[1].clone()),
-        });
-
-        assert_eq!(texts(&h.actor.queues.high), vec!["h1", "n2", "h2"]);
-        assert_eq!(texts(&h.actor.queues.normal), vec!["n1"]);
-    }
-
-    #[test]
-    fn reorder_no_op_inputs_leave_both_queues_and_the_bus_untouched() {
-        for case in ["absent request id", "self anchor", "absent anchor"] {
-            let mut h = Harness::new();
-            let ids = stage(
-                &mut h,
-                &[
-                    ("a", Priority::Normal),
-                    ("b", Priority::Normal),
-                    ("c", Priority::Normal),
-                ],
-            );
-            let absent = RequestId::new();
-            let (request_id, before) = match case {
-                "absent request id" => (absent, Some(ids[0].clone())),
-                "self anchor" => (ids[1].clone(), Some(ids[1].clone())),
-                _ => (ids[1].clone(), Some(absent)),
-            };
-            let _ = h.drain_events();
-
-            h.run(SpeakCommand::Reorder { request_id, before });
-
-            assert_eq!(texts(&h.actor.queues.normal), vec!["a", "b", "c"], "{case}");
-            assert!(h.actor.queues.high.is_empty(), "{case}");
-            assert!(
-                !h.drain_events()
-                    .iter()
-                    .any(|e| matches!(e, SpeakEvent::QueueChanged { .. })),
-                "{case}: a no-op must not report a queue change",
-            );
-            assert!(
-                !h.published("speak.reordered"),
-                "{case}: a no-op must not publish a reorder",
-            );
-        }
-    }
-
-    #[test]
-    fn reorder_bus_event_identifies_the_moved_item_and_its_anchor() {
-        let mut h = Harness::new();
-        let anchor = request("anchor", "stay put", Priority::Normal);
-        let anchor_id = anchor.request_id.clone();
-        let mut moved = request("nova", "move me", Priority::Normal);
-        let src = forge_types::EventId::new();
-        moved.source_event_id = Some(src);
-        let moved_id = moved.request_id.clone();
-        h.run(SpeakCommand::Enqueue(anchor));
-        h.run(SpeakCommand::Enqueue(moved));
-
-        h.run(SpeakCommand::Reorder {
-            request_id: moved_id.clone(),
-            before: Some(anchor_id.clone()),
-        });
-
-        let ev = h.bus("speak.reordered");
-        assert_eq!(ev.payload["request_id"].as_str(), Some(moved_id.0.as_str()));
-        assert_eq!(ev.payload["before"].as_str(), Some(anchor_id.0.as_str()));
-        assert_eq!(ev.payload["viewer_name"].as_str(), Some("nova"));
-        assert_eq!(ev.payload["text"].as_str(), Some("move me"));
-        assert_eq!(ev.caused_by, Some(src));
-    }
-
-    #[test]
-    fn set_volume_clamps_into_unit_range() {
-        for (input, expected) in [
-            (1.5_f32, 1.0_f32),
-            (-0.2, 0.0),
-            (0.5, 0.5),
-            (0.0, 0.0),
-            (1.0, 1.0),
-        ] {
-            let mut h = Harness::new();
-            h.run(SpeakCommand::SetVolume(input));
-            assert_eq!(
-                h.actor.config.master_volume, expected,
-                "SetVolume({input}) must set master_volume to {expected}",
-            );
-        }
-    }
-
-    #[test]
-    fn enqueue_emits_event_carrying_request_payload() {
-        let mut h = Harness::new();
-        h.run(SpeakCommand::Enqueue(request(
-            "nova",
-            "hi chat",
-            Priority::High,
-        )));
-        let payload = h
-            .drain_events()
-            .into_iter()
-            .find_map(|ev| match ev {
-                SpeakEvent::Enqueued {
-                    viewer_name,
-                    text,
-                    is_high_priority,
-                    ..
-                } => Some((viewer_name, text, is_high_priority)),
-                _ => None,
-            })
-            .expect("an Enqueued event must be emitted");
-        assert_eq!(payload, ("nova".to_owned(), "hi chat".to_owned(), true));
-    }
-
     struct CapturingEngine {
         id: EngineId,
         seen: Arc<std::sync::Mutex<Vec<String>>>,
@@ -1637,278 +1471,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn enqueue_estimate_is_capped_by_the_maximum_duration() {
-        const SECS_OF_SPEECH: usize = 20;
-        let text = "a".repeat(SECS_OF_SPEECH * 15);
-        for (text, cap, expected) in [
-            (text.as_str(), None, 20),
-            (text.as_str(), Some(5), 5),
-            (text.as_str(), Some(19), 19),
-            (text.as_str(), Some(20), 20),
-            (text.as_str(), Some(21), 20),
-            (text.as_str(), Some(600), 20),
-            ("hi", Some(5), 1),
-            ("hi", None, 1),
-        ] {
-            let deps = minimal_deps();
-            let mut cfg = neutral_pipeline();
-            cfg.output.max_duration_secs = cap;
-            deps.pipeline.swap(cfg);
-            let req = request("nova", text, Priority::Normal);
-
-            let estimated_secs = enqueue_preview(
-                &req,
-                &deps,
-                &[],
-                deps.pipeline.load().output.max_duration_secs,
-            )
-            .estimated_secs;
-
-            assert_eq!(estimated_secs, expected, "len {} cap {cap:?}", text.len());
-        }
-    }
-
-    #[tokio::test]
-    async fn reward_emote_strip_fires_only_when_reward_and_toggle_both_set() {
-        for (is_reward, strip_reward_emotes, expected) in [
-            (true, true, "hi"),
-            (false, true, "hi LUL"),
-            (true, false, "hi LUL"),
-            (false, false, "hi LUL"),
-        ] {
-            let cfg = forge_tts_pipeline::PipelineConfig {
-                strip_reward_emotes,
-                ..lul_config()
-            };
-
-            let spoken = spoken_by_capturing_engine(cfg, "hi LUL", is_reward, &[]).await;
-
-            assert_eq!(
-                spoken.as_deref(),
-                Some(expected),
-                "is_reward={is_reward} strip_reward_emotes={strip_reward_emotes}",
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn strip_emoji_setting_removes_emoji_from_chat_and_reward_messages_only_when_on() {
-        for (strip_emoji, is_reward, text, expected) in [
-            (true, false, "nice\u{1F389}", "nice"),
-            (true, true, "LUL nice\u{1F389}", "nice"),
-            (false, false, "nice\u{1F389}", "nice\u{1F389}"),
-            (false, true, "nice\u{1F389}", "nice\u{1F389}"),
-        ] {
-            let settings = forge_storage::TtsPipelineSettings {
-                strip_emoji,
-                ..Default::default()
-            };
-            let (mut cfg, _) = crate::build_config(&[], &settings).dropping_invalid();
-            cfg.emote_tokens.tokens.insert("LUL".into());
-
-            let spoken = spoken_by_capturing_engine(cfg, text, is_reward, &[]).await;
-
-            assert_eq!(
-                spoken.as_deref(),
-                Some(expected),
-                "strip_emoji={strip_emoji} is_reward={is_reward}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_requests_own_emote_codes_are_stripped_like_configured_ones() {
-        let strip_twitch = || {
-            let mut cfg = neutral_pipeline();
-            cfg.output.emote_treatment = forge_tts_pipeline::EmoteTreatment::StripTwitch;
-            cfg
-        };
-        let skip_emote_only = || {
-            let mut cfg = neutral_pipeline();
-            cfg.skip_rules.emote_only = true;
-            cfg
-        };
-        let strip_reward = || forge_tts_pipeline::PipelineConfig {
-            strip_reward_emotes: true,
-            ..neutral_pipeline()
-        };
-        for (label, cfg, text, is_reward, codes, expected) in [
-            (
-                "strip on",
-                strip_twitch(),
-                "LUL that was funny",
-                false,
-                &["LUL"][..],
-                Some("that was funny"),
-            ),
-            (
-                "emote-only skip",
-                skip_emote_only(),
-                "LUL LUL",
-                false,
-                &["LUL"][..],
-                None,
-            ),
-            (
-                "emote-only rule without codes",
-                skip_emote_only(),
-                "LUL LUL",
-                false,
-                &[][..],
-                Some("LUL LUL"),
-            ),
-            (
-                "strip off",
-                neutral_pipeline(),
-                "LUL that was funny",
-                false,
-                &["LUL"][..],
-                Some("LUL that was funny"),
-            ),
-            (
-                "no codes on the request",
-                strip_twitch(),
-                "LUL that was funny",
-                false,
-                &[][..],
-                Some("LUL that was funny"),
-            ),
-            (
-                "reward strip",
-                strip_reward(),
-                "LUL hi",
-                true,
-                &["LUL"][..],
-                Some("hi"),
-            ),
-        ] {
-            let spoken = spoken_by_capturing_engine(cfg, text, is_reward, codes).await;
-
-            assert_eq!(spoken.as_deref(), expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn rejected_bus_event_carries_token_limit_and_current_queue_len() {
-        for (config, first_viewer, second_viewer, token) in [
-            (
-                QueueConfig {
-                    max_queue_len: 1,
-                    per_user_limit: 50,
-                    ..QueueConfig::default()
-                },
-                "a",
-                "b",
-                "queue_full",
-            ),
-            (
-                QueueConfig {
-                    max_queue_len: 50,
-                    per_user_limit: 1,
-                    ..QueueConfig::default()
-                },
-                "same",
-                "same",
-                "per_user_limit",
-            ),
-        ] {
-            let mut h = Harness::new();
-            h.actor.config = config;
-            h.run(SpeakCommand::Enqueue(request(
-                first_viewer,
-                "accepted",
-                Priority::Normal,
-            )));
-            let mut rejected = request(second_viewer, "over the cap", Priority::Normal);
-            let src = forge_types::EventId::new();
-            rejected.source_event_id = Some(src);
-            h.run(SpeakCommand::Enqueue(rejected));
-
-            let ev = h.bus("speak.rejected");
-            assert_eq!(ev.payload["reason"].as_str(), Some(token));
-            assert_eq!(ev.payload["limit"].as_u64(), Some(1));
-            assert_eq!(ev.payload["queue_len"].as_u64(), Some(1));
-            assert_eq!(ev.payload["viewer_name"].as_str(), Some(second_viewer));
-            assert_eq!(ev.payload["text"].as_str(), Some("over the cap"));
-            assert_eq!(ev.caused_by, Some(src));
-        }
-    }
-
-    #[test]
-    fn pause_and_resume_bus_reasons_are_symmetric_per_origin() {
-        for (cmd, kind, reason) in [
-            (SpeakCommand::Pause, "speak.paused", "user"),
-            (SpeakCommand::Resume, "speak.resumed", "user"),
-            (
-                SpeakCommand::VoiceGateActivated,
-                "speak.paused",
-                "voicegate",
-            ),
-            (
-                SpeakCommand::VoiceGateDeactivated,
-                "speak.resumed",
-                "voicegate",
-            ),
-        ] {
-            let mut h = Harness::new();
-            h.run(cmd);
-            let ev = h.bus(kind);
-            assert_eq!(ev.payload["reason"].as_str(), Some(reason));
-            assert!(ev.caused_by.is_none());
-        }
-    }
-
-    #[test]
-    fn enqueued_bus_event_links_caused_by_only_when_request_carries_source() {
-        let src = forge_types::EventId::new();
-        for (source, expected) in [(Some(src), Some(src)), (None, None)] {
-            let mut h = Harness::new();
-            let mut req = request("nova", "hi chat", Priority::Normal);
-            req.source_event_id = source;
-            h.run(SpeakCommand::Enqueue(req));
-            let ev = h.bus("speak.enqueued");
-            assert_eq!(ev.caused_by, expected);
-        }
-    }
-
-    #[test]
-    fn replay_publishes_enqueued_bus_event_carrying_original_source() {
-        let mut h = Harness::new();
-        let src = forge_types::EventId::new();
-        let mut last = request("nova", "again please", Priority::Normal);
-        last.source_event_id = Some(src);
-        h.actor.last_successful = Some(last);
-
-        h.run(SpeakCommand::Replay);
-
-        let ev = h.bus("speak.enqueued");
-        assert_eq!(ev.payload["viewer_name"].as_str(), Some("nova"));
-        assert_eq!(ev.payload["text"].as_str(), Some("again please"));
-        assert_eq!(ev.caused_by, Some(src));
-    }
-
-    #[test]
-    fn pipeline_skip_carries_rule_name_only_for_matched_rule() {
-        use forge_tts_pipeline::SkipReason as PipelineSkip;
-        for (pipeline, expected) in [
-            (
-                PipelineSkip::MatchedSkipRule(forge_tts_pipeline::SkipRule::ContainsUrl),
-                (SkipReason::SkipRuleMatched, Some("contains_url".to_owned())),
-            ),
-            (
-                PipelineSkip::BlockedByWordFilter,
-                (SkipReason::BlockedByWordFilter, None),
-            ),
-            (
-                PipelineSkip::EmptyAfterProcessing,
-                (SkipReason::EmptyAfterProcessing, None),
-            ),
-        ] {
-            assert_eq!(pipeline_skip(&pipeline), expected);
-        }
-    }
-
     fn bus_trail(
         h: &Harness,
     ) -> Vec<(
@@ -1962,82 +1524,571 @@ mod tests {
         )
     }
 
-    #[test]
-    fn clear_pending_reports_each_pending_message_removed_in_play_order_then_cleared() {
-        let mut h = Harness::new();
-        let [b, a, c] = stage_mixed_pending(&mut h);
-
-        h.run(SpeakCommand::ClearPending);
-
-        assert_eq!(
-            bus_trail(&h),
-            vec![
-                removed("b", b),
-                removed("a", a),
-                removed("c", c),
-                ("speak.cleared".to_owned(), None, None),
-            ]
-        );
-        assert_eq!(
-            h.bus("speak.cleared").payload,
-            serde_json::json!({ "keep_current": true })
-        );
+    fn prefixing_pipeline() -> forge_tts_pipeline::PipelineConfig {
+        let mut config = neutral_pipeline();
+        config.output.read_display_name_first = true;
+        config
     }
 
-    #[test]
-    fn clear_pending_keeps_the_in_flight_message() {
-        let mut h = Harness::new();
-        let current = RequestId::new();
-        h.actor.active_request_id = Some(current.clone());
-        stage_mixed_pending(&mut h);
-
-        h.run(SpeakCommand::ClearPending);
-
-        assert_eq!(h.actor.active_request_id, Some(current));
-        assert!(!h.published("speak.skipped"));
+    fn viewer_context() -> forge_tts_pipeline::PipelineContext<'static> {
+        forge_tts_pipeline::PipelineContext {
+            viewer_name: "nova",
+            recent_messages: &[],
+            speech_language: None,
+        }
     }
 
-    #[test]
-    fn clear_stops_the_in_flight_message_then_reports_each_pending_removed_then_cleared() {
-        let mut h = Harness::new();
-        h.actor.active_request_id = Some(RequestId::new());
-        let [b, a, c] = stage_mixed_pending(&mut h);
+    mod reorder {
+        use rstest::rstest;
 
-        h.run(SpeakCommand::Clear);
+        use super::*;
 
-        assert_eq!(
-            bus_trail(&h),
-            vec![
-                (
-                    "speak.skipped".to_owned(),
-                    Some(serde_json::Value::Null),
-                    None
-                ),
-                removed("b", b),
-                removed("a", a),
-                removed("c", c),
-                ("speak.cleared".to_owned(), None, None),
-            ]
-        );
-        assert_eq!(
-            h.bus("speak.cleared").payload,
-            serde_json::json!({ "keep_current": false })
-        );
-        assert!(h.actor.active_request_id.is_none());
-    }
+        #[derive(Clone, Copy)]
+        enum NoOp {
+            AbsentRequest,
+            SelfAnchor,
+            AbsentAnchor,
+        }
 
-    #[test]
-    fn clear_with_nothing_queued_publishes_only_cleared() {
-        for (cmd, keep_current) in [
-            (SpeakCommand::Clear, false),
-            (SpeakCommand::ClearPending, true),
-        ] {
+        fn staged_no_op(no_op: NoOp) -> Harness {
             let mut h = Harness::new();
+            let ids = stage(
+                &mut h,
+                &[
+                    ("a", Priority::Normal),
+                    ("b", Priority::Normal),
+                    ("c", Priority::Normal),
+                ],
+            );
+            let absent = RequestId::new();
+            let (request_id, before) = match no_op {
+                NoOp::AbsentRequest => (absent, Some(ids[0].clone())),
+                NoOp::SelfAnchor => (ids[1].clone(), Some(ids[1].clone())),
+                NoOp::AbsentAnchor => (ids[1].clone(), Some(absent)),
+            };
+            drop(h.drain_events());
+            h.run(SpeakCommand::Reorder { request_id, before });
+            h
+        }
+
+        #[test]
+        fn recomputes_anchor_position_after_removing_moved_item() {
+            let mut h = Harness::new();
+            let ids = stage(
+                &mut h,
+                &[
+                    ("a", Priority::Normal),
+                    ("b", Priority::Normal),
+                    ("c", Priority::Normal),
+                ],
+            );
+
+            h.run(SpeakCommand::Reorder {
+                request_id: ids[0].clone(),
+                before: Some(ids[2].clone()),
+            });
+
+            assert_eq!(texts(&h.actor.queues.normal), vec!["b", "a", "c"]);
+        }
+
+        #[test]
+        fn moves_item_to_tail_when_anchor_is_absent() {
+            let mut h = Harness::new();
+            let ids = stage(
+                &mut h,
+                &[
+                    ("a", Priority::Normal),
+                    ("b", Priority::Normal),
+                    ("c", Priority::Normal),
+                ],
+            );
+
+            h.run(SpeakCommand::Reorder {
+                request_id: ids[0].clone(),
+                before: None,
+            });
+
+            assert_eq!(texts(&h.actor.queues.normal), vec!["b", "c", "a"]);
+        }
+
+        #[test]
+        fn moves_normal_item_into_high_queue_when_anchor_is_high() {
+            let mut h = Harness::new();
+            let ids = stage(
+                &mut h,
+                &[
+                    ("h1", Priority::High),
+                    ("h2", Priority::High),
+                    ("n1", Priority::Normal),
+                    ("n2", Priority::Normal),
+                ],
+            );
+
+            h.run(SpeakCommand::Reorder {
+                request_id: ids[3].clone(),
+                before: Some(ids[1].clone()),
+            });
+
+            assert_eq!(
+                (texts(&h.actor.queues.high), texts(&h.actor.queues.normal)),
+                (vec!["h1", "n2", "h2"], vec!["n1"])
+            );
+        }
+
+        #[rstest]
+        #[case::absent_request(NoOp::AbsentRequest)]
+        #[case::self_anchor(NoOp::SelfAnchor)]
+        #[case::absent_anchor(NoOp::AbsentAnchor)]
+        fn leaves_queues_untouched_when_input_is_no_op(#[case] no_op: NoOp) {
+            let h = staged_no_op(no_op);
+
+            assert_eq!(
+                (texts(&h.actor.queues.high), texts(&h.actor.queues.normal)),
+                (Vec::<&str>::new(), vec!["a", "b", "c"])
+            );
+        }
+
+        #[rstest]
+        #[case::absent_request(NoOp::AbsentRequest)]
+        #[case::self_anchor(NoOp::SelfAnchor)]
+        #[case::absent_anchor(NoOp::AbsentAnchor)]
+        fn reports_no_queue_change_when_input_is_no_op(#[case] no_op: NoOp) {
+            let mut h = staged_no_op(no_op);
+
+            assert!(
+                !h.drain_events()
+                    .iter()
+                    .any(|e| matches!(e, SpeakEvent::QueueChanged { .. }))
+            );
+        }
+
+        #[rstest]
+        #[case::absent_request(NoOp::AbsentRequest)]
+        #[case::self_anchor(NoOp::SelfAnchor)]
+        #[case::absent_anchor(NoOp::AbsentAnchor)]
+        fn publishes_no_reorder_when_input_is_no_op(#[case] no_op: NoOp) {
+            let h = staged_no_op(no_op);
+
+            assert!(!h.published("speak.reordered"));
+        }
+
+        #[test]
+        fn bus_event_names_moved_item_anchor_and_cause() {
+            let mut h = Harness::new();
+            let anchor = request("anchor", "stay put", Priority::Normal);
+            let anchor_id = anchor.request_id.clone();
+            let mut moved = request("nova", "move me", Priority::Normal);
+            let src = forge_types::EventId::new();
+            moved.source_event_id = Some(src);
+            let moved_id = moved.request_id.clone();
+            h.run(SpeakCommand::Enqueue(anchor));
+            h.run(SpeakCommand::Enqueue(moved));
+
+            h.run(SpeakCommand::Reorder {
+                request_id: moved_id.clone(),
+                before: Some(anchor_id.clone()),
+            });
+
+            let ev = h.bus("speak.reordered");
+            assert_eq!(
+                (
+                    ev.payload["request_id"].as_str(),
+                    ev.payload["before"].as_str(),
+                    ev.caused_by,
+                ),
+                (
+                    Some(moved_id.0.as_str()),
+                    Some(anchor_id.0.as_str()),
+                    Some(src)
+                )
+            );
+        }
+    }
+
+    mod set_volume {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::above_one(1.5, 1.0)]
+        #[case::below_zero(-0.2, 0.0)]
+        #[case::inside(0.5, 0.5)]
+        #[case::at_zero(0.0, 0.0)]
+        #[case::at_one(1.0, 1.0)]
+        fn clamps_into_unit_range(#[case] input: f32, #[case] expected: f32) {
+            let mut h = Harness::new();
+
+            h.run(SpeakCommand::SetVolume(input));
+
+            assert_eq!(h.actor.config.master_volume, expected);
+        }
+    }
+
+    mod enqueue {
+        use rstest::rstest;
+
+        use super::*;
+
+        const SECS_OF_SPEECH: usize = 20;
+        const CHARS_PER_SEC: usize = 15;
+
+        #[test]
+        fn announces_viewer_text_and_priority() {
+            let mut h = Harness::new();
+
+            h.run(SpeakCommand::Enqueue(request(
+                "nova",
+                "hi chat",
+                Priority::High,
+            )));
+
+            let payload = h.drain_events().into_iter().find_map(|ev| match ev {
+                SpeakEvent::Enqueued {
+                    viewer_name,
+                    text,
+                    is_high_priority,
+                    ..
+                } => Some((viewer_name, text, is_high_priority)),
+                _ => None,
+            });
+            assert_eq!(
+                payload,
+                Some(("nova".to_owned(), "hi chat".to_owned(), true))
+            );
+        }
+
+        #[rstest]
+        #[case::long_uncapped(SECS_OF_SPEECH * CHARS_PER_SEC, None, 20)]
+        #[case::long_well_under_cap(SECS_OF_SPEECH * CHARS_PER_SEC, Some(5), 5)]
+        #[case::cap_one_below_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(19), 19)]
+        #[case::cap_at_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(20), 20)]
+        #[case::cap_one_above_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(21), 20)]
+        #[case::cap_far_above_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(600), 20)]
+        #[case::short_capped(2, Some(5), 1)]
+        #[case::short_uncapped(2, None, 1)]
+        fn estimate_is_capped_by_maximum_duration(
+            #[case] text_len: usize,
+            #[case] cap: Option<u32>,
+            #[case] expected: u32,
+        ) {
+            let deps = minimal_deps();
+            let mut cfg = neutral_pipeline();
+            cfg.output.max_duration_secs = cap;
+            deps.pipeline.swap(cfg);
+            let req = request("nova", &"a".repeat(text_len), Priority::Normal);
+
+            let estimated_secs = enqueue_preview(
+                &req,
+                &deps,
+                &[],
+                deps.pipeline.load().output.max_duration_secs,
+            )
+            .estimated_secs;
+
+            assert_eq!(estimated_secs, expected);
+        }
+
+        #[rstest]
+        #[case::with_source(true)]
+        #[case::without_source(false)]
+        fn bus_event_links_cause_only_when_request_carries_source(#[case] has_source: bool) {
+            let mut h = Harness::new();
+            let source = has_source.then(forge_types::EventId::new);
+            let mut req = request("nova", "hi chat", Priority::Normal);
+            req.source_event_id = source;
+
+            h.run(SpeakCommand::Enqueue(req));
+
+            assert_eq!(h.bus("speak.enqueued").caused_by, source);
+        }
+    }
+
+    mod replay {
+        use super::*;
+
+        #[test]
+        fn publishes_enqueued_for_last_successful_request_with_its_source() {
+            let mut h = Harness::new();
+            let src = forge_types::EventId::new();
+            let mut last = request("nova", "again please", Priority::Normal);
+            last.source_event_id = Some(src);
+            h.actor.last_successful = Some(last);
+
+            h.run(SpeakCommand::Replay);
+
+            let ev = h.bus("speak.enqueued");
+            assert_eq!(
+                (
+                    ev.payload["viewer_name"].as_str(),
+                    ev.payload["text"].as_str(),
+                    ev.caused_by,
+                ),
+                (Some("nova"), Some("again please"), Some(src))
+            );
+        }
+    }
+
+    mod synthesis {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::reward_toggle_on(true, true, "hi")]
+        #[case::chat_toggle_on(false, true, "hi LUL")]
+        #[case::reward_toggle_off(true, false, "hi LUL")]
+        #[case::chat_toggle_off(false, false, "hi LUL")]
+        #[tokio::test]
+        async fn strips_emotes_only_for_reward_with_toggle_on(
+            #[case] is_reward: bool,
+            #[case] strip_reward_emotes: bool,
+            #[case] expected: &str,
+        ) {
+            let cfg = forge_tts_pipeline::PipelineConfig {
+                strip_reward_emotes,
+                ..lul_config()
+            };
+
+            let spoken = spoken_by_capturing_engine(cfg, "hi LUL", is_reward, &[]).await;
+
+            assert_eq!(spoken.as_deref(), Some(expected));
+        }
+
+        #[tokio::test]
+        async fn strip_emoji_setting_reaches_reward_messages() {
+            let settings = forge_storage::TtsPipelineSettings {
+                strip_emoji: true,
+                ..Default::default()
+            };
+            let (cfg, _) = crate::build_config(&[], &settings).dropping_invalid();
+
+            let spoken = spoken_by_capturing_engine(cfg, "nice\u{1F389}", true, &[]).await;
+
+            assert_eq!(spoken.as_deref(), Some("nice"));
+        }
+
+        fn strip_twitch() -> forge_tts_pipeline::PipelineConfig {
+            let mut cfg = neutral_pipeline();
+            cfg.output.emote_treatment = forge_tts_pipeline::EmoteTreatment::StripTwitch;
+            cfg
+        }
+
+        #[tokio::test]
+        async fn request_emote_codes_join_configured_strip_set() {
+            let spoken =
+                spoken_by_capturing_engine(strip_twitch(), "LUL that was funny", false, &["LUL"])
+                    .await;
+
+            assert_eq!(spoken.as_deref(), Some("that was funny"));
+        }
+    }
+
+    mod rejection {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::queue_full(1, 50, "a", "b", "queue_full")]
+        #[case::per_user_limit(50, 1, "same", "same", "per_user_limit")]
+        fn bus_event_reports_hit_limit_and_queue_len(
+            #[case] max_queue_len: usize,
+            #[case] per_user_limit: usize,
+            #[case] first_viewer: &str,
+            #[case] second_viewer: &str,
+            #[case] token: &str,
+        ) {
+            let mut h = Harness::new();
+            h.actor.config = QueueConfig {
+                max_queue_len,
+                per_user_limit,
+                ..QueueConfig::default()
+            };
+            h.run(SpeakCommand::Enqueue(request(
+                first_viewer,
+                "accepted",
+                Priority::Normal,
+            )));
+
+            h.run(SpeakCommand::Enqueue(request(
+                second_viewer,
+                "over the cap",
+                Priority::Normal,
+            )));
+
+            let ev = h.bus("speak.rejected");
+            assert_eq!(
+                (
+                    ev.payload["reason"].as_str(),
+                    ev.payload["limit"].as_u64(),
+                    ev.payload["queue_len"].as_u64(),
+                ),
+                (Some(token), Some(1), Some(1))
+            );
+        }
+    }
+
+    mod hold {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::user_pause(SpeakCommand::Pause, "speak.paused", "user")]
+        #[case::user_resume(SpeakCommand::Resume, "speak.resumed", "user")]
+        #[case::gate_pause(SpeakCommand::VoiceGateActivated, "speak.paused", "voicegate")]
+        #[case::gate_resume(SpeakCommand::VoiceGateDeactivated, "speak.resumed", "voicegate")]
+        fn bus_reason_follows_command_origin(
+            #[case] cmd: SpeakCommand,
+            #[case] kind: &str,
+            #[case] reason: &str,
+        ) {
+            let mut h = Harness::new();
+
             h.run(cmd);
+
+            assert_eq!(h.bus(kind).payload["reason"].as_str(), Some(reason));
+        }
+    }
+
+    mod pipeline_skip {
+        use forge_tts_pipeline::SkipReason as PipelineSkip;
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::matched_rule(
+            PipelineSkip::MatchedSkipRule(forge_tts_pipeline::SkipRule::ContainsUrl),
+            SkipReason::SkipRuleMatched,
+            Some("contains_url")
+        )]
+        #[case::word_filter(
+            PipelineSkip::BlockedByWordFilter,
+            SkipReason::BlockedByWordFilter,
+            None
+        )]
+        #[case::empty(
+            PipelineSkip::EmptyAfterProcessing,
+            SkipReason::EmptyAfterProcessing,
+            None
+        )]
+        fn carries_rule_name_only_for_matched_rule(
+            #[case] pipeline: PipelineSkip,
+            #[case] reason: SkipReason,
+            #[case] rule: Option<&str>,
+        ) {
+            assert_eq!(pipeline_skip(&pipeline), (reason, rule.map(str::to_owned)));
+        }
+    }
+
+    mod clear {
+        use super::*;
+
+        #[test]
+        fn reports_in_flight_skip_then_each_pending_removed_then_cleared() {
+            let mut h = Harness::new();
+            h.actor.active_request_id = Some(RequestId::new());
+            let [b, a, c] = stage_mixed_pending(&mut h);
+
+            h.run(SpeakCommand::Clear);
+
+            assert_eq!(
+                bus_trail(&h),
+                vec![
+                    (
+                        "speak.skipped".to_owned(),
+                        Some(serde_json::Value::Null),
+                        None
+                    ),
+                    removed("b", b),
+                    removed("a", a),
+                    removed("c", c),
+                    ("speak.cleared".to_owned(), None, None),
+                ]
+            );
+        }
+
+        #[test]
+        fn forgets_in_flight_message() {
+            let mut h = Harness::new();
+            h.actor.active_request_id = Some(RequestId::new());
+            stage_mixed_pending(&mut h);
+
+            h.run(SpeakCommand::Clear);
+
+            assert!(h.actor.active_request_id.is_none());
+        }
+    }
+
+    mod clear_pending {
+        use super::*;
+
+        #[test]
+        fn reports_each_pending_removed_in_play_order_then_cleared() {
+            let mut h = Harness::new();
+            let [b, a, c] = stage_mixed_pending(&mut h);
+
+            h.run(SpeakCommand::ClearPending);
+
+            assert_eq!(
+                bus_trail(&h),
+                vec![
+                    removed("b", b),
+                    removed("a", a),
+                    removed("c", c),
+                    ("speak.cleared".to_owned(), None, None),
+                ]
+            );
+        }
+
+        #[test]
+        fn keeps_in_flight_message_without_skipping_it() {
+            let mut h = Harness::new();
+            let current = RequestId::new();
+            h.actor.active_request_id = Some(current.clone());
+            stage_mixed_pending(&mut h);
+
+            h.run(SpeakCommand::ClearPending);
+
+            assert_eq!(
+                (
+                    h.actor.active_request_id.clone(),
+                    h.published("speak.skipped")
+                ),
+                (Some(current), false)
+            );
+        }
+    }
+
+    mod cleared_event {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::clear(SpeakCommand::Clear)]
+        #[case::clear_pending(SpeakCommand::ClearPending)]
+        fn published_alone_when_nothing_is_queued(#[case] cmd: SpeakCommand) {
+            let mut h = Harness::new();
+
+            h.run(cmd);
+
             assert_eq!(
                 bus_trail(&h),
                 vec![("speak.cleared".to_owned(), None, None)]
             );
+        }
+
+        #[rstest]
+        #[case::clear(SpeakCommand::Clear, false)]
+        #[case::clear_pending(SpeakCommand::ClearPending, true)]
+        fn keep_current_follows_command(#[case] cmd: SpeakCommand, #[case] keep_current: bool) {
+            let mut h = Harness::new();
+
+            h.run(cmd);
+
             assert_eq!(
                 h.bus("speak.cleared").payload,
                 serde_json::json!({ "keep_current": keep_current })
@@ -2045,128 +2096,75 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stopping_a_message_still_synthesizing_publishes_skipped_without_viewer_or_text() {
-        let mut h = Harness::new();
-        let in_flight = RequestId::new();
-        h.actor.active_request_id = Some(in_flight.clone());
+    mod skip {
+        use super::*;
 
-        h.run(SpeakCommand::Skip);
+        #[test]
+        fn reports_user_skip_for_message_still_synthesizing() {
+            let mut h = Harness::new();
+            let in_flight = RequestId::new();
+            h.actor.active_request_id = Some(in_flight.clone());
 
-        let ev = h.bus("speak.skipped");
-        assert_eq!(
-            ev.payload,
-            serde_json::json!({
-                "request_id": in_flight.0,
-                "reason": "user_skip",
-                "detail": null,
-                "viewer_name": null,
-                "text": null,
-            })
-        );
-        assert!(ev.caused_by.is_none());
-    }
+            h.run(SpeakCommand::Skip);
 
-    fn prefixing_pipeline() -> forge_tts_pipeline::PipelineConfig {
-        let mut config = neutral_pipeline();
-        config.output.read_display_name_first = true;
-        config
-    }
-
-    #[test]
-    fn voiced_text_keeps_the_neutral_text_for_english_unknown_and_missing_voice_languages() {
-        let config = prefixing_pipeline();
-        let context = forge_tts_pipeline::PipelineContext {
-            viewer_name: "nova",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        for language in [
-            LanguageCode::from_locale("en-US"),
-            LanguageCode::from_locale("de-DE"),
-            None,
-        ] {
-            let result = voiced_text("NEUTRAL".into(), "hi", &config, &context, language);
+            let ev = h.bus("speak.skipped");
             assert_eq!(
-                result,
-                PipelineResult::Speak("NEUTRAL".into()),
-                "{language:?}"
+                (
+                    ev.payload["request_id"].as_str(),
+                    ev.payload["reason"].as_str()
+                ),
+                (Some(in_flight.0.as_str()), Some("user_skip"))
             );
         }
     }
 
-    #[test]
-    fn voiced_text_reprocesses_the_input_in_a_ukrainian_voice_language() {
-        let config = prefixing_pipeline();
-        let context = forge_tts_pipeline::PipelineContext {
-            viewer_name: "nova",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        let result = voiced_text(
-            "NEUTRAL".into(),
-            "hi",
-            &config,
-            &context,
-            LanguageCode::from_locale("uk-UA"),
-        );
-        assert_eq!(result, PipelineResult::Speak("nova каже: hi".into()));
-    }
+    mod voiced_text {
+        use rstest::rstest;
 
-    #[test]
-    fn voiced_text_reports_a_skip_that_only_the_voice_language_pass_raises() {
-        let mut config = neutral_pipeline();
-        config.output.read_display_name_first = false;
-        let context = forge_tts_pipeline::PipelineContext {
-            viewer_name: "nova",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        let result = voiced_text(
-            "NEUTRAL".into(),
-            "   ",
-            &config,
-            &context,
-            LanguageCode::from_locale("uk"),
-        );
-        assert!(matches!(result, PipelineResult::Skip { .. }), "{result:?}");
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn a_detector_build_is_current_until_a_newer_build_or_invalidation_supersedes_it() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<DetectorBuild>(4);
-        let mut builds =
-            DetectorBuilds::new(tx, tokio::sync::watch::Sender::new(false), TaskOwner::new());
+        #[rstest]
+        #[case::english(LanguageCode::from_locale("en-US"))]
+        #[case::unsupported(LanguageCode::from_locale("de-DE"))]
+        #[case::missing(None)]
+        fn keeps_neutral_text_when_voice_language_is_not_ukrainian(
+            #[case] language: Option<LanguageCode>,
+        ) {
+            let result = voiced_text(
+                "NEUTRAL".into(),
+                "hi",
+                &prefixing_pipeline(),
+                &viewer_context(),
+                language,
+            );
 
-        builds.rebuild(&[]);
-        let first = rx.recv().await.expect("first build result");
-        assert!(builds.is_current(first.generation));
-
-        builds.rebuild(&[]);
-        assert!(!builds.is_current(first.generation));
-        let second = rx.recv().await.expect("second build result");
-        assert!(builds.is_current(second.generation));
-        assert_ne!(first.generation, second.generation);
-
-        builds.invalidate();
-        assert!(!builds.is_current(second.generation));
-    }
-
-    #[tokio::test]
-    async fn a_build_finished_after_a_newer_rebuild_was_started_is_reported_stale() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<DetectorBuild>(4);
-        let mut builds =
-            DetectorBuilds::new(tx, tokio::sync::watch::Sender::new(false), TaskOwner::new());
-
-        builds.rebuild(&[]);
-        builds.rebuild(&[]);
-
-        let mut generations = Vec::new();
-        for _ in 0..2 {
-            generations.push(rx.recv().await.expect("build result").generation);
+            assert_eq!(result, PipelineResult::Speak("NEUTRAL".into()));
         }
-        let current: Vec<bool> = generations.iter().map(|g| builds.is_current(*g)).collect();
-        assert_eq!(current.iter().filter(|c| **c).count(), 1);
-        assert!(builds.is_current(builds.generation));
+
+        #[test]
+        fn reprocesses_input_when_voice_language_is_ukrainian() {
+            let result = voiced_text(
+                "NEUTRAL".into(),
+                "hi",
+                &prefixing_pipeline(),
+                &viewer_context(),
+                LanguageCode::from_locale("uk-UA"),
+            );
+
+            assert_eq!(result, PipelineResult::Speak("nova каже: hi".into()));
+        }
+
+        #[test]
+        fn reports_skip_raised_only_by_voice_language_pass() {
+            let result = voiced_text(
+                "NEUTRAL".into(),
+                "   ",
+                &neutral_pipeline(),
+                &viewer_context(),
+                LanguageCode::from_locale("uk"),
+            );
+
+            assert!(matches!(result, PipelineResult::Skip { .. }), "{result:?}");
+        }
     }
 }

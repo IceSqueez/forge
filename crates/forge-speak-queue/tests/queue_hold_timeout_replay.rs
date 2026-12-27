@@ -7,6 +7,7 @@ use forge_speak_queue::{QueueConfig, RequestId, SpeakCommand, SpeakEvent, SpeakE
 use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::{EngineId, PcmBuffer, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
+use rstest::rstest;
 use tokio::sync::Notify;
 
 use crate::common::{
@@ -131,7 +132,7 @@ async fn paused_mid_synthesis(q: &mut Harness, gate: &Gate, text: &str) -> Reque
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_clip_synthesized_while_paused_is_held_until_resume() {
+async fn clip_synthesized_while_paused_is_held_until_resume() {
     let gate = Arc::new(Gate::default());
     let mut q = spawn_queue(config(), Some(Arc::clone(&gate)));
     let id = paused_mid_synthesis(&mut q, &gate, "sponsor read in progress").await;
@@ -147,11 +148,8 @@ async fn a_clip_synthesized_while_paused_is_held_until_resume() {
     assert_eq!(q.plays(), 1, "resume must play the held clip once");
 }
 
-#[tokio::test(start_paused = true)]
-async fn skipping_a_held_clip_drops_it_and_resume_plays_the_next_message() {
-    let gate = Arc::new(Gate::default());
-    let mut q = spawn_queue(config(), Some(Arc::clone(&gate)));
-    let held = paused_mid_synthesis(&mut q, &gate, "held then skipped").await;
+async fn skip_held_clip_then_play_next(q: &mut Harness, gate: &Gate) -> RequestId {
+    let held = paused_mid_synthesis(q, gate, "held then skipped").await;
     assert_no_event_once_settled_on_paused_clock(&mut q.stream, is_started_with_a_voice).await;
 
     q.handle.send(SpeakCommand::Skip).await.unwrap();
@@ -167,20 +165,41 @@ async fn skipping_a_held_clip_drops_it_and_resume_plays_the_next_message() {
     gate.entered.notified().await;
     gate.release.notify_one();
     wait_for(&mut q.stream, |e| is_finished(e, &next_id)).await;
-
-    assert_eq!(
-        payload_of(&q.bus, "speak.skipped", &held).map(|p| p["reason"].clone()),
-        Some(serde_json::json!("user_skip"))
-    );
-    assert_eq!(
-        q.plays(),
-        1,
-        "only the next message may reach the sink, never the skipped held clip"
-    );
+    held
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_synthesis_past_timeout_per_item_fails_as_engine_timeout_and_the_queue_moves_on() {
+mod skip_held_clip {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_user_skip_on_bus() {
+        let gate = Arc::new(Gate::default());
+        let mut q = spawn_queue(config(), Some(Arc::clone(&gate)));
+
+        let held = skip_held_clip_then_play_next(&mut q, &gate).await;
+
+        assert_eq!(
+            payload_of(&q.bus, "speak.skipped", &held).map(|p| p["reason"].clone()),
+            Some(serde_json::json!("user_skip"))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lets_only_next_message_reach_sink_after_resume() {
+        let gate = Arc::new(Gate::default());
+        let mut q = spawn_queue(config(), Some(Arc::clone(&gate)));
+
+        skip_held_clip_then_play_next(&mut q, &gate).await;
+
+        assert_eq!(
+            q.plays(),
+            1,
+            "only the next message may reach the sink, never the skipped held clip"
+        );
+    }
+}
+
+async fn run_stuck_then_next() -> (Harness, RequestId) {
     let mut q = spawn_queue(
         QueueConfig {
             timeout_per_item: SHORT_SYNTHESIS_TIMEOUT,
@@ -196,12 +215,28 @@ async fn a_synthesis_past_timeout_per_item_fails_as_engine_timeout_and_the_queue
     q.handle.send(SpeakCommand::Enqueue(stuck)).await.unwrap();
     q.handle.send(SpeakCommand::Enqueue(next)).await.unwrap();
     wait_for(&mut q.stream, |e| is_finished(e, &next_id)).await;
+    (q, stuck_id)
+}
 
-    assert_eq!(
-        payload_of(&q.bus, "speak.failed", &stuck_id).map(|p| p["reason"].clone()),
-        Some(serde_json::json!("engine_timeout"))
-    );
-    assert_eq!(q.plays(), 1, "only the message after the stuck one played");
+mod synthesis_past_timeout_per_item {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn fails_as_engine_timeout() {
+        let (q, stuck_id) = run_stuck_then_next().await;
+
+        assert_eq!(
+            payload_of(&q.bus, "speak.failed", &stuck_id).map(|p| p["reason"].clone()),
+            Some(serde_json::json!("engine_timeout"))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn plays_next_message_only() {
+        let (q, _) = run_stuck_then_next().await;
+
+        assert_eq!(q.plays(), 1, "only the message after the stuck one played");
+    }
 }
 
 async fn speak_once(q: &mut Harness, viewer: &str) {
@@ -231,76 +266,68 @@ async fn next_admission(q: &mut Harness) -> SpeakEvent {
     .await
 }
 
-#[tokio::test]
-async fn a_replay_is_rejected_when_the_queue_is_full() {
-    let mut q = spawn_queue(
-        QueueConfig {
-            max_queue_len: 1,
-            ..config()
-        },
-        None,
-    );
-    speak_once(&mut q, "replayed-viewer").await;
-    enqueue_admitted(&mut q, "someone-else").await;
+mod replay {
+    use super::*;
 
-    q.handle.send(SpeakCommand::Replay).await.unwrap();
+    #[rstest]
+    #[case::queue_full(
+        QueueConfig { max_queue_len: 1, ..config() },
+        "someone-else",
+        "speak.rejected_queue_full"
+    )]
+    #[case::per_user_limit_spent(
+        QueueConfig { per_user_limit: 1, ..config() },
+        "replayed-viewer",
+        "speak.rejected_per_user_limit"
+    )]
+    #[tokio::test]
+    async fn is_rejected_when(
+        #[case] queue_config: QueueConfig,
+        #[case] waiting_viewer: &str,
+        #[case] expected_code: &str,
+    ) {
+        let mut q = spawn_queue(queue_config, None);
+        speak_once(&mut q, "replayed-viewer").await;
+        enqueue_admitted(&mut q, waiting_viewer).await;
 
-    let admission = next_admission(&mut q).await;
-    assert!(
-        matches!(&admission, SpeakEvent::Rejected { message, .. } if message.code().to_string() == "speak.rejected_queue_full"),
-        "a replay must not grow a full queue, got {admission:?}"
-    );
-}
+        q.handle.send(SpeakCommand::Replay).await.unwrap();
 
-#[tokio::test]
-async fn a_replay_is_rejected_when_the_viewer_has_spent_the_per_user_limit() {
-    let mut q = spawn_queue(
-        QueueConfig {
-            per_user_limit: 1,
-            ..config()
-        },
-        None,
-    );
-    speak_once(&mut q, "replayed-viewer").await;
-    enqueue_admitted(&mut q, "replayed-viewer").await;
+        let admission = next_admission(&mut q).await;
+        assert!(
+            matches!(&admission, SpeakEvent::Rejected { message, .. } if message.code().to_string() == expected_code),
+            "expected {expected_code}, got {admission:?}"
+        );
+    }
 
-    q.handle.send(SpeakCommand::Replay).await.unwrap();
+    #[tokio::test]
+    async fn counts_against_viewer_limit_once_admitted() {
+        let mut q = spawn_queue(
+            QueueConfig {
+                per_user_limit: 2,
+                ..config()
+            },
+            None,
+        );
+        speak_once(&mut q, "replayed-viewer").await;
+        enqueue_admitted(&mut q, "replayed-viewer").await;
+        q.handle.send(SpeakCommand::Replay).await.unwrap();
+        assert!(matches!(
+            next_admission(&mut q).await,
+            SpeakEvent::Enqueued { .. }
+        ));
 
-    let admission = next_admission(&mut q).await;
-    assert!(
-        matches!(&admission, SpeakEvent::Rejected { message, .. } if message.code().to_string() == "speak.rejected_per_user_limit"),
-        "a replay must respect the viewer's limit, got {admission:?}"
-    );
-}
+        q.handle
+            .send(SpeakCommand::Enqueue(request(
+                "replayed-viewer",
+                "one too many",
+            )))
+            .await
+            .unwrap();
 
-#[tokio::test]
-async fn an_admitted_replay_counts_against_the_viewers_limit() {
-    let mut q = spawn_queue(
-        QueueConfig {
-            per_user_limit: 2,
-            ..config()
-        },
-        None,
-    );
-    speak_once(&mut q, "replayed-viewer").await;
-    enqueue_admitted(&mut q, "replayed-viewer").await;
-    q.handle.send(SpeakCommand::Replay).await.unwrap();
-    assert!(matches!(
-        next_admission(&mut q).await,
-        SpeakEvent::Enqueued { .. }
-    ));
-
-    q.handle
-        .send(SpeakCommand::Enqueue(request(
-            "replayed-viewer",
-            "one too many",
-        )))
-        .await
-        .unwrap();
-
-    let admission = next_admission(&mut q).await;
-    assert!(
-        matches!(&admission, SpeakEvent::Rejected { message, .. } if message.code().to_string() == "speak.rejected_per_user_limit"),
-        "the replay must have used one of the viewer's slots, got {admission:?}"
-    );
+        let admission = next_admission(&mut q).await;
+        assert!(
+            matches!(&admission, SpeakEvent::Rejected { message, .. } if message.code().to_string() == "speak.rejected_per_user_limit"),
+            "the replay must have used one of the viewer's slots, got {admission:?}"
+        );
+    }
 }

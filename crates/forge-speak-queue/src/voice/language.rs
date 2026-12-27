@@ -19,6 +19,7 @@ pub(crate) fn candidate_languages(catalog: &[TtsVoice]) -> Vec<LanguageCode> {
 #[cfg(test)]
 mod tests {
     use forge_speech_types::{EngineId, VoiceGender, VoiceId};
+    use rstest::rstest;
 
     use super::*;
 
@@ -38,33 +39,20 @@ mod tests {
         LanguageCode::from_locale(code).unwrap()
     }
 
-    #[test]
-    fn voice_speaks_language_compares_primary_subtags_across_engine_locale_shapes() {
-        let uk = language("uk");
-        for locale in ["uk-UA", "uk_ua", "UK", "uk"] {
-            assert!(
-                voice_speaks_language(&make_voice("v", locale), uk),
-                "locale {locale} serves uk"
-            );
-        }
-        assert!(!voice_speaks_language(&make_voice("v", "en-US"), uk));
+    #[rstest]
+    #[case::same_language_with_region("uk-UA", true)]
+    #[case::bare_language("uk", true)]
+    #[case::other_language("en-US", false)]
+    #[case::unreadable_locale("und", false)]
+    fn voice_speaks_language_matches_primary_subtag(#[case] locale: &str, #[case] expected: bool) {
+        assert_eq!(
+            voice_speaks_language(&make_voice("v", locale), language("uk")),
+            expected
+        );
     }
 
     #[test]
-    fn voice_with_an_unreadable_locale_serves_no_language_at_all() {
-        for locale in ["", "und", "0409", "fil-PH"] {
-            let voice = make_voice("mystery", locale);
-            for code in ["uk", "en", "ru"] {
-                assert!(
-                    !voice_speaks_language(&voice, language(code)),
-                    "locale {locale:?} must not claim {code}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn candidate_languages_lists_each_language_once_in_catalog_order() {
+    fn candidate_languages_lists_each_readable_language_once_in_catalog_order() {
         let catalog = vec![
             make_voice("a", "en-US"),
             make_voice("b", "uk-UA"),

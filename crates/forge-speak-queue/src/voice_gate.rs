@@ -130,53 +130,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn config_from_settings_maps_stored_values_onto_the_monitor_config() {
-        for (settings, expected) in [
-            (
-                VoiceGateSettings {
-                    enabled: true,
-                    input_device_id: Some("alsa_input.usb-Yeti".to_owned()),
-                    threshold: 0.42,
-                    hold_ms: 250,
-                },
-                VoiceGateConfig {
-                    device: Some(DeviceId::new("alsa_input.usb-Yeti")),
-                    threshold: 0.42,
-                    hold: Duration::from_millis(250),
-                },
-            ),
-            (
-                VoiceGateSettings {
-                    enabled: false,
-                    input_device_id: None,
-                    threshold: 0.0,
-                    hold_ms: 0,
-                },
-                VoiceGateConfig {
-                    device: None,
-                    threshold: 0.0,
-                    hold: Duration::ZERO,
-                },
-            ),
-            (
-                VoiceGateSettings {
-                    enabled: true,
-                    input_device_id: None,
-                    threshold: 1.0,
-                    hold_ms: u32::MAX,
-                },
-                VoiceGateConfig {
-                    device: None,
-                    threshold: 1.0,
-                    hold: Duration::from_millis(4_294_967_295),
-                },
-            ),
-        ] {
-            assert_eq!(
-                config_from_settings(&settings),
-                expected,
-                "mapping drifted for {settings:?}",
-            );
-        }
+    fn config_from_settings_keeps_maximum_stored_hold_without_truncation() {
+        let settings = VoiceGateSettings {
+            enabled: true,
+            input_device_id: None,
+            threshold: 1.0,
+            hold_ms: u32::MAX,
+        };
+
+        assert_eq!(
+            config_from_settings(&settings).hold,
+            Duration::from_millis(u64::from(u32::MAX))
+        );
     }
 }

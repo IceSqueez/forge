@@ -310,6 +310,7 @@ fn stable_name_hash(viewer_name: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use forge_speech_types::VoiceGender;
+    use rstest::rstest;
 
     use super::*;
     use crate::{Priority, RequestId};
@@ -428,205 +429,130 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_pooled_strategy_skips_with_no_voices_available_on_an_empty_catalog() {
-        for strategy in [
-            AssignmentStrategy::DeterministicByName,
-            AssignmentStrategy::Random,
-        ] {
-            let resolver = resolver_with(vec![], strategy.clone(), IgnoreProfile::default());
+    fn pooled(name: &str) -> AssignmentStrategy {
+        match name {
+            "random" => AssignmentStrategy::Random,
+            _ => AssignmentStrategy::DeterministicByName,
+        }
+    }
+
+    mod strategy {
+        use super::*;
+
+        #[rstest]
+        #[case::deterministic("deterministic")]
+        #[case::random("random")]
+        fn pooled_skips_with_no_voices_when_catalog_is_empty(#[case] strategy: &str) {
+            let resolver = resolver_with(vec![], pooled(strategy), IgnoreProfile::default());
 
             assert_eq!(
                 outcome(resolver.resolve(&request("uid", "anyone"), None, &[])),
-                Err(VoiceSkip::NoVoicesAvailable),
-                "{strategy:?}"
+                Err(VoiceSkip::NoVoicesAvailable)
             );
         }
-    }
 
-    #[test]
-    fn the_single_strategy_speaks_its_voice_with_an_empty_catalog() {
-        let resolver = resolver_with(vec![], single("only-voice"), IgnoreProfile::default());
+        #[test]
+        fn single_speaks_its_voice_when_catalog_is_empty() {
+            let resolver = resolver_with(vec![], single("only-voice"), IgnoreProfile::default());
 
-        assert_eq!(
-            outcome(resolver.resolve(&request("uid", "anyone"), None, &[])),
-            Ok("only-voice".to_owned())
-        );
-    }
+            assert_eq!(
+                outcome(resolver.resolve(&request("uid", "anyone"), None, &[])),
+                Ok("only-voice".to_owned())
+            );
+        }
 
-    #[test]
-    fn the_single_strategy_speaks_its_voice_even_when_the_ignore_profile_excludes_it() {
-        let resolver = resolver_with(vec![], single("only-voice"), excluding_voice("only-voice"));
+        #[test]
+        fn single_speaks_its_voice_when_ignore_profile_excludes_it() {
+            let resolver =
+                resolver_with(vec![], single("only-voice"), excluding_voice("only-voice"));
 
-        assert_eq!(
-            outcome(resolver.resolve(
-                &request("uid", "anyone"),
-                None,
-                &piper_voices(&["only-voice"])
-            )),
-            Ok("only-voice".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_blocked_alias_skips_its_viewer_despite_a_populated_catalog() {
-        let resolver = resolver_with(
-            vec![alias("blocked-uid", "some-voice", AliasState::Blocked)],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-        );
-
-        assert_eq!(
-            outcome(resolver.resolve(
-                &request("blocked-uid", "BlockedViewer"),
-                None,
-                &piper_voices(&["voice-a", "voice-b"])
-            )),
-            Err(VoiceSkip::BlockedByAlias)
-        );
-    }
-
-    #[test]
-    fn a_blocked_alias_leaves_viewers_with_another_key_speaking() {
-        let mut blocked = alias("blocked-uid", "some-voice", AliasState::Blocked);
-        blocked.viewer_name = "BlockedViewer".into();
-        let resolver = resolver_with(
-            vec![blocked],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-        );
-        for (viewer_id, name) in [("other-uid", "OtherViewer"), ("other-uid", "BlockedViewer")] {
             assert_eq!(
                 outcome(resolver.resolve(
-                    &request(viewer_id, name),
+                    &request("uid", "anyone"),
                     None,
-                    &piper_voices(&["voice-a"])
+                    &piper_voices(&["only-voice"])
                 )),
-                Ok("voice-a".to_owned()),
-                "{viewer_id} / {name}"
+                Ok("only-voice".to_owned())
             );
         }
-    }
 
-    #[test]
-    fn an_active_alias_outranks_the_strategy_and_carries_its_pitch_and_rate() {
-        let mut pinned = active("pinned_user", "pinned-voice");
-        pinned.pitch_semitones = Some(2.0);
-        pinned.rate_multiplier = Some(1.5);
-        let resolver = resolver_with(
-            vec![pinned],
-            AssignmentStrategy::Random,
-            IgnoreProfile::default(),
-        );
+        #[rstest]
+        #[case::engine_with_defaults("alpha", (4.0, 0.5))]
+        #[case::engine_without_defaults("beta", (1.0, 1.25))]
+        fn voice_pitch_and_rate_fall_back_from_engine_to_global_defaults(
+            #[case] engine: &str,
+            #[case] expected: (f32, f32),
+        ) {
+            let mut resolver = VoiceAliasResolver::new(
+                vec![],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+                SynthesisDefaults {
+                    pitch_semitones: 1.0,
+                    rate_multiplier: 1.25,
+                },
+            );
+            resolver.set_engine_defaults(HashMap::from([(
+                EngineId("alpha".into()),
+                SynthesisDefaults {
+                    pitch_semitones: 4.0,
+                    rate_multiplier: 0.5,
+                },
+            )]));
 
-        let result = resolver.resolve(
-            &request("pinned_user", "PinnedUser"),
-            None,
-            &piper_voices(&["other-voice"]),
-        );
-
-        assert!(matches!(
-            result,
-            ResolveResult::Speak { ref voice_id, pitch, rate, .. }
-                if voice_id.0 == "pinned-voice" && pitch == 2.0 && rate == 1.5
-        ));
-    }
-
-    #[test]
-    fn an_alias_without_pitch_or_rate_takes_its_engine_defaults() {
-        let mut resolver = resolver_with(
-            vec![active("nova", "pinned-voice")],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-        );
-        resolver.set_engine_default(
-            EngineId("piper".into()),
-            SynthesisDefaults {
-                pitch_semitones: -3.0,
-                rate_multiplier: 0.75,
-            },
-        );
-
-        assert_eq!(
-            pitch_and_rate(resolver.resolve(&request("nova", "nova"), None, &[])),
-            (-3.0, 0.75)
-        );
-    }
-
-    #[test]
-    fn a_strategy_voice_uses_its_engine_defaults_and_otherwise_the_global_defaults() {
-        let mut resolver = VoiceAliasResolver::new(
-            vec![],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-            SynthesisDefaults {
-                pitch_semitones: 1.0,
-                rate_multiplier: 1.25,
-            },
-        );
-        resolver.set_engine_defaults(HashMap::from([(
-            EngineId("alpha".into()),
-            SynthesisDefaults {
-                pitch_semitones: 4.0,
-                rate_multiplier: 0.5,
-            },
-        )]));
-        for (catalog_voice, expected) in [
-            (voice("a", "alpha", "en-US"), (4.0, 0.5)),
-            (voice("b", "beta", "en-US"), (1.0, 1.25)),
-        ] {
             assert_eq!(
-                pitch_and_rate(resolver.resolve(&request("uid", "nova"), None, &[catalog_voice])),
+                pitch_and_rate(resolver.resolve(
+                    &request("uid", "nova"),
+                    None,
+                    &[voice("v", engine, "en-US")]
+                )),
                 expected
             );
         }
-    }
 
-    #[test]
-    fn deterministic_resolution_keeps_the_pinned_voice_of_a_name_across_processes() {
-        let catalog: Vec<TtsVoice> = (0..7)
-            .map(|i| voice(&format!("voice-{i}"), "piper", "en-US"))
-            .collect();
-        let resolver = deterministic();
-        for (viewer_name, expected) in [
-            ("alice", "voice-4"),
-            ("bob", "voice-6"),
-            ("Зірка", "voice-1"),
-        ] {
+        #[rstest]
+        #[case::alice("alice", "voice-4")]
+        #[case::bob("bob", "voice-6")]
+        #[case::cyrillic("Зірка", "voice-1")]
+        fn deterministic_pins_same_voice_for_name_across_processes(
+            #[case] viewer_name: &str,
+            #[case] expected: &str,
+        ) {
+            let catalog: Vec<TtsVoice> = (0..7)
+                .map(|i| voice(&format!("voice-{i}"), "piper", "en-US"))
+                .collect();
+
             assert_eq!(
-                spoken(resolver.resolve(&request("same-uid", viewer_name), None, &catalog)),
-                expected,
-                "{viewer_name}"
+                spoken(deterministic().resolve(&request("same-uid", viewer_name), None, &catalog)),
+                expected
             );
         }
-    }
 
-    #[test]
-    fn deterministic_resolution_ignores_catalog_order() {
-        let sorted: Vec<TtsVoice> = (0..7)
-            .map(|i| voice(&format!("voice-{i}"), "piper", "en-US"))
-            .collect();
-        let resolver = deterministic();
-        let req = request("uid-x", "constname");
-        let expected = spoken(resolver.resolve(&req, None, &sorted));
+        #[rstest]
+        fn deterministic_ignores_catalog_order(#[values(1, 2, 3, 4, 5, 6)] rotation: usize) {
+            let sorted: Vec<TtsVoice> = (0..7)
+                .map(|i| voice(&format!("voice-{i}"), "piper", "en-US"))
+                .collect();
+            let resolver = deterministic();
+            let req = request("uid-x", "constname");
+            let expected = spoken(resolver.resolve(&req, None, &sorted));
+            let mut shuffled = sorted.clone();
+            shuffled.rotate_left(rotation);
+            shuffled.swap(0, rotation);
 
-        for rotation in 1..sorted.len() {
-            let mut rotated = sorted.clone();
-            rotated.rotate_left(rotation);
-            rotated.swap(0, rotation);
-
-            assert_eq!(spoken(resolver.resolve(&req, None, &rotated)), expected);
+            assert_eq!(spoken(resolver.resolve(&req, None, &shuffled)), expected);
         }
     }
 
-    #[test]
-    fn a_pooled_strategy_never_picks_a_voice_the_ignore_profile_excludes() {
-        let catalog = piper_voices(&["excluded", "valid-1", "valid-2"]);
-        for strategy in [
-            AssignmentStrategy::DeterministicByName,
-            AssignmentStrategy::Random,
-        ] {
-            let resolver = resolver_with(vec![], strategy.clone(), excluding_voice("excluded"));
+    mod ignore_profile {
+        use super::*;
+
+        #[rstest]
+        #[case::deterministic("deterministic")]
+        #[case::random("random")]
+        fn pooled_strategy_never_picks_excluded_voice(#[case] strategy: &str) {
+            let catalog = piper_voices(&["excluded", "valid-1", "valid-2"]);
+            let resolver = resolver_with(vec![], pooled(strategy), excluding_voice("excluded"));
             for i in 0..100 {
                 let voice = spoken(resolver.resolve(
                     &request(&format!("uid-{i}"), &format!("viewer{i}")),
@@ -634,284 +560,224 @@ mod tests {
                     &catalog,
                 ));
 
-                assert_ne!(voice, "excluded", "{strategy:?} viewer{i}");
+                assert_ne!(voice, "excluded", "viewer{i}");
             }
         }
-    }
 
-    #[test]
-    fn an_excluded_locale_removes_every_voice_of_that_locale_from_the_pool() {
-        let catalog = vec![
-            voice("de-voice-1", "piper", "de-DE"),
-            voice("de-voice-2", "piper", "de-DE"),
-            voice("en-voice", "piper", "en-US"),
-        ];
-        let profile = IgnoreProfile {
-            excluded_voice_ids: vec![],
-            excluded_locales: vec!["de-DE".into()],
-        };
-        let resolver = resolver_with(vec![], AssignmentStrategy::DeterministicByName, profile);
-
-        assert_eq!(
-            spoken(resolver.resolve(&request("uid-x", "someviewer"), None, &catalog)),
-            "en-voice"
-        );
-    }
-
-    #[test]
-    fn a_pool_with_every_voice_excluded_skips_with_no_voices_available() {
-        let resolver = resolver_with(
-            vec![],
-            AssignmentStrategy::DeterministicByName,
-            excluding_voice("only-voice"),
-        );
-
-        assert_eq!(
-            outcome(resolver.resolve(
-                &request("uid-y", "viewer"),
-                None,
-                &piper_voices(&["only-voice"])
-            )),
-            Err(VoiceSkip::NoVoicesAvailable)
-        );
-    }
-
-    #[test]
-    fn a_voice_override_takes_its_engine_from_the_catalog_and_skips_when_absent() {
-        let catalog = bilingual_catalog();
-        for (override_id, expected) in [
-            ("beta-uk", Ok(("beta-uk".to_owned(), "beta".to_owned()))),
-            ("ghost", Err(VoiceSkip::VoiceOverrideNotFound)),
-        ] {
-            let mut req = request("nova", "nova");
-            req.voice_override = Some(VoiceId(override_id.into()));
-            let resolved = match deterministic().resolve(&req, None, &catalog) {
-                ResolveResult::Speak {
-                    voice_id,
-                    engine_id,
-                    ..
-                } => Ok((voice_id.0, engine_id.0)),
-                ResolveResult::Skip { reason } => Err(reason),
-            };
-
-            assert_eq!(resolved, expected, "{override_id}");
-        }
-    }
-
-    #[test]
-    fn a_detected_language_narrows_resolution_to_voices_that_speak_it() {
-        let catalog = bilingual_catalog();
-        for (viewer, code, suffix) in [("zoryana", "uk", "-uk"), ("nova", "en", "-en")] {
-            let voice = spoken(deterministic().resolve(
-                &request(viewer, viewer),
-                Some(language(code)),
-                &catalog,
-            ));
-
-            assert!(voice.ends_with(suffix), "{viewer} in {code} got {voice}");
-        }
-    }
-
-    #[test]
-    fn a_detected_language_no_voice_speaks_leaves_the_full_catalog_rather_than_skipping() {
-        let catalog = vec![voice("alpha-en", "alpha", "en-US")];
-
-        assert_eq!(
-            spoken(deterministic().resolve(
-                &request("nova", "nova"),
-                Some(language("uk")),
-                &catalog
-            )),
-            "alpha-en"
-        );
-    }
-
-    #[test]
-    fn an_explicit_alias_outranks_the_detected_language() {
-        let resolver = resolver_with(
-            vec![active("nova", "alpha-en")],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-        );
-
-        assert_eq!(
-            spoken(resolver.resolve(
-                &request("nova", "nova"),
-                Some(language("uk")),
-                &bilingual_catalog()
-            )),
-            "alpha-en"
-        );
-    }
-
-    #[test]
-    fn an_explicit_voice_override_outranks_the_detected_language() {
-        let mut req = request("nova", "nova");
-        req.voice_override = Some(VoiceId("alpha-en".into()));
-
-        assert_eq!(
-            spoken(deterministic().resolve(&req, Some(language("uk")), &bilingual_catalog())),
-            "alpha-en"
-        );
-    }
-
-    #[test]
-    fn the_language_and_engine_intersection_picks_the_voice() {
-        for (label, req, engine, detected, expected) in [
-            (
-                "an_engine_override_intersects_with_the_detected_language",
-                request("mira", "mira"),
-                "alpha",
-                "uk",
-                "alpha-uk",
-            ),
-            (
-                "an_empty_language_and_engine_intersection_falls_back_to_the_engine_alone",
-                request("nova", "nova"),
-                "beta",
-                "en",
-                "beta-uk",
-            ),
-        ] {
-            let mut req = req;
-            req.engine_override = Some(EngineId(engine.into()));
+        #[test]
+        fn skips_with_no_voices_when_every_pool_voice_is_excluded() {
+            let resolver = resolver_with(
+                vec![],
+                AssignmentStrategy::DeterministicByName,
+                excluding_voice("only-voice"),
+            );
 
             assert_eq!(
-                spoken(deterministic().resolve(
-                    &req,
-                    Some(language(detected)),
-                    &bilingual_catalog()
+                outcome(resolver.resolve(
+                    &request("uid-y", "viewer"),
+                    None,
+                    &piper_voices(&["only-voice"])
                 )),
-                expected,
-                "{label}"
+                Err(VoiceSkip::NoVoicesAvailable)
             );
         }
     }
 
-    #[test]
-    fn an_engine_override_with_no_voices_on_that_engine_skips_with_no_voices_available() {
-        let mut req = request("nova", "nova");
-        req.engine_override = Some(EngineId("gamma".into()));
+    mod alias {
+        use super::*;
 
-        assert_eq!(
-            outcome(deterministic().resolve(&req, None, &bilingual_catalog())),
-            Err(VoiceSkip::NoVoicesAvailable)
-        );
-    }
+        #[test]
+        fn blocked_alias_skips_its_viewer_when_catalog_is_populated() {
+            let resolver = resolver_with(
+                vec![alias("blocked-uid", "some-voice", AliasState::Blocked)],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+            );
 
-    #[test]
-    fn an_alias_keyed_by_the_exact_viewer_id_wins_over_one_keyed_by_the_name() {
-        let voice = voice_for(
-            vec![
-                active("aurora", "name-voice"),
-                active("twitch:77", "id-voice"),
-            ],
-            "twitch:77",
-            "Aurora",
-        );
+            assert_eq!(
+                outcome(resolver.resolve(
+                    &request("blocked-uid", "BlockedViewer"),
+                    None,
+                    &piper_voices(&["voice-a", "voice-b"])
+                )),
+                Err(VoiceSkip::BlockedByAlias)
+            );
+        }
 
-        assert_eq!(voice, "id-voice");
-    }
+        #[rstest]
+        #[case::other_name("other-uid", "OtherViewer")]
+        #[case::blocked_name_under_other_key("other-uid", "BlockedViewer")]
+        fn blocked_alias_leaves_viewer_with_other_key_speaking(
+            #[case] viewer_id: &str,
+            #[case] name: &str,
+        ) {
+            let mut blocked = alias("blocked-uid", "some-voice", AliasState::Blocked);
+            blocked.viewer_name = "BlockedViewer".into();
+            let resolver = resolver_with(
+                vec![blocked],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+            );
 
-    #[test]
-    fn an_alias_keyed_by_the_display_name_matches_ignoring_case() {
-        for (key, name) in [
-            ("NovaFox", "novafox"),
-            ("novafox", "NOVAFOX"),
-            ("Зірка", "зІРКА"),
-        ] {
+            assert_eq!(
+                outcome(resolver.resolve(
+                    &request(viewer_id, name),
+                    None,
+                    &piper_voices(&["voice-a"])
+                )),
+                Ok("voice-a".to_owned())
+            );
+        }
+
+        fn pinned_resolver() -> VoiceAliasResolver {
+            let mut pinned = active("pinned_user", "pinned-voice");
+            pinned.pitch_semitones = Some(2.0);
+            pinned.rate_multiplier = Some(1.5);
+            resolver_with(
+                vec![pinned],
+                AssignmentStrategy::Random,
+                IgnoreProfile::default(),
+            )
+        }
+
+        #[test]
+        fn active_alias_outranks_strategy() {
+            assert_eq!(
+                spoken(pinned_resolver().resolve(
+                    &request("pinned_user", "PinnedUser"),
+                    None,
+                    &piper_voices(&["other-voice"]),
+                )),
+                "pinned-voice"
+            );
+        }
+
+        #[test]
+        fn active_alias_carries_its_pitch_and_rate() {
+            assert_eq!(
+                pitch_and_rate(pinned_resolver().resolve(
+                    &request("pinned_user", "PinnedUser"),
+                    None,
+                    &piper_voices(&["other-voice"]),
+                )),
+                (2.0, 1.5)
+            );
+        }
+
+        #[test]
+        fn alias_without_pitch_or_rate_takes_its_engine_defaults() {
+            let mut resolver = resolver_with(
+                vec![active("nova", "pinned-voice")],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+            );
+            resolver.set_engine_default(
+                EngineId("piper".into()),
+                SynthesisDefaults {
+                    pitch_semitones: -3.0,
+                    rate_multiplier: 0.75,
+                },
+            );
+
+            assert_eq!(
+                pitch_and_rate(resolver.resolve(&request("nova", "nova"), None, &[])),
+                (-3.0, 0.75)
+            );
+        }
+
+        #[test]
+        fn exact_viewer_id_key_wins_over_name_key() {
+            let voice = voice_for(
+                vec![
+                    active("aurora", "name-voice"),
+                    active("twitch:77", "id-voice"),
+                ],
+                "twitch:77",
+                "Aurora",
+            );
+
+            assert_eq!(voice, "id-voice");
+        }
+
+        #[rstest]
+        #[case::lower_viewer("NovaFox", "novafox")]
+        #[case::upper_viewer("novafox", "NOVAFOX")]
+        #[case::cyrillic("Зірка", "зІРКА")]
+        fn display_name_key_matches_ignoring_case(#[case] key: &str, #[case] name: &str) {
             let voice = voice_for(vec![active(key, "alias-voice")], "kick:9", name);
 
-            assert_eq!(voice, "alias-voice", "alias {key:?} vs viewer {name:?}");
+            assert_eq!(voice, "alias-voice");
         }
-    }
 
-    #[test]
-    fn lowered_handles_follow_every_alias_change() {
-        let first = active("NovaFox", "first-voice");
-        let second = active("twitch:KitCat", "second-voice");
-        let mut resolver = resolver_with(
-            vec![first.clone(), second.clone()],
-            single("default-voice"),
-            IgnoreProfile::default(),
-        );
-        let voice_of = |resolver: &VoiceAliasResolver, id: &str, name: &str| {
-            spoken(resolver.resolve(&request(id, name), None, &[]))
-        };
-
-        assert_eq!(voice_of(&resolver, "twitch:1", "KITCAT"), "second-voice");
-
-        resolver.set_alias(active("Zirka", "added-voice"));
-        assert_eq!(voice_of(&resolver, "kick:2", "ZIRKA"), "added-voice");
-
-        resolver.remove_alias(&first.id);
-        assert_eq!(voice_of(&resolver, "kick:3", "novafox"), "default-voice");
-        assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "second-voice");
-        assert_eq!(voice_of(&resolver, "kick:2", "zirka"), "added-voice");
-
-        resolver.set_alias(VoiceAlias {
-            alias_key: "twitch:KitCat".into(),
-            ..active("twitch:KitCat", "replaced-voice")
-        });
-        assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "replaced-voice");
-
-        resolver.replace_aliases(vec![active("Aurora", "swapped-voice")]);
-        assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "default-voice");
-        assert_eq!(voice_of(&resolver, "kick:4", "AURORA"), "swapped-voice");
-    }
-
-    #[test]
-    fn a_viewer_matching_no_alias_gets_the_strategy_voice() {
-        for (viewer_id, name) in [
-            ("twitch:2", "aurora2"),
-            ("twitch:2", "auror"),
-            ("twitch:2", ""),
-            ("system", "Forge"),
-        ] {
+        #[rstest]
+        #[case::name_with_suffix("twitch:2", "aurora2")]
+        #[case::name_prefix("twitch:2", "auror")]
+        #[case::empty_name("twitch:2", "")]
+        #[case::system_viewer("system", "Forge")]
+        fn unmatched_viewer_gets_strategy_voice(#[case] viewer_id: &str, #[case] name: &str) {
             let voice = voice_for(vec![active("aurora", "alias-voice")], viewer_id, name);
 
-            assert_eq!(voice, "default-voice", "{viewer_id:?} / {name:?}");
+            assert_eq!(voice, "default-voice");
         }
-    }
 
-    #[test]
-    fn a_platform_scoped_alias_applies_only_to_viewers_on_that_platform() {
-        for (key, viewer_id, name, expected) in [
-            ("twitch:Alice", "twitch:1", "alice", "alias-voice"),
-            ("twitch:Alice", "twitch:1", "ALICE", "alias-voice"),
-            ("twitch:Alice", "kick:1", "alice", "default-voice"),
-            ("twitch:Alice", "youtube:1", "alice", "default-voice"),
-            ("twitch:Alice", "1", "alice", "default-voice"),
-            ("Alice", "kick:1", "alice", "alias-voice"),
-            ("Alice", "youtube:1", "alice", "alias-voice"),
-            ("Alice", "1", "alice", "alias-voice"),
-        ] {
+        #[rstest]
+        #[case::scoped_on_platform("twitch:Alice", "twitch:1", "alice", "alias-voice")]
+        #[case::scoped_on_platform_any_case("twitch:Alice", "twitch:1", "ALICE", "alias-voice")]
+        #[case::scoped_on_kick("twitch:Alice", "kick:1", "alice", "default-voice")]
+        #[case::scoped_on_youtube("twitch:Alice", "youtube:1", "alice", "default-voice")]
+        #[case::scoped_on_unscoped_id("twitch:Alice", "1", "alice", "default-voice")]
+        #[case::bare_on_kick("Alice", "kick:1", "alice", "alias-voice")]
+        #[case::bare_on_youtube("Alice", "youtube:1", "alice", "alias-voice")]
+        #[case::bare_on_unscoped_id("Alice", "1", "alice", "alias-voice")]
+        fn platform_scoped_key_applies_only_on_its_platform(
+            #[case] key: &str,
+            #[case] viewer_id: &str,
+            #[case] name: &str,
+            #[case] expected: &str,
+        ) {
             let voice = voice_for(vec![active(key, "alias-voice")], viewer_id, name);
 
-            assert_eq!(voice, expected, "alias {key:?} vs {viewer_id:?} / {name:?}");
+            assert_eq!(voice, expected);
         }
-    }
 
-    #[test]
-    fn an_alias_with_an_unknown_prefix_is_a_bare_name_matched_ignoring_case() {
-        for (key, viewer_id, name, expected) in [
-            ("discord:Alice", "twitch:1", "DISCORD:alice", "alias-voice"),
-            ("discord:Alice", "kick:1", "discord:alice", "alias-voice"),
-            ("discord:Alice", "twitch:1", "alice", "default-voice"),
-            ("Twitch:Alice", "twitch:1", "twitch:alice", "alias-voice"),
-            ("Twitch:Alice", "twitch:1", "alice", "default-voice"),
-            ("Mr: X", "youtube:1", "mr: x", "alias-voice"),
-            ("Mr: X", "youtube:1", " x", "default-voice"),
-        ] {
+        #[rstest]
+        #[case::unknown_platform_any_case(
+            "discord:Alice",
+            "twitch:1",
+            "DISCORD:alice",
+            "alias-voice"
+        )]
+        #[case::unknown_platform_on_kick("discord:Alice", "kick:1", "discord:alice", "alias-voice")]
+        #[case::unknown_platform_handle_only("discord:Alice", "twitch:1", "alice", "default-voice")]
+        #[case::capitalized_platform("Twitch:Alice", "twitch:1", "twitch:alice", "alias-voice")]
+        #[case::capitalized_platform_handle_only(
+            "Twitch:Alice",
+            "twitch:1",
+            "alice",
+            "default-voice"
+        )]
+        #[case::colon_in_name("Mr: X", "youtube:1", "mr: x", "alias-voice")]
+        #[case::colon_in_name_handle_only("Mr: X", "youtube:1", " x", "default-voice")]
+        fn unknown_prefix_key_matches_whole_key_as_bare_name_ignoring_case(
+            #[case] key: &str,
+            #[case] viewer_id: &str,
+            #[case] name: &str,
+            #[case] expected: &str,
+        ) {
             let voice = voice_for(vec![active(key, "alias-voice")], viewer_id, name);
 
-            assert_eq!(voice, expected, "alias {key:?} vs {viewer_id:?} / {name:?}");
+            assert_eq!(voice, expected);
         }
-    }
 
-    #[test]
-    fn a_scoped_alias_outranks_a_bare_one_on_its_platform_regardless_of_order() {
-        for scoped_first in [true, false] {
+        #[rstest]
+        #[case::own_platform("twitch:1", "scoped-voice")]
+        #[case::other_platform("kick:1", "bare-voice")]
+        #[case::unscoped_id("1", "bare-voice")]
+        fn scoped_key_outranks_bare_key_on_its_platform(
+            #[case] viewer_id: &str,
+            #[case] expected: &str,
+            #[values(true, false)] scoped_first: bool,
+        ) {
             let mut aliases = vec![
                 active("Alice", "bare-voice"),
                 active("twitch:Alice", "scoped-voice"),
@@ -919,70 +785,277 @@ mod tests {
             if scoped_first {
                 aliases.reverse();
             }
-            for (viewer_id, expected) in [
-                ("twitch:1", "scoped-voice"),
-                ("kick:1", "bare-voice"),
-                ("1", "bare-voice"),
-            ] {
-                let voice = voice_for(aliases.clone(), viewer_id, "alice");
 
-                assert_eq!(voice, expected, "{viewer_id:?} scoped_first={scoped_first}");
-            }
+            assert_eq!(voice_for(aliases, viewer_id, "alice"), expected);
+        }
+
+        #[test]
+        fn exact_viewer_id_key_outranks_platform_scoped_name_key() {
+            let voice = voice_for(
+                vec![
+                    active("twitch:Alice", "scoped-voice"),
+                    active("twitch:1", "id-voice"),
+                ],
+                "twitch:1",
+                "alice",
+            );
+
+            assert_eq!(voice, "id-voice");
         }
     }
 
-    #[test]
-    fn an_exact_viewer_id_alias_outranks_a_platform_scoped_name_alias() {
-        let voice = voice_for(
-            vec![
-                active("twitch:Alice", "scoped-voice"),
-                active("twitch:1", "id-voice"),
-            ],
-            "twitch:1",
-            "alice",
-        );
+    mod voice_override {
+        use super::*;
 
-        assert_eq!(voice, "id-voice");
+        fn overriding(voice: &str) -> SpeakRequest {
+            let mut req = request("nova", "nova");
+            req.voice_override = Some(VoiceId(voice.into()));
+            req
+        }
+
+        #[test]
+        fn takes_its_engine_from_catalog() {
+            let resolved =
+                match deterministic().resolve(&overriding("beta-uk"), None, &bilingual_catalog()) {
+                    ResolveResult::Speak {
+                        voice_id,
+                        engine_id,
+                        ..
+                    } => Some((voice_id.0, engine_id.0)),
+                    ResolveResult::Skip { .. } => None,
+                };
+
+            assert_eq!(resolved, Some(("beta-uk".to_owned(), "beta".to_owned())));
+        }
+
+        #[test]
+        fn skips_when_voice_is_absent_from_catalog() {
+            assert_eq!(
+                outcome(deterministic().resolve(&overriding("ghost"), None, &bilingual_catalog())),
+                Err(VoiceSkip::VoiceOverrideNotFound)
+            );
+        }
+
+        #[test]
+        fn outranks_detected_language() {
+            assert_eq!(
+                spoken(deterministic().resolve(
+                    &overriding("alpha-en"),
+                    Some(language("uk")),
+                    &bilingual_catalog()
+                )),
+                "alpha-en"
+            );
+        }
     }
 
-    #[test]
-    fn active_alias_engine_follows_alias_lookup_and_ignores_blocked_aliases() {
-        let engine_alias = |key: &str, engine: &str, state: AliasState| VoiceAlias {
-            engine_id: EngineId(engine.into()),
-            ..alias(key, "v", state)
-        };
-        let resolver = resolver_with(
-            vec![
-                engine_alias("twitch:123", "piper", AliasState::Active),
-                engine_alias("twitch:alice", "elevenlabs", AliasState::Active),
-                engine_alias("dave", "azure", AliasState::Active),
-                engine_alias("twitch:bob", "openai", AliasState::Blocked),
-            ],
-            AssignmentStrategy::DeterministicByName,
-            IgnoreProfile::default(),
-        );
-        for (viewer_id, viewer_name, expected) in [
-            ("twitch:123", "anyone", Some("piper")),
-            ("twitch:555", "Alice", Some("elevenlabs")),
-            ("youtube:555", "Alice", None),
-            ("kick:9", "DAVE", Some("azure")),
-            ("dave", "someone-else", Some("azure")),
-            ("twitch:bob", "bob", None),
-            ("twitch:777", "nobody", None),
-            ("", "", None),
-        ] {
+    mod detected_language {
+        use super::*;
+
+        #[rstest]
+        #[case::ukrainian("zoryana", "uk", "-uk")]
+        #[case::english("nova", "en", "-en")]
+        fn narrows_resolution_to_voices_speaking_it(
+            #[case] viewer: &str,
+            #[case] code: &str,
+            #[case] suffix: &str,
+        ) {
+            let voice = spoken(deterministic().resolve(
+                &request(viewer, viewer),
+                Some(language(code)),
+                &bilingual_catalog(),
+            ));
+
+            assert!(voice.ends_with(suffix), "{viewer} in {code} got {voice}");
+        }
+
+        #[test]
+        fn falls_back_to_full_catalog_when_no_voice_speaks_it() {
+            let catalog = vec![voice("alpha-en", "alpha", "en-US")];
+
+            assert_eq!(
+                spoken(deterministic().resolve(
+                    &request("nova", "nova"),
+                    Some(language("uk")),
+                    &catalog
+                )),
+                "alpha-en"
+            );
+        }
+
+        #[test]
+        fn yields_to_explicit_alias() {
+            let resolver = resolver_with(
+                vec![active("nova", "alpha-en")],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+            );
+
+            assert_eq!(
+                spoken(resolver.resolve(
+                    &request("nova", "nova"),
+                    Some(language("uk")),
+                    &bilingual_catalog()
+                )),
+                "alpha-en"
+            );
+        }
+    }
+
+    mod engine_override {
+        use super::*;
+
+        fn on_engine(viewer: &str, engine: &str) -> SpeakRequest {
+            let mut req = request(viewer, viewer);
+            req.engine_override = Some(EngineId(engine.into()));
+            req
+        }
+
+        #[test]
+        fn intersects_with_detected_language() {
+            assert_eq!(
+                spoken(deterministic().resolve(
+                    &on_engine("mira", "alpha"),
+                    Some(language("uk")),
+                    &bilingual_catalog()
+                )),
+                "alpha-uk"
+            );
+        }
+
+        #[test]
+        fn falls_back_to_engine_alone_when_intersection_with_language_is_empty() {
+            assert_eq!(
+                spoken(deterministic().resolve(
+                    &on_engine("nova", "beta"),
+                    Some(language("en")),
+                    &bilingual_catalog()
+                )),
+                "beta-uk"
+            );
+        }
+
+        #[test]
+        fn skips_with_no_voices_when_engine_has_none() {
+            assert_eq!(
+                outcome(deterministic().resolve(
+                    &on_engine("nova", "gamma"),
+                    None,
+                    &bilingual_catalog()
+                )),
+                Err(VoiceSkip::NoVoicesAvailable)
+            );
+        }
+    }
+
+    mod alias_changes {
+        use super::*;
+
+        type Mutation = fn(&mut VoiceAliasResolver, &AliasId);
+
+        #[rstest]
+        #[case::initial(|_: &mut VoiceAliasResolver, _: &AliasId| {}, "twitch:1", "KITCAT", "second-voice")]
+        #[case::set_adds_handle(
+            |r: &mut VoiceAliasResolver, _: &AliasId| r.set_alias(active("Zirka", "added-voice")),
+            "kick:2",
+            "ZIRKA",
+            "added-voice",
+        )]
+        #[case::remove_drops_handle(
+            |r: &mut VoiceAliasResolver, first: &AliasId| r.remove_alias(first),
+            "kick:3",
+            "novafox",
+            "default-voice",
+        )]
+        #[case::remove_keeps_other_handles(
+            |r: &mut VoiceAliasResolver, first: &AliasId| r.remove_alias(first),
+            "twitch:1",
+            "kitcat",
+            "second-voice",
+        )]
+        #[case::set_replaces_same_key(
+            |r: &mut VoiceAliasResolver, _: &AliasId| r.set_alias(active("twitch:KitCat", "replaced-voice")),
+            "twitch:1",
+            "kitcat",
+            "replaced-voice",
+        )]
+        #[case::replace_all_drops_old_handles(
+            |r: &mut VoiceAliasResolver, _: &AliasId| r.replace_aliases(vec![active("Aurora", "swapped-voice")]),
+            "twitch:1",
+            "kitcat",
+            "default-voice",
+        )]
+        #[case::replace_all_adds_new_handles(
+            |r: &mut VoiceAliasResolver, _: &AliasId| r.replace_aliases(vec![active("Aurora", "swapped-voice")]),
+            "kick:4",
+            "AURORA",
+            "swapped-voice",
+        )]
+        fn lowered_handles_follow_change(
+            #[case] change: Mutation,
+            #[case] viewer_id: &str,
+            #[case] name: &str,
+            #[case] expected: &str,
+        ) {
+            let first = active("NovaFox", "first-voice");
+            let mut resolver = resolver_with(
+                vec![first.clone(), active("twitch:KitCat", "second-voice")],
+                single("default-voice"),
+                IgnoreProfile::default(),
+            );
+
+            change(&mut resolver, &first.id);
+
+            assert_eq!(
+                spoken(resolver.resolve(&request(viewer_id, name), None, &[])),
+                expected
+            );
+        }
+    }
+
+    mod active_alias_engine {
+        use super::*;
+
+        #[rstest]
+        #[case::exact_viewer_id("twitch:123", "anyone", Some("piper"))]
+        #[case::scoped_name("twitch:555", "Alice", Some("elevenlabs"))]
+        #[case::scoped_name_on_other_platform("youtube:555", "Alice", None)]
+        #[case::bare_name_any_case("kick:9", "DAVE", Some("azure"))]
+        #[case::bare_key_as_viewer_id("dave", "someone-else", Some("azure"))]
+        #[case::blocked_alias("twitch:bob", "bob", None)]
+        #[case::no_alias("twitch:777", "nobody", None)]
+        #[case::empty_viewer("", "", None)]
+        fn follows_active_alias_lookup(
+            #[case] viewer_id: &str,
+            #[case] viewer_name: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            let engine_alias = |key: &str, engine: &str, state: AliasState| VoiceAlias {
+                engine_id: EngineId(engine.into()),
+                ..alias(key, "v", state)
+            };
+            let resolver = resolver_with(
+                vec![
+                    engine_alias("twitch:123", "piper", AliasState::Active),
+                    engine_alias("twitch:alice", "elevenlabs", AliasState::Active),
+                    engine_alias("dave", "azure", AliasState::Active),
+                    engine_alias("twitch:bob", "openai", AliasState::Blocked),
+                ],
+                AssignmentStrategy::DeterministicByName,
+                IgnoreProfile::default(),
+            );
+
             assert_eq!(
                 resolver
                     .active_alias_engine(viewer_id, viewer_name)
                     .map(|engine| engine.0.as_str()),
-                expected,
-                "{viewer_id} {viewer_name}"
+                expected
             );
         }
     }
 
     #[test]
-    fn switch_alias_with_an_unknown_prefix_does_not_fall_back_to_the_bare_handle() {
+    fn switch_alias_with_unknown_prefix_does_not_fall_back_to_bare_handle() {
         let mut resolver = resolver_with(
             vec![active("Alice", "old-voice")],
             single("default-voice"),

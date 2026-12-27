@@ -242,39 +242,43 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn listing_is_done_only_once_every_engine_of_the_rebuild_answered() {
-        let mut rig = Rig::new();
-        let generation = rig.rebuild(&registry(&["alpha", "beta"]));
-        let mut done = vec![rig.catalog.listing_done()];
+    mod listing_done {
+        use super::*;
 
-        for engine in ["alpha", "beta"] {
-            rig.catalog.apply(answer(generation, engine));
-            done.push(rig.catalog.listing_done());
+        #[tokio::test]
+        async fn turns_true_only_after_last_engine_of_rebuild_answers() {
+            let mut rig = Rig::new();
+            let generation = rig.rebuild(&registry(&["alpha", "beta"]));
+            let mut done = vec![rig.catalog.listing_done()];
+
+            for engine in ["alpha", "beta"] {
+                rig.catalog.apply(answer(generation, engine));
+                done.push(rig.catalog.listing_done());
+            }
+
+            assert_eq!(done, [false, false, true]);
         }
 
-        assert_eq!(done, [false, false, true]);
-    }
+        #[tokio::test]
+        async fn stays_false_when_answer_comes_from_older_rebuild() {
+            let mut rig = Rig::new();
+            let engines = registry(&["alpha"]);
+            let stale = rig.rebuild(&engines);
+            rig.rebuild(&engines);
 
-    #[tokio::test]
-    async fn an_answer_from_an_older_rebuild_does_not_finish_the_listing() {
-        let mut rig = Rig::new();
-        let engines = registry(&["alpha"]);
-        let stale = rig.rebuild(&engines);
-        rig.rebuild(&engines);
+            rig.catalog.apply(answer(stale, "alpha"));
 
-        rig.catalog.apply(answer(stale, "alpha"));
+            assert!(!rig.catalog.listing_done());
+        }
 
-        assert!(!rig.catalog.listing_done());
-    }
+        #[tokio::test]
+        async fn turns_true_at_once_when_rebuild_has_no_engines() {
+            let mut rig = Rig::new();
+            rig.rebuild(&registry(&["alpha"]));
 
-    #[tokio::test]
-    async fn a_rebuild_with_no_engines_is_done_at_once() {
-        let mut rig = Rig::new();
-        rig.rebuild(&registry(&["alpha"]));
+            rig.rebuild(&registry(&[]));
 
-        rig.rebuild(&registry(&[]));
-
-        assert!(rig.catalog.listing_done());
+            assert!(rig.catalog.listing_done());
+        }
     }
 }

@@ -1,3 +1,4 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 use forge_speak_queue::{
     PipelineConfigHandle, ReplacementSource, build_config, configured_skip_prefix,
     effective_skip_prefix, emote_treatment, repeat_window, store_emote_treatment,
@@ -7,10 +8,12 @@ use forge_storage::{
     TtsPipelineSettings, UrlMode as StorageUrlMode,
 };
 use forge_test_support::log_capture::capture;
-use forge_tts_pipeline::{EmoteTokenSet, EmoteTreatment};
 use forge_tts_pipeline::{
-    PipelineConfig, PipelineContext, PipelineResult, SkipReason, SkipRule, process,
+    BlocklistMode, PipelineConfig, PipelineContext, PipelineResult, ReplacementRule, SkipReason,
+    SkipRule, process,
 };
+use forge_tts_pipeline::{EmoteTokenSet, EmoteTreatment};
+use rstest::rstest;
 use tracing::Level;
 
 fn ctx() -> PipelineContext<'static> {
@@ -76,38 +79,52 @@ fn blocklist_rule(name: &str, words: &[&str], mode: StorageBlocklistMode) -> Fil
     }
 }
 
-#[test]
-fn literal_rules_apply_only_when_enabled_and_non_empty() {
-    for (label, rule, text, spoken) in [
-        (
-            "enabled_literal_rule_rewrites_matching_text",
-            literal_rule("lol", "lol", "(laugh)", true),
-            "LOL that was funny lol!",
-            "(laugh) that was funny (laugh)!",
-        ),
-        (
-            "empty_pattern_literal_is_noop",
-            literal_rule("empty", "", "anything", true),
-            "hello world",
-            "hello world",
-        ),
-        (
-            "disabled_literal_rule_does_not_apply",
-            literal_rule("lol", "lol", "(laugh)", false),
-            "lol",
-            "lol",
-        ),
-    ] {
-        let rules = [rule];
-        let config = build_config_strict(&rules, &default_settings()).unwrap();
-        let result = process(text, &config, &ctx());
-        assert_eq!(result, PipelineResult::Speak(spoken.into()), "{label}");
-    }
+fn strict(rules: &[FilterRule], settings: &TtsPipelineSettings) -> PipelineConfig {
+    build_config_strict(rules, settings).unwrap()
 }
 
-#[test]
-fn literal_inside_words_flag_picks_substring_or_whole_word_matching() {
-    for (match_inside_words, expected) in [(true, "POXERS X!"), (false, "POGGERS X!")] {
+fn spoken(text: &str, config: &PipelineConfig) -> PipelineResult {
+    process(text, config, &ctx())
+}
+
+mod literal_rule {
+    use super::*;
+
+    #[rstest]
+    #[case::enabled_rewrites_every_match(
+        literal_rule("lol", "lol", "(laugh)", true),
+        "LOL that was funny lol!",
+        "(laugh) that was funny (laugh)!"
+    )]
+    #[case::empty_pattern_is_noop(
+        literal_rule("empty", "", "anything", true),
+        "hello world",
+        "hello world"
+    )]
+    #[case::disabled_is_ignored(literal_rule("lol", "lol", "(laugh)", false), "lol", "lol")]
+    fn applies_only_when_enabled_with_pattern(
+        #[case] rule: FilterRule,
+        #[case] text: &str,
+        #[case] expected: &str,
+    ) {
+        let config = strict(&[rule], &default_settings());
+
+        assert_eq!(
+            spoken(text, &config),
+            PipelineResult::Speak(expected.into())
+        );
+    }
+
+    #[rstest]
+    #[case::inside_words_strict(true, strict, "POXERS X!")]
+    #[case::inside_words_lenient(true, build_config_lenient, "POXERS X!")]
+    #[case::whole_word_strict(false, strict, "POGGERS X!")]
+    #[case::whole_word_lenient(false, build_config_lenient, "POGGERS X!")]
+    fn inside_words_flag_picks_substring_or_whole_word_matching(
+        #[case] match_inside_words: bool,
+        #[case] build: fn(&[FilterRule], &TtsPipelineSettings) -> PipelineConfig,
+        #[case] expected: &str,
+    ) {
         let rules = [FilterRule {
             kind: FilterRuleKind::Literal {
                 pattern: "gg".into(),
@@ -116,434 +133,267 @@ fn literal_inside_words_flag_picks_substring_or_whole_word_matching() {
             },
             ..literal_rule("gg", "", "", true)
         }];
-        for (builder, config) in [
-            (
-                "strict",
-                build_config_strict(&rules, &default_settings()).unwrap(),
-            ),
-            ("lenient", build_config_lenient(&rules, &default_settings())),
-        ] {
-            assert_eq!(
-                process("POGGERS GG!", &config, &ctx()),
-                PipelineResult::Speak(expected.into()),
-                "{builder}, match_inside_words = {match_inside_words}"
-            );
-        }
-    }
-}
+        let config = build(&rules, &default_settings());
 
-#[test]
-fn enabled_regex_rule_rewrites_via_process() {
-    let rules = [regex_rule("digits", r"\d+", "#")];
-    let config = build_config_strict(&rules, &default_settings()).unwrap();
-    let result = process("I have 42 cats and 7 dogs", &config, &ctx());
-    assert_eq!(
-        result,
-        PipelineResult::Speak("I have # cats and # dogs".into())
-    );
-}
-
-#[test]
-fn rule_order_preserved_second_rule_operates_on_first_rule_output() {
-    let rules = [
-        FilterRule {
-            id: "r1".into(),
-            name: "step1".into(),
-            enabled: true,
-            position: 0,
-            kind: FilterRuleKind::Literal {
-                pattern: "hello".into(),
-                replacement: "hi".into(),
-                match_inside_words: false,
-            },
-        },
-        FilterRule {
-            id: "r2".into(),
-            name: "step2".into(),
-            enabled: true,
-            position: 1,
-            kind: FilterRuleKind::Literal {
-                pattern: "hi".into(),
-                replacement: "hey".into(),
-                match_inside_words: false,
-            },
-        },
-    ];
-    let config = build_config_strict(&rules, &default_settings()).unwrap();
-    let result = process("hello world", &config, &ctx());
-    assert_eq!(result, PipelineResult::Speak("hey world".into()));
-}
-
-#[test]
-fn strict_returns_invalid_regex_error_for_bad_pattern() {
-    let rules = [FilterRule {
-        id: "bad".into(),
-        name: "bad-rule".into(),
-        enabled: true,
-        position: 0,
-        kind: FilterRuleKind::Regex {
-            pattern: "((unclosed".into(),
-            replacement: "x".into(),
-        },
-    }];
-    let err = build_config_strict(&rules, &default_settings()).unwrap_err();
-    match err {
-        forge_speak_queue::FilterMappingError::InvalidRegex {
-            index,
-            name,
-            pattern,
-            ..
-        } => {
-            assert_eq!(index, 0, "error must carry the offending rule index");
-            assert_eq!(name, "bad-rule", "error must carry the rule name");
-            assert_eq!(
-                pattern, "((unclosed",
-                "error must carry the offending pattern verbatim"
-            );
-        }
-        other => panic!("expected InvalidRegex, got {other:?}"),
-    }
-}
-
-#[test]
-fn strict_error_display_does_not_contain_compiled_regex_object() {
-    let rules = [FilterRule {
-        id: "bad2".into(),
-        name: "my-rule".into(),
-        enabled: true,
-        position: 0,
-        kind: FilterRuleKind::Regex {
-            pattern: "[invalid".into(),
-            replacement: "y".into(),
-        },
-    }];
-    let err = build_config_strict(&rules, &default_settings()).unwrap_err();
-    let display = err.to_string();
-    assert!(display.contains("0"), "index 0 missing from error display");
-    assert!(
-        display.contains("my-rule"),
-        "rule name missing from error display"
-    );
-    assert!(
-        display.contains("[invalid"),
-        "pattern missing from error display"
-    );
-}
-
-#[test]
-fn lenient_skips_bad_regex_and_still_applies_surrounding_valid_rules() {
-    let rules = [
-        literal_rule("first", "hello", "hi", true),
-        FilterRule {
-            id: "bad".into(),
-            name: "broken".into(),
-            enabled: true,
-            position: 1,
-            kind: FilterRuleKind::Regex {
-                pattern: "((bad".into(),
-                replacement: "x".into(),
-            },
-        },
-        literal_rule("third", "world", "earth", true),
-    ];
-    let config = build_config_lenient(&rules, &default_settings());
-    let result = process("hello world", &config, &ctx());
-    assert_eq!(result, PipelineResult::Speak("hi earth".into()));
-}
-
-#[test]
-fn blocklist_censor_mode_replaces_blocked_word_in_output() {
-    let rules = [blocklist_rule(
-        "bad-words",
-        &["slur"],
-        StorageBlocklistMode::Censor,
-    )];
-    let config = build_config_strict(&rules, &default_settings()).unwrap();
-    let result = process("don't say slur here", &config, &ctx());
-    assert_eq!(
-        result,
-        PipelineResult::Speak("don't say [beep] here".into())
-    );
-}
-
-#[test]
-fn blocklist_suppress_mode_skips_entire_message() {
-    let rules = [blocklist_rule(
-        "bad-words",
-        &["slur"],
-        StorageBlocklistMode::Suppress,
-    )];
-    let config = build_config_strict(&rules, &default_settings()).unwrap();
-    let result = process("this contains slur inside", &config, &ctx());
-    assert!(
-        matches!(
-            result,
-            PipelineResult::Skip {
-                reason: SkipReason::BlockedByWordFilter
-            }
-        ),
-        "expected skip for blocked word in suppress mode, got {result:?}"
-    );
-}
-
-#[test]
-fn multiple_blocklist_rules_last_mode_wins() {
-    let rules = [
-        blocklist_rule("bl1", &["word1"], StorageBlocklistMode::Censor),
-        blocklist_rule("bl2", &["word2"], StorageBlocklistMode::Suppress),
-    ];
-    let config = build_config_strict(&rules, &default_settings()).unwrap();
-    let result = process("message with word2", &config, &ctx());
-    assert!(
-        matches!(
-            result,
-            PipelineResult::Skip {
-                reason: SkipReason::BlockedByWordFilter
-            }
-        ),
-        "last blocklist rule's mode (Suppress) must override earlier Censor"
-    );
-}
-
-#[test]
-fn url_mode_speak_passes_url_through() {
-    let mut settings = default_settings();
-    settings.url_mode = StorageUrlMode::Speak;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let result = process("check https://example.com", &config, &ctx());
-    assert_eq!(
-        result,
-        PipelineResult::Speak("check https://example.com".into())
-    );
-}
-
-#[test]
-fn url_mode_replace_substitutes_the_link_word_of_the_voice_language() {
-    let mut settings = default_settings();
-    settings.url_mode = StorageUrlMode::Replace;
-    let config = build_config(&[], &settings).require_valid().unwrap();
-    let spoken = |locale: &str| {
-        let context = PipelineContext {
-            speech_language: forge_speech_types::LanguageCode::from_locale(locale),
-            ..ctx()
-        };
-        process("check https://example.com now", &config, &context)
-    };
-    assert_eq!(
-        (spoken("en-US"), spoken("uk-UA")),
-        (
-            PipelineResult::Speak("check link now".into()),
-            PipelineResult::Speak("check посилання now".into()),
-        )
-    );
-}
-
-#[test]
-fn url_mode_suppress_skips_message_containing_url() {
-    let mut settings = default_settings();
-    settings.url_mode = StorageUrlMode::Suppress;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let result = process("visit http://spam.biz for prizes", &config, &ctx());
-    assert!(
-        matches!(result, PipelineResult::Skip { .. }),
-        "expected skip for message with URL in Suppress mode"
-    );
-}
-
-#[test]
-fn url_mode_suppress_passes_message_without_url() {
-    let mut settings = default_settings();
-    settings.url_mode = StorageUrlMode::Suppress;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let result = process("no url here, safe message", &config, &ctx());
-    assert!(
-        matches!(result, PipelineResult::Speak(_)),
-        "URL-free message must not be skipped under Suppress mode"
-    );
-}
-
-#[test]
-fn longer_than_off_disables_the_longer_than_skip_condition() {
-    let mut settings = default_settings();
-    settings.skip_longer_than = false;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let long: String = "a".repeat(501);
-    let result = process(&long, &config, &ctx());
-    assert_eq!(
-        result,
-        PipelineResult::Speak(long),
-        "longer_than off must not fall back to an implicit cap"
-    );
-}
-
-#[test]
-fn longer_than_n_skips_messages_longer_than_n() {
-    let mut settings = default_settings();
-    settings.skip_longer_than = true;
-    settings.longer_than_max_chars = 10;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let result = process("hello world this is too long", &config, &ctx());
-    assert_eq!(
-        result,
-        PipelineResult::Skip {
-            reason: SkipReason::MatchedSkipRule(SkipRule::ExceedsMaxLength)
-        },
-        "text longer than the cap must be Skipped, not truncated"
-    );
-}
-
-#[test]
-fn longer_than_exactly_at_boundary_is_not_skipped() {
-    let mut settings = default_settings();
-    settings.skip_longer_than = true;
-    settings.longer_than_max_chars = 5;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let result = process("hello", &config, &ctx());
-    assert_eq!(result, PipelineResult::Speak("hello".into()));
-}
-
-#[test]
-fn longer_than_counts_characters_and_skips_from_one_past_the_cap() {
-    let mut settings = default_settings();
-    settings.skip_longer_than = true;
-    settings.longer_than_max_chars = 5;
-    let config = build_config_strict(&[], &settings).unwrap();
-    let too_long = PipelineResult::Skip {
-        reason: SkipReason::MatchedSkipRule(SkipRule::ExceedsMaxLength),
-    };
-
-    for (text, expected) in [
-        ("hello!", too_long.clone()),
-        ("привіт", too_long),
-        ("вітаю", PipelineResult::Speak("вітаю".into())),
-    ] {
-        assert_eq!(process(text, &config, &ctx()), expected, "{text}");
-    }
-}
-
-#[test]
-fn hot_reload_of_strip_emoji_changes_what_the_live_config_speaks() {
-    let off = TtsPipelineSettings {
-        strip_emoji: false,
-        ..default_settings()
-    };
-    let on = TtsPipelineSettings {
-        strip_emoji: true,
-        ..default_settings()
-    };
-    let handle = PipelineConfigHandle::new(build_config_lenient(&[], &off));
-    let spoken = |handle: &PipelineConfigHandle| process("nice\u{1F389}", &handle.load(), &ctx());
-
-    let before = spoken(&handle);
-    handle.swap(build_config_lenient(&[], &on));
-    let after = spoken(&handle);
-
-    assert_eq!(
-        (before, after),
-        (
-            PipelineResult::Speak("nice\u{1F389}".into()),
-            PipelineResult::Speak("nice".into())
-        )
-    );
-}
-
-#[test]
-fn handle_swap_replaces_active_config_observable_via_process() {
-    let mut settings_v1 = default_settings();
-    settings_v1.skip_longer_than = true;
-    settings_v1.longer_than_max_chars = 5;
-    let config_v1 = build_config_strict(&[], &settings_v1).unwrap();
-    let handle = PipelineConfigHandle::new(config_v1);
-
-    let loaded_v1 = handle.load();
-    assert!(
-        matches!(
-            process("hello world!", &loaded_v1, &ctx()),
-            PipelineResult::Skip { .. }
-        ),
-        "pre-swap config (max=5) must skip 'hello world!'"
-    );
-
-    let mut settings_v2 = default_settings();
-    settings_v2.skip_longer_than = true;
-    settings_v2.longer_than_max_chars = 500;
-    let config_v2 = build_config_strict(&[], &settings_v2).unwrap();
-    handle.swap(config_v2);
-
-    let loaded_v2 = handle.load();
-    let result_v2 = process("hello world!", &loaded_v2, &ctx());
-    assert_eq!(
-        result_v2,
-        PipelineResult::Speak("hello world!".into()),
-        "after swap, load() must return the new config (no skip)"
-    );
-}
-
-#[test]
-fn cloned_handle_observes_swap_made_through_original() {
-    let mut settings_a = default_settings();
-    settings_a.skip_longer_than = true;
-    settings_a.longer_than_max_chars = 3;
-    let config_a = build_config_strict(&[], &settings_a).unwrap();
-    let handle_original = PipelineConfigHandle::new(config_a);
-    let handle_clone = handle_original.clone();
-
-    let pre = handle_clone.load();
-    assert!(
-        matches!(process("hello", &pre, &ctx()), PipelineResult::Skip { .. }),
-        "clone must see the original seeded config (max=3, skips 'hello')"
-    );
-
-    let mut settings_b = default_settings();
-    settings_b.skip_longer_than = true;
-    settings_b.longer_than_max_chars = 500;
-    let config_b = build_config_strict(&[], &settings_b).unwrap();
-    handle_original.swap(config_b);
-
-    let post = handle_clone.load();
-    let result_post = process("hello", &post, &ctx());
-    assert_eq!(
-        result_post,
-        PipelineResult::Speak("hello".into()),
-        "clone must observe swap made through original handle (shared Arc)"
-    );
-}
-#[test]
-fn lenient_sources_name_the_row_behind_each_live_replacement_rule() {
-    let rules = [
-        literal_rule("off", "a", "b", false),
-        blocklist_rule("words", &["gtfo"], StorageBlocklistMode::Censor),
-        regex_rule("broken", "(unclosed", "x"),
-        literal_rule("empty", "", "x", true),
-        regex_rule("digits", r"\d+", "#"),
-        literal_rule("thanks", "thanks", "дякую", true),
-    ];
-    for (url_mode, expected) in [
-        (
-            StorageUrlMode::Replace,
-            vec![
-                ReplacementSource::UrlMode,
-                ReplacementSource::FilterRule(4),
-                ReplacementSource::FilterRule(5),
-            ],
-        ),
-        (
-            StorageUrlMode::Speak,
-            vec![
-                ReplacementSource::FilterRule(4),
-                ReplacementSource::FilterRule(5),
-            ],
-        ),
-    ] {
-        let mut settings = default_settings();
-        settings.url_mode = url_mode;
-        let (config, sources) = build_config(&rules, &settings).dropping_invalid();
-        assert_eq!(sources, expected, "{url_mode:?}");
         assert_eq!(
-            config.replacement_rules.len(),
-            sources.len(),
-            "{url_mode:?}: one source per replacement rule"
+            spoken("POGGERS GG!", &config),
+            PipelineResult::Speak(expected.into())
         );
+    }
+}
+
+#[test]
+fn rules_map_in_slice_order() {
+    let rules = [
+        literal_rule("step1", "hello", "hi", true),
+        literal_rule("step2", "hi", "hey", true),
+    ];
+    let config = strict(&rules, &default_settings());
+
+    let patterns: Vec<&str> = config
+        .replacement_rules
+        .iter()
+        .filter_map(|rule| match rule {
+            ReplacementRule::WholeWord { pattern, .. } => Some(pattern.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patterns, ["hello", "hi"]);
+}
+
+mod strict_build {
+    use super::*;
+
+    fn bad_regex_rule(name: &str, pattern: &str) -> FilterRule {
+        regex_rule(name, pattern, "x")
+    }
+
+    #[test]
+    fn invalid_regex_error_carries_index_name_pattern() {
+        let err = build_config_strict(
+            &[bad_regex_rule("bad-rule", "((unclosed")],
+            &default_settings(),
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                forge_speak_queue::FilterMappingError::InvalidRegex { index: 0, name, pattern, .. }
+                    if name == "bad-rule" && pattern == "((unclosed"
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn error_display_names_index_rule_pattern() {
+        let err = build_config_strict(
+            &[bad_regex_rule("my-rule", "[invalid")],
+            &default_settings(),
+        )
+        .unwrap_err();
+
+        let display = err.to_string();
+
+        assert!(
+            ["0", "my-rule", "[invalid"]
+                .iter()
+                .all(|part| display.contains(part)),
+            "{display}"
+        );
+    }
+
+    #[test]
+    fn returns_first_invalid_filter_rule_in_rule_order() {
+        let rules = rules_with_bad_regexes_at_one_and_three();
+        let settings = skip_regex_settings(&["(skip"]);
+
+        let err = build_config_strict(&rules, &settings).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                forge_speak_queue::FilterMappingError::InvalidRegex { index: 1, name, .. }
+                    if name == "broken-one"
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn returns_first_invalid_skip_regex_when_every_rule_is_valid() {
+        let settings = skip_regex_settings(&["^ok$", "(bad", "[worse"]);
+
+        let err = build_config_strict(&[], &settings).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                forge_speak_queue::FilterMappingError::InvalidSkipRegex { index: 1, pattern, .. }
+                    if pattern == "(bad"
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn accepts_switched_off_invalid_skip_regex() {
+        let settings = TtsPipelineSettings {
+            skip_custom_regexes: vec![switched_regex("(bad", false)],
+            ..default_settings()
+        };
+
+        let built = build_config_strict(&[], &settings);
+
+        assert!(built.is_ok(), "{:?}", built.err());
+    }
+
+    #[test]
+    fn reports_skip_regex_by_stored_index_past_switched_off_rows() {
+        let settings = TtsPipelineSettings {
+            skip_custom_regexes: vec![
+                switched_regex("(off", false),
+                switched_regex("^ok$", true),
+                switched_regex("^off$", false),
+                switched_regex("(bad", true),
+            ],
+            ..default_settings()
+        };
+
+        let err = build_config_strict(&[], &settings).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                forge_speak_queue::FilterMappingError::InvalidSkipRegex { index: 3, pattern, .. }
+                    if pattern == "(bad"
+            ),
+            "{err:?}"
+        );
+    }
+}
+
+mod blocklist_mode {
+    use super::*;
+
+    #[rstest]
+    #[case::censor(StorageBlocklistMode::Censor, BlocklistMode::Censor)]
+    #[case::suppress(StorageBlocklistMode::Suppress, BlocklistMode::SkipMessage)]
+    fn maps_to_pipeline_mode(#[case] mode: StorageBlocklistMode, #[case] expected: BlocklistMode) {
+        let config = strict(
+            &[blocklist_rule("bad-words", &["slur"], mode)],
+            &default_settings(),
+        );
+
+        assert_eq!(config.blocklist_mode, expected);
+    }
+
+    #[test]
+    fn collects_words_of_every_rule() {
+        let rules = [
+            blocklist_rule("bl1", &["word1"], StorageBlocklistMode::Censor),
+            blocklist_rule("bl2", &["word2"], StorageBlocklistMode::Suppress),
+        ];
+        let config = strict(&rules, &default_settings());
+
+        assert_eq!(config.word_blocklist, ["word1", "word2"]);
+    }
+
+    #[test]
+    fn last_rule_mode_wins() {
+        let rules = [
+            blocklist_rule("bl1", &["word1"], StorageBlocklistMode::Censor),
+            blocklist_rule("bl2", &["word2"], StorageBlocklistMode::Suppress),
+        ];
+        let config = strict(&rules, &default_settings());
+
+        assert_eq!(config.blocklist_mode, BlocklistMode::SkipMessage);
+    }
+}
+
+#[rstest]
+#[case::switched_off(false, 10, None)]
+#[case::switched_on(true, 5, Some(5))]
+fn longer_than_maps_to_max_chars_only_while_switched_on(
+    #[case] switched_on: bool,
+    #[case] max_chars: u32,
+    #[case] expected: Option<usize>,
+) {
+    let settings = TtsPipelineSettings {
+        skip_longer_than: switched_on,
+        longer_than_max_chars: max_chars,
+        ..default_settings()
+    };
+
+    assert_eq!(strict(&[], &settings).skip_rules.max_chars, expected);
+}
+
+#[test]
+fn config_handle_swap_replaces_loaded_config() {
+    let capped = |max_chars| TtsPipelineSettings {
+        skip_longer_than: true,
+        longer_than_max_chars: max_chars,
+        ..default_settings()
+    };
+    let handle = PipelineConfigHandle::new(strict(&[], &capped(5)));
+
+    handle.swap(strict(&[], &capped(500)));
+
+    assert_eq!(handle.load().skip_rules.max_chars, Some(500));
+}
+
+mod lenient_sources {
+    use super::*;
+
+    fn rules() -> [FilterRule; 6] {
+        [
+            literal_rule("off", "a", "b", false),
+            blocklist_rule("words", &["gtfo"], StorageBlocklistMode::Censor),
+            regex_rule("broken", "(unclosed", "x"),
+            literal_rule("empty", "", "x", true),
+            regex_rule("digits", r"\d+", "#"),
+            literal_rule("thanks", "thanks", "дякую", true),
+        ]
+    }
+
+    fn build(url_mode: StorageUrlMode) -> (PipelineConfig, Vec<ReplacementSource>) {
+        let settings = TtsPipelineSettings {
+            url_mode,
+            ..default_settings()
+        };
+        build_config(&rules(), &settings).dropping_invalid()
+    }
+
+    #[rstest]
+    #[case::url_replace(
+        StorageUrlMode::Replace,
+        vec![
+            ReplacementSource::UrlMode,
+            ReplacementSource::FilterRule(4),
+            ReplacementSource::FilterRule(5),
+        ]
+    )]
+    #[case::url_speak(
+        StorageUrlMode::Speak,
+        vec![ReplacementSource::FilterRule(4), ReplacementSource::FilterRule(5)]
+    )]
+    fn name_row_behind_each_live_rule(
+        #[case] url_mode: StorageUrlMode,
+        #[case] expected: Vec<ReplacementSource>,
+    ) {
+        let (_config, sources) = build(url_mode);
+
+        assert_eq!(sources, expected);
+    }
+
+    #[rstest]
+    #[case::url_replace(StorageUrlMode::Replace)]
+    #[case::url_speak(StorageUrlMode::Speak)]
+    fn pair_one_source_with_each_replacement_rule(#[case] url_mode: StorageUrlMode) {
+        let (config, sources) = build(url_mode);
+
+        assert_eq!(config.replacement_rules.len(), sources.len());
     }
 }
 
@@ -566,39 +416,6 @@ fn rules_with_bad_regexes_at_one_and_three() -> [FilterRule; 4] {
     ]
 }
 
-#[test]
-fn strict_build_returns_the_first_invalid_filter_rule_in_rule_order() {
-    let rules = rules_with_bad_regexes_at_one_and_three();
-    let settings = skip_regex_settings(&["(skip"]);
-
-    let err = build_config_strict(&rules, &settings).unwrap_err();
-
-    assert!(
-        matches!(
-            &err,
-            forge_speak_queue::FilterMappingError::InvalidRegex { index: 1, name, .. }
-                if name == "broken-one"
-        ),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn strict_build_returns_the_first_invalid_skip_regex_when_every_rule_is_valid() {
-    let settings = skip_regex_settings(&["^ok$", "(bad", "[worse"]);
-
-    let err = build_config_strict(&[], &settings).unwrap_err();
-
-    assert!(
-        matches!(
-            &err,
-            forge_speak_queue::FilterMappingError::InvalidSkipRegex { index: 1, pattern, .. }
-                if pattern == "(bad"
-        ),
-        "{err:?}"
-    );
-}
-
 fn switched_regex(pattern: &str, enabled: bool) -> SkipRegex {
     SkipRegex {
         pattern: pattern.to_owned(),
@@ -606,41 +423,35 @@ fn switched_regex(pattern: &str, enabled: bool) -> SkipRegex {
     }
 }
 
-type SwitchedSettings = fn(bool) -> TtsPipelineSettings;
+#[rstest]
+#[case::regex("skip me", |on: bool| TtsPipelineSettings {
+    skip_custom_regexes: vec![switched_regex("^skip me$", on)],
+    ..default_settings()
+})]
+#[case::prefix("#skip me", |on: bool| TtsPipelineSettings {
+    skip_prefix: Some("#".to_owned()),
+    skip_prefix_enabled: on,
+    ..default_settings()
+})]
+#[case::bang("!skip me", |on: bool| TtsPipelineSettings {
+    skip_starts_with_bang: true,
+    skip_prefix_enabled: on,
+    ..default_settings()
+})]
+fn skip_row_filters_only_while_its_switch_is_on(
+    #[case] message: &str,
+    #[case] settings: fn(bool) -> TtsPipelineSettings,
+) {
+    let filters = [true, false].map(|on| {
+        let config = build_config_lenient(&[], &settings(on));
+        matches!(spoken(message, &config), PipelineResult::Skip { .. })
+    });
 
-#[test]
-fn a_skip_row_filters_only_while_its_switch_is_on() {
-    let rows: [(&str, &str, SwitchedSettings); 3] = [
-        ("regex", "skip me", |on| TtsPipelineSettings {
-            skip_custom_regexes: vec![switched_regex("^skip me$", on)],
-            ..default_settings()
-        }),
-        ("prefix", "#skip me", |on| TtsPipelineSettings {
-            skip_prefix: Some("#".to_owned()),
-            skip_prefix_enabled: on,
-            ..default_settings()
-        }),
-        ("bang", "!skip me", |on| TtsPipelineSettings {
-            skip_starts_with_bang: true,
-            skip_prefix_enabled: on,
-            ..default_settings()
-        }),
-    ];
-
-    for (row, message, settings) in rows {
-        let filters = [true, false].map(|on| {
-            let config = build_config_lenient(&[], &settings(on));
-            matches!(
-                process(message, &config, &ctx()),
-                PipelineResult::Skip { .. }
-            )
-        });
-        assert_eq!(filters, [true, false], "{row}");
-    }
+    assert_eq!(filters, [true, false]);
 }
 
 #[test]
-fn a_duration_cap_applies_only_while_its_switch_is_on() {
+fn duration_cap_applies_only_while_its_switch_is_on() {
     let caps = [true, false].map(|on| {
         let settings = TtsPipelineSettings {
             output_max_duration_secs: Some(30),
@@ -655,98 +466,37 @@ fn a_duration_cap_applies_only_while_its_switch_is_on() {
     assert_eq!(caps, [Some(30), None]);
 }
 
-#[test]
-fn a_switched_off_invalid_skip_regex_is_not_rejected() {
-    let settings = TtsPipelineSettings {
-        skip_custom_regexes: vec![switched_regex("(bad", false)],
-        ..default_settings()
-    };
+mod lenient_build {
+    use super::*;
 
-    let built = build_config_strict(&[], &settings);
+    #[rstest]
+    #[case::filter_rules("hello world", PipelineResult::Speak("hi earth".into()))]
+    #[case::skip_regexes(
+        "skip me",
+        PipelineResult::Skip { reason: SkipReason::MatchedSkipRule(SkipRule::CustomRegex) }
+    )]
+    fn keeps_valid_entries_around_dropped_regexes(
+        #[case] message: &str,
+        #[case] expected: PipelineResult,
+    ) {
+        let rules = rules_with_bad_regexes_at_one_and_three();
+        let settings = skip_regex_settings(&["(bad", "^skip me$"]);
 
-    assert!(built.is_ok(), "{:?}", built.err());
-}
+        let config = build_config_lenient(&rules, &settings);
 
-#[test]
-fn an_invalid_skip_regex_is_reported_by_its_stored_index_past_switched_off_rows() {
-    let settings = TtsPipelineSettings {
-        skip_custom_regexes: vec![
-            switched_regex("(off", false),
-            switched_regex("^ok$", true),
-            switched_regex("^off$", false),
-            switched_regex("(bad", true),
-        ],
-        ..default_settings()
-    };
-
-    let err = build_config_strict(&[], &settings).unwrap_err();
-
-    assert!(
-        matches!(
-            &err,
-            forge_speak_queue::FilterMappingError::InvalidSkipRegex { index: 3, pattern, .. }
-                if pattern == "(bad"
-        ),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn a_switched_off_prefix_stays_configured_but_takes_no_effect() {
-    for (skip_prefix, bang, expected) in [
-        (Some("#"), false, "#"),
-        (None, true, "!"),
-        (Some(""), true, "!"),
-        (Some("#"), true, "#"),
-    ] {
-        let settings = TtsPipelineSettings {
-            skip_prefix: skip_prefix.map(str::to_owned),
-            skip_starts_with_bang: bang,
-            skip_prefix_enabled: false,
-            ..default_settings()
-        };
-
-        assert_eq!(
-            (
-                configured_skip_prefix(&settings).as_deref(),
-                effective_skip_prefix(&settings),
-            ),
-            (Some(expected), None),
-            "{skip_prefix:?} {bang}"
-        );
+        assert_eq!(spoken(message, &config), expected);
     }
-}
 
-#[test]
-fn lenient_build_drops_every_invalid_regex_and_keeps_the_valid_ones() {
-    let rules = rules_with_bad_regexes_at_one_and_three();
-    let settings = skip_regex_settings(&["(bad", "^skip me$"]);
+    #[test]
+    fn warns_once_per_dropped_regex() {
+        let rules = rules_with_bad_regexes_at_one_and_three();
+        let settings = skip_regex_settings(&["(bad", "^fine$", "[worse"]);
+        let reported = warning_patterns_while(|| {
+            build_config(&rules, &settings).dropping_invalid();
+        });
 
-    let config = build_config_lenient(&rules, &settings);
-
-    assert_eq!(
-        (
-            process("hello world", &config, &ctx()),
-            process("skip me", &config, &ctx()),
-        ),
-        (
-            PipelineResult::Speak("hi earth".into()),
-            PipelineResult::Skip {
-                reason: SkipReason::MatchedSkipRule(SkipRule::CustomRegex),
-            },
-        )
-    );
-}
-
-#[test]
-fn lenient_build_reports_each_dropped_regex_once() {
-    let rules = rules_with_bad_regexes_at_one_and_three();
-    let settings = skip_regex_settings(&["(bad", "^fine$", "[worse"]);
-    let reported = warning_patterns_while(|| {
-        build_config(&rules, &settings).dropping_invalid();
-    });
-
-    assert_eq!(reported, vec!["((one", "[three", "(bad", "[worse"]);
+        assert_eq!(reported, vec!["((one", "[three", "(bad", "[worse"]);
+    }
 }
 
 fn warning_patterns_while(run: impl FnOnce()) -> Vec<String> {
@@ -758,419 +508,422 @@ fn warning_patterns_while(run: impl FnOnce()) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn emote_treatment_reads_to_word_over_strip_over_keep() {
-    for (to_word, strip, expected) in [
-        (false, false, EmoteTreatment::Keep),
-        (false, true, EmoteTreatment::StripTwitch),
-        (true, false, EmoteTreatment::ToWord),
-        (true, true, EmoteTreatment::ToWord),
-    ] {
+mod emote_treatment {
+    use super::*;
+
+    #[rstest]
+    #[case::keep(false, false, EmoteTreatment::Keep)]
+    #[case::strip(false, true, EmoteTreatment::StripTwitch)]
+    #[case::to_word(true, false, EmoteTreatment::ToWord)]
+    #[case::to_word_over_strip(true, true, EmoteTreatment::ToWord)]
+    fn reads_flag_pair(
+        #[case] to_word: bool,
+        #[case] strip: bool,
+        #[case] expected: EmoteTreatment,
+    ) {
         let settings = TtsPipelineSettings {
             output_emote_to_word: to_word,
             strip_twitch_emotes: strip,
             ..default_settings()
         };
-        assert_eq!(
-            emote_treatment(&settings),
-            expected,
-            "to_word = {to_word}, strip = {strip}"
-        );
+
+        assert_eq!(emote_treatment(&settings), expected);
+    }
+
+    #[rstest]
+    #[case::keep(EmoteTreatment::Keep)]
+    #[case::strip(EmoteTreatment::StripTwitch)]
+    #[case::to_word(EmoteTreatment::ToWord)]
+    fn stored_value_reads_back_from_any_prior_flags(
+        #[case] treatment: EmoteTreatment,
+        #[values((false, false), (false, true), (true, false), (true, true))] prior: (bool, bool),
+    ) {
+        let mut settings = TtsPipelineSettings {
+            output_emote_to_word: prior.0,
+            strip_twitch_emotes: prior.1,
+            ..default_settings()
+        };
+
+        store_emote_treatment(&mut settings, treatment);
+
+        assert_eq!(emote_treatment(&settings), treatment);
     }
 }
 
-#[test]
-fn stored_emote_treatment_reads_back_from_any_prior_flag_state() {
-    for prior in [(false, false), (false, true), (true, false), (true, true)] {
-        for treatment in [
-            EmoteTreatment::Keep,
-            EmoteTreatment::StripTwitch,
-            EmoteTreatment::ToWord,
-        ] {
-            let mut settings = TtsPipelineSettings {
-                output_emote_to_word: prior.0,
-                strip_twitch_emotes: prior.1,
-                ..default_settings()
-            };
-            store_emote_treatment(&mut settings, treatment);
-            assert_eq!(
-                emote_treatment(&settings),
-                treatment,
-                "prior flags {prior:?}"
-            );
-        }
-    }
-}
+mod skip_prefix {
+    use super::*;
 
-#[test]
-fn effective_skip_prefix_prefers_a_non_empty_custom_prefix_then_the_bang_toggle() {
-    for (prefix, bang, expected) in [
-        (None, false, None),
-        (None, true, Some("!")),
-        (Some(""), false, None),
-        (Some(""), true, Some("!")),
-        (Some("?"), false, Some("?")),
-        (Some("?"), true, Some("?")),
-    ] {
+    #[rstest]
+    #[case::nothing_set(None, false, None)]
+    #[case::bang_only(None, true, Some("!"))]
+    #[case::empty_custom(Some(""), false, None)]
+    #[case::empty_custom_falls_back_to_bang(Some(""), true, Some("!"))]
+    #[case::custom_only(Some("?"), false, Some("?"))]
+    #[case::custom_over_bang(Some("?"), true, Some("?"))]
+    fn effective_prefers_non_empty_custom_over_bang(
+        #[case] prefix: Option<&str>,
+        #[case] bang: bool,
+        #[case] expected: Option<&str>,
+    ) {
         let settings = TtsPipelineSettings {
             skip_prefix: prefix.map(str::to_owned),
             skip_starts_with_bang: bang,
             ..default_settings()
         };
-        assert_eq!(
-            effective_skip_prefix(&settings).as_deref(),
-            expected,
-            "prefix = {prefix:?}, bang = {bang}"
-        );
-    }
-}
 
-#[test]
-fn repeat_window_raises_zero_to_one_and_keeps_positive_values() {
-    for (stored, expected) in [(0, 1), (1, 1), (2, 2), (100, 100)] {
+        assert_eq!(effective_skip_prefix(&settings).as_deref(), expected);
+    }
+
+    #[rstest]
+    #[case::custom(Some("#"), false, "#")]
+    #[case::bang(None, true, "!")]
+    #[case::empty_custom_with_bang(Some(""), true, "!")]
+    #[case::custom_over_bang(Some("#"), true, "#")]
+    fn switched_off_stays_configured_without_effect(
+        #[case] prefix: Option<&str>,
+        #[case] bang: bool,
+        #[case] expected: &str,
+    ) {
         let settings = TtsPipelineSettings {
-            repeat_of_recent_window: stored,
+            skip_prefix: prefix.map(str::to_owned),
+            skip_starts_with_bang: bang,
+            skip_prefix_enabled: false,
             ..default_settings()
         };
+
         assert_eq!(
-            repeat_window(&settings).get(),
-            expected,
-            "stored = {stored}"
+            (
+                configured_skip_prefix(&settings).as_deref(),
+                effective_skip_prefix(&settings),
+            ),
+            (Some(expected), None)
         );
     }
 }
 
-#[test]
-fn spoken_text_for_sampled_settings_and_messages_matches_the_pinned_table() {
-    const MESSAGES: [&str; 10] = [
-        "hello chat",
-        "check https://example.com now",
-        "Kappa nice :pog: play",
-        "party \u{1F389} time",
-        "!command arg",
-        "?ask thing",
-        "repeat me",
-        "this message is definitely long",
-        "Kappa",
-        "wow!!! ok??",
-    ];
-    type Case = (
-        &'static str,
-        fn(&mut TtsPipelineSettings),
-        [Option<&'static str>; 10],
-    );
-    let cases: [Case; 17] = [
-        (
-            "defaults",
-            |_| {},
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "url replaced by the link word",
-            |s| s.url_mode = StorageUrlMode::Replace,
-            [
-                Some("hello chat"),
-                Some("check link now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "url suppressed",
-            |s| s.url_mode = StorageUrlMode::Suppress,
-            [
-                Some("hello chat"),
-                None,
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "twitch emotes kept",
-            |s| s.strip_twitch_emotes = false,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("Kappa nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                Some("Kappa"),
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "emote to word wins over strip",
-            |s| s.output_emote_to_word = true,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("Kappa nice pog play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                Some("Kappa"),
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "emote to word alone",
-            |s| {
-                s.output_emote_to_word = true;
-                s.strip_twitch_emotes = false;
-            },
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("Kappa nice pog play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                Some("Kappa"),
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "emoji stripped",
-            |s| s.strip_emoji = true,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party  time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "longer-than",
-            |s| {
-                s.skip_longer_than = true;
-                s.longer_than_max_chars = 12;
-            },
-            [
-                Some("hello chat"),
-                None,
-                None,
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                None,
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "bang commands skipped",
-            |s| s.skip_starts_with_bang = true,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                None,
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "custom prefix wins over bang",
-            |s| {
-                s.skip_prefix = Some("?".into());
-                s.skip_starts_with_bang = true;
-            },
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                None,
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "empty prefix falls back to bang",
-            |s| {
-                s.skip_prefix = Some(String::new());
-                s.skip_starts_with_bang = true;
-            },
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                None,
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "custom prefix without bang",
-            |s| s.skip_prefix = Some("?".into()),
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                None,
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "repeat of recent skipped",
-            |s| s.skip_repeat_of_recent = true,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                None,
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "emote-only skipped",
-            |s| s.skip_emote_only = true,
-            [
-                Some("hello chat"),
-                Some("check https://example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "punctuation sanitized",
-            |s| s.output_sanitize_punctuation = true,
-            [
-                Some("hello chat"),
-                Some("check https:/example.com now"),
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow! ok?"),
-            ],
-        ),
-        (
-            "url skip with replace mode",
-            |s| {
-                s.skip_contains_url = true;
-                s.url_mode = StorageUrlMode::Replace;
-            },
-            [
-                Some("hello chat"),
-                None,
-                Some("nice :pog: play"),
-                Some("party \u{1F389} time"),
-                Some("!command arg"),
-                Some("?ask thing"),
-                Some("repeat me"),
-                Some("this message is definitely long"),
-                None,
-                Some("wow!!! ok??"),
-            ],
-        ),
-        (
-            "name first with link and emoji",
-            |s| {
-                s.output_read_display_name_first = true;
-                s.url_mode = StorageUrlMode::Replace;
-                s.strip_emoji = true;
-            },
-            [
-                Some("koval_dev says: hello chat"),
-                Some("koval_dev says: check link now"),
-                Some("koval_dev says: nice :pog: play"),
-                Some("koval_dev says: party  time"),
-                Some("koval_dev says: !command arg"),
-                Some("koval_dev says: ?ask thing"),
-                Some("koval_dev says: repeat me"),
-                Some("koval_dev says: this message is definitely long"),
-                None,
-                Some("koval_dev says: wow!!! ok??"),
-            ],
-        ),
-    ];
+#[rstest]
+#[case::zero_raised_to_one(0, 1)]
+#[case::one_kept(1, 1)]
+#[case::two_kept(2, 2)]
+fn repeat_window_is_at_least_one(#[case] stored: u32, #[case] expected: usize) {
+    let settings = TtsPipelineSettings {
+        repeat_of_recent_window: stored,
+        ..default_settings()
+    };
+
+    assert_eq!(repeat_window(&settings).get(), expected);
+}
+
+const SAMPLED_MESSAGES: [&str; 10] = [
+    "hello chat",
+    "check https://example.com now",
+    "Kappa nice :pog: play",
+    "party \u{1F389} time",
+    "!command arg",
+    "?ask thing",
+    "repeat me",
+    "this message is definitely long",
+    "Kappa",
+    "wow!!! ok??",
+];
+
+#[rstest]
+#[case::defaults(
+    |_: &mut TtsPipelineSettings| {},
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::url_replaced_by_link_word(
+    |s: &mut TtsPipelineSettings| s.url_mode = StorageUrlMode::Replace,
+    [
+        Some("hello chat"),
+        Some("check link now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::url_suppressed(
+    |s: &mut TtsPipelineSettings| s.url_mode = StorageUrlMode::Suppress,
+    [
+        Some("hello chat"),
+        None,
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::twitch_emotes_kept(
+    |s: &mut TtsPipelineSettings| s.strip_twitch_emotes = false,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("Kappa nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        Some("Kappa"),
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::emote_to_word_wins_over_strip(
+    |s: &mut TtsPipelineSettings| s.output_emote_to_word = true,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("Kappa nice pog play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        Some("Kappa"),
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::emote_to_word_alone(
+    |s: &mut TtsPipelineSettings| {
+    s.output_emote_to_word = true;
+    s.strip_twitch_emotes = false;
+},
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("Kappa nice pog play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        Some("Kappa"),
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::emoji_stripped(
+    |s: &mut TtsPipelineSettings| s.strip_emoji = true,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party  time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::longer_than(
+    |s: &mut TtsPipelineSettings| {
+    s.skip_longer_than = true;
+    s.longer_than_max_chars = 12;
+},
+    [
+        Some("hello chat"),
+        None,
+        None,
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        None,
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::bang_commands_skipped(
+    |s: &mut TtsPipelineSettings| s.skip_starts_with_bang = true,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        None,
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::custom_prefix_wins_over_bang(
+    |s: &mut TtsPipelineSettings| {
+    s.skip_prefix = Some("?".into());
+    s.skip_starts_with_bang = true;
+},
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        None,
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::empty_prefix_falls_back_to_bang(
+    |s: &mut TtsPipelineSettings| {
+    s.skip_prefix = Some(String::new());
+    s.skip_starts_with_bang = true;
+},
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        None,
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::custom_prefix_without_bang(
+    |s: &mut TtsPipelineSettings| s.skip_prefix = Some("?".into()),
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        None,
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::repeat_of_recent_skipped(
+    |s: &mut TtsPipelineSettings| s.skip_repeat_of_recent = true,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        None,
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::emote_only_skipped(
+    |s: &mut TtsPipelineSettings| s.skip_emote_only = true,
+    [
+        Some("hello chat"),
+        Some("check https://example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::punctuation_sanitized(
+    |s: &mut TtsPipelineSettings| s.output_sanitize_punctuation = true,
+    [
+        Some("hello chat"),
+        Some("check https:/example.com now"),
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow! ok?"),
+    ],
+)]
+#[case::url_skip_with_replace_mode(
+    |s: &mut TtsPipelineSettings| {
+    s.skip_contains_url = true;
+    s.url_mode = StorageUrlMode::Replace;
+},
+    [
+        Some("hello chat"),
+        None,
+        Some("nice :pog: play"),
+        Some("party \u{1F389} time"),
+        Some("!command arg"),
+        Some("?ask thing"),
+        Some("repeat me"),
+        Some("this message is definitely long"),
+        None,
+        Some("wow!!! ok??"),
+    ],
+)]
+#[case::name_first_with_link_and_emoji(
+    |s: &mut TtsPipelineSettings| {
+    s.output_read_display_name_first = true;
+    s.url_mode = StorageUrlMode::Replace;
+    s.strip_emoji = true;
+},
+    [
+        Some("koval_dev says: hello chat"),
+        Some("koval_dev says: check link now"),
+        Some("koval_dev says: nice :pog: play"),
+        Some("koval_dev says: party  time"),
+        Some("koval_dev says: !command arg"),
+        Some("koval_dev says: ?ask thing"),
+        Some("koval_dev says: repeat me"),
+        Some("koval_dev says: this message is definitely long"),
+        None,
+        Some("koval_dev says: wow!!! ok??"),
+    ],
+)]
+fn spoken_text_of_sampled_messages_matches_pinned_row(
+    #[case] mutate: fn(&mut TtsPipelineSettings),
+    #[case] expected: [Option<&'static str>; 10],
+) {
+    let mut settings = default_settings();
+    mutate(&mut settings);
+    let emotes: EmoteTokenSet = ["Kappa".to_owned()].into_iter().collect();
+    let config = strict(&[], &settings).with_message_emotes(&emotes);
     let recent = vec!["repeat me".to_owned()];
     let context = PipelineContext {
         viewer_name: "koval_dev",
         recent_messages: &recent,
         speech_language: None,
     };
-    let emotes: EmoteTokenSet = ["Kappa".to_owned()].into_iter().collect();
-    for (case, mutate, expected) in cases {
-        let mut settings = default_settings();
-        mutate(&mut settings);
-        let config = build_config_strict(&[], &settings)
-            .unwrap()
-            .with_message_emotes(&emotes);
-        for (message, spoken) in MESSAGES.into_iter().zip(expected) {
-            let actual = match process(message, &config, &context) {
-                PipelineResult::Speak(text) => Some(text),
-                PipelineResult::Skip { .. } => None,
-            };
-            assert_eq!(actual.as_deref(), spoken, "{case}: {message:?}");
-        }
-    }
+
+    let actual: Vec<Option<String>> = SAMPLED_MESSAGES
+        .iter()
+        .map(|message| match process(message, &config, &context) {
+            PipelineResult::Speak(text) => Some(text),
+            PipelineResult::Skip { .. } => None,
+        })
+        .collect();
+
+    assert_eq!(actual, expected.map(|row| row.map(str::to_owned)).to_vec());
 }

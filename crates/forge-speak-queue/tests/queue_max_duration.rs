@@ -7,6 +7,7 @@ use forge_speech_types::PcmBuffer;
 use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_tts_pipeline::{OutputConfig, PipelineConfig};
+use rstest::rstest;
 
 use crate::common::{make_deps, next_event, recording_sink, request, voice};
 
@@ -98,24 +99,20 @@ async fn resolved_duration_secs(stream: &mut SpeakEventStream) -> u32 {
     }
 }
 
+#[rstest]
+#[case::no_cap(None, CLIP_SECS)]
+#[case::cap_below_clip(Some(2), 2)]
+#[case::cap_at_clip(Some(CLIP_SECS), CLIP_SECS)]
+#[case::cap_above_clip(Some(CLIP_SECS + 1), CLIP_SECS)]
 #[tokio::test]
-async fn started_reports_the_capped_duration_not_the_synthesised_one() {
-    for (cap, expected) in [
-        (None, CLIP_SECS),
-        (Some(2), 2),
-        (Some(CLIP_SECS), CLIP_SECS),
-        (Some(CLIP_SECS + 1), CLIP_SECS),
-    ] {
-        let (handle, mut stream) = spawn_with_cap(cap);
-        handle
-            .send(SpeakCommand::Enqueue(request("nova", "cap me")))
-            .await
-            .unwrap();
+async fn started_reports_capped_duration(#[case] cap: Option<u32>, #[case] expected: u32) {
+    let (handle, mut stream) = spawn_with_cap(cap);
+    handle
+        .send(SpeakCommand::Enqueue(request("nova", "cap me")))
+        .await
+        .unwrap();
 
-        let secs = resolved_duration_secs(&mut stream).await;
-        assert_eq!(
-            secs, expected,
-            "cap {cap:?} applied to a {CLIP_SECS}s clip must be reflected in the Started duration"
-        );
-    }
+    let secs = resolved_duration_secs(&mut stream).await;
+
+    assert_eq!(secs, expected);
 }

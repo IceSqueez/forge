@@ -1,3 +1,4 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -22,7 +23,7 @@ impl AudioSink for RefusingSink {
 }
 
 #[tokio::test]
-async fn a_device_that_refuses_the_stream_fails_the_utterance_with_the_device_reason() {
+async fn fails_utterance_with_device_reason_when_device_refuses_stream() {
     let deps = make_deps(
         standard_registry(),
         Arc::new(RefusingSink),
@@ -116,8 +117,14 @@ impl AudioSink for HangsOnFirstStart {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_start_that_never_returns_fails_the_utterance_and_the_next_one_still_plays() {
+struct HungStartRun {
+    handle: forge_speak_queue::SpeakQueueHandle,
+    stream: SpeakEventStream,
+    hung_id: forge_speak_queue::RequestId,
+    abandoned: Arc<AtomicBool>,
+}
+
+fn spawn_with_hanging_first_start() -> HungStartRun {
     let sink = Arc::new(HangsOnFirstStart::new());
     let abandoned = Arc::clone(&sink.start_abandoned);
     let deps = make_deps(
@@ -126,31 +133,71 @@ async fn a_start_that_never_returns_fails_the_utterance_and_the_next_one_still_p
         AssignmentStrategy::DeterministicByName,
         vec![],
     );
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let hung = request("viewer", "the device hangs on this one");
-    let hung_id = hung.request_id.clone();
-    let next = request("viewer", "this one plays after the hang");
-    let next_id = next.request_id.clone();
+    let (handle, stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+    HungStartRun {
+        handle,
+        stream,
+        hung_id: forge_speak_queue::RequestId::new(),
+        abandoned,
+    }
+}
 
-    handle.send(SpeakCommand::Enqueue(hung)).await.unwrap();
-    wait_past_the_start_timeout(&mut stream, |event| {
-        matches!(
-            event,
-            SpeakEvent::Failed { request_id, message, .. }
-                if *request_id == hung_id
-                    && message.code().to_string() == "speak.audio_start_timed_out"
+impl HungStartRun {
+    async fn enqueue_hung_and_wait_for_timeout(&mut self) {
+        let hung = request("viewer", "the device hangs on this one");
+        self.hung_id = hung.request_id.clone();
+        self.handle.send(SpeakCommand::Enqueue(hung)).await.unwrap();
+        let hung_id = self.hung_id.clone();
+        wait_past_the_start_timeout(&mut self.stream, |event| {
+            matches!(
+                event,
+                SpeakEvent::Failed { request_id, message, .. }
+                    if *request_id == hung_id
+                        && message.code().to_string() == "speak.audio_start_timed_out"
+            )
+        })
+        .await;
+    }
+
+    async fn play_next_to_finish(&mut self) {
+        let next = request("viewer", "this one plays after the hang");
+        let next_id = next.request_id.clone();
+        self.handle.send(SpeakCommand::Enqueue(next)).await.unwrap();
+        wait_past_the_start_timeout(
+            &mut self.stream,
+            |event| matches!(event, SpeakEvent::Finished { request_id, .. } if *request_id == next_id),
         )
-    })
-    .await;
-    handle.send(SpeakCommand::Enqueue(next)).await.unwrap();
-    wait_past_the_start_timeout(
-        &mut stream,
-        |event| matches!(event, SpeakEvent::Finished { request_id, .. } if *request_id == next_id),
-    )
-    .await;
+        .await;
+    }
+}
 
-    assert!(
-        abandoned.load(Ordering::SeqCst),
-        "the timed-out start must be dropped so the sink can stop it"
-    );
+mod start_never_returns {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn fails_utterance_as_start_timed_out() {
+        let mut run = spawn_with_hanging_first_start();
+
+        run.enqueue_hung_and_wait_for_timeout().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn next_utterance_still_plays() {
+        let mut run = spawn_with_hanging_first_start();
+        run.enqueue_hung_and_wait_for_timeout().await;
+
+        run.play_next_to_finish().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drops_timed_out_start_so_sink_can_stop_it() {
+        let mut run = spawn_with_hanging_first_start();
+        run.enqueue_hung_and_wait_for_timeout().await;
+        run.play_next_to_finish().await;
+
+        assert!(
+            run.abandoned.load(Ordering::SeqCst),
+            "the timed-out start must be dropped so the sink can stop it"
+        );
+    }
 }

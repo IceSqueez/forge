@@ -267,6 +267,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use forge_types::MessageArg;
+    use rstest::rstest;
 
     use super::*;
 
@@ -423,273 +424,67 @@ mod tests {
         )
     }
 
-    #[test]
-    fn catalog_is_well_formed() {
-        assert_eq!(SPEAK_MESSAGES.check(), Ok(()));
+    fn ftl_source(language: &str) -> &'static str {
+        match language {
+            "en" => SPEAK_MESSAGES.en_ftl,
+            _ => SPEAK_MESSAGES.uk_ftl,
+        }
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(SPEAK_MESSAGES.en_ftl);
-        let uk = ftl_variables(SPEAK_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(SPEAK_MESSAGES.codes.contains(code), "{code} not catalogued");
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
+    mod catalog {
+        use super::*;
+
+        #[test]
+        fn passes_structural_check() {
+            assert_eq!(SPEAK_MESSAGES.check(), Ok(()));
+        }
+
+        #[rstest]
+        #[case::english("en")]
+        #[case::ukrainian("uk")]
+        fn localizes_every_constructor_with_its_variables(#[case] language: &str) {
+            let ftl = ftl_variables(ftl_source(language));
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
                 let used = ftl
                     .get(&code.ftl_key())
                     .unwrap_or_else(|| panic!("{code} missing in {language}"));
                 assert_eq!(used, &passed, "{code} variables in {language}");
             }
         }
-    }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = SPEAK_MESSAGES.codes.iter().cloned().collect();
-        assert_eq!(produced, catalogued);
-    }
+        #[test]
+        fn catalogues_every_constructor_code() {
+            for message in every_constructor() {
+                let code = message.code();
+                assert!(SPEAK_MESSAGES.codes.contains(code), "{code} not catalogued");
+            }
+        }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(SPEAK_MESSAGES.en_ftl),
-            ftl_variables(SPEAK_MESSAGES.uk_ftl)
-        );
-    }
+        #[test]
+        fn has_constructor_for_every_code() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = SPEAK_MESSAGES.codes.iter().cloned().collect();
+            assert_eq!(produced, catalogued);
+        }
 
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
-        let causes = [
-            tts_failure(&TtsError::AuthFailed {
-                reason: "token abc rejected".into(),
-            }),
-            tts_failure(&TtsError::NetworkFailed("token abc rejected".into())),
-            audio_failure(&AudioError::Host("token abc rejected".into())),
-            skip_message(SkipReason::BlockedByAlias, Some("token abc rejected")),
-        ];
-        for message in causes {
+        #[test]
+        fn ukrainian_ftl_mirrors_english_messages_with_variables() {
             assert_eq!(
-                message.detail().map(|d| d.as_str()),
-                Some("token abc rejected"),
-                "{}",
-                message.code()
-            );
-            assert!(
-                message
-                    .args()
-                    .all(|(_, v)| !format!("{v:?}").contains("abc")),
-                "{}",
-                message.code()
+                ftl_variables(SPEAK_MESSAGES.uk_ftl),
+                ftl_variables(SPEAK_MESSAGES.en_ftl)
             );
         }
-    }
 
-    #[test]
-    fn tts_errors_map_to_their_codes_arguments_and_detail() {
-        let rows = [
-            (
-                TtsError::Timeout { ms: 12_500 },
-                expected("speak.synthesis_timed_out", &[("seconds", 12.into())], None),
-            ),
-            (
-                TtsError::Timeout { ms: 1_000 },
-                expected("speak.synthesis_timed_out", &[("seconds", 1.into())], None),
-            ),
-            (
-                TtsError::AuthFailed { reason: "r".into() },
-                expected("speak.engine_auth_failed", &[], Some("r")),
-            ),
-            (
-                TtsError::EngineUnavailable {
-                    id: engine(),
-                    detail: "d".into(),
-                },
-                expected(
-                    "speak.engine_unavailable",
-                    &[("engine", verbatim("piper"))],
-                    Some("d"),
-                ),
-            ),
-            (
-                TtsError::RateLimited {
-                    retry_after_secs: 7,
-                },
-                expected("speak.engine_rate_limited", &[("seconds", 7.into())], None),
-            ),
-            (
-                TtsError::InvalidVoice {
-                    id: VoiceId("v".into()),
-                },
-                expected(
-                    "speak.voice_not_recognized",
-                    &[("voice", verbatim("v"))],
-                    None,
-                ),
-            ),
-            (
-                TtsError::NetworkFailed("n".into()),
-                expected("speak.network_failed", &[], Some("n")),
-            ),
-            (
-                TtsError::Io(io_error()),
-                expected("speak.engine_io_failed", &[], Some("disk gone")),
-            ),
-            (
-                TtsError::QuotaExceeded {
-                    id: engine(),
-                    detail: "d".into(),
-                },
-                expected(
-                    "speak.quota_exhausted",
-                    &[("engine", verbatim("piper"))],
-                    Some("d"),
-                ),
-            ),
-            (
-                TtsError::SynthesisFailed {
-                    id: engine(),
-                    detail: "d".into(),
-                },
-                expected(
-                    "speak.synthesis_failed",
-                    &[("engine", verbatim("piper"))],
-                    Some("d"),
-                ),
-            ),
-        ];
-        for (error, want) in rows {
-            assert_eq!(shape(&tts_failure(&error)), want, "{error:?}");
-        }
-    }
-
-    #[test]
-    fn audio_errors_map_to_their_codes_arguments_and_detail() {
-        let rows = [
-            (
-                AudioError::NoDefaultDevice,
-                expected("speak.no_output_device", &[], None),
-            ),
-            (
-                AudioError::Host("h".into()),
-                expected("speak.audio_host_failed", &[], Some("h")),
-            ),
-            (
-                AudioError::DeviceLost("l".into()),
-                expected("speak.audio_device_lost", &[], Some("l")),
-            ),
-            (
-                AudioError::Resample("r".into()),
-                expected("speak.audio_conversion_failed", &[], Some("r")),
-            ),
-            (
-                AudioError::Decode("d".into()),
-                expected("speak.audio_decode_failed", &[], Some("d")),
-            ),
-            (
-                AudioError::ClipTooLong,
-                expected("speak.audio_decode_failed", &[], None),
-            ),
-            (
-                AudioError::Io(io_error()),
-                expected("speak.audio_io_failed", &[], Some("disk gone")),
-            ),
-            (
-                AudioError::JoinFailed("j".into()),
-                expected("speak.playback_task_failed", &[], Some("j")),
-            ),
-            (
-                AudioError::NoRoute,
-                expected("speak.no_audio_route", &[], None),
-            ),
-            (
-                AudioError::UnknownRoute("main".into()),
-                expected(
-                    "speak.audio_route_unknown",
-                    &[("route", verbatim("main"))],
-                    None,
-                ),
-            ),
-            (
-                AudioError::AllRoutesFailed("a".into()),
-                expected("speak.audio_routes_failed", &[], Some("a")),
-            ),
-            (
-                AudioError::NoRemoteListener {
-                    destination: "overlay".into(),
-                },
-                expected(
-                    "speak.no_overlay_listener",
-                    &[("destination", verbatim("overlay"))],
-                    None,
-                ),
-            ),
-        ];
-        for (error, want) in rows {
-            assert_eq!(shape(&audio_failure(&error)), want, "{error:?}");
-        }
-    }
-
-    #[test]
-    fn each_skip_reason_has_its_own_code_and_the_detail_rides_only_as_detail() {
-        let codes: BTreeSet<String> = ALL_SKIP_REASONS
-            .into_iter()
-            .map(|reason| skip_message(reason, None).code().to_string())
-            .collect();
-        assert_eq!(codes.len(), ALL_SKIP_REASONS.len());
-        for reason in ALL_SKIP_REASONS
-            .into_iter()
-            .filter(|reason| *reason != SkipReason::SkipRuleMatched)
-        {
-            let bare = skip_message(reason, None);
-            let detailed = skip_message(reason, Some("no urls"));
-            assert_eq!(
-                (
-                    shape(&bare),
-                    detailed.code().to_string(),
-                    detailed.args().count(),
-                    detailed.detail().map(|d| d.as_str().to_owned()),
-                ),
-                (
-                    expected(&bare.code().to_string(), &[], None),
-                    bare.code().to_string(),
-                    0,
-                    Some("no urls".to_owned()),
-                ),
-                "{reason:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_skip_rule_message_carries_the_rule_token_as_argument_and_never_as_detail() {
-        for (detail, rule) in [
-            (Some("contains_url"), "contains_url"),
-            (Some("custom_regex"), "custom_regex"),
-            (None, UNKNOWN_RULE),
-        ] {
-            assert_eq!(
-                shape(&skip_message(SkipReason::SkipRuleMatched, detail)),
-                expected(
-                    "speak.skipped_rule_matched",
-                    &[("rule", verbatim(rule))],
-                    None
-                ),
-                "{detail:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_skip_rule_token_has_its_own_branch_in_both_languages() {
-        for (language, ftl) in [("en", SPEAK_MESSAGES.en_ftl), ("uk", SPEAK_MESSAGES.uk_ftl)] {
-            let entry = ftl
+        #[rstest]
+        #[case::english("en")]
+        #[case::ukrainian("uk")]
+        fn rule_matched_message_branches_on_every_skip_rule_token(#[case] language: &str) {
+            let entry = ftl_source(language)
                 .split("msg-speak-skipped_rule_matched")
                 .nth(1)
                 .and_then(|rest| rest.split("\nmsg-").next())
@@ -701,25 +496,230 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rejections_carry_the_limit_and_queue_failures_have_distinct_codes() {
+    #[rstest]
+    #[case::tts_auth_failed(tts_failure(&TtsError::AuthFailed {
+        reason: "token abc rejected".into(),
+    }))]
+    #[case::tts_network_failed(tts_failure(&TtsError::NetworkFailed(
+        "token abc rejected".into()
+    )))]
+    #[case::audio_host(audio_failure(&AudioError::Host("token abc rejected".into())))]
+    #[case::skip_detail(skip_message(SkipReason::BlockedByAlias, Some("token abc rejected")))]
+    fn upstream_cause_travels_only_as_detail(#[case] message: MessageRef) {
         assert_eq!(
-            [
-                shape(&reject_message(RejectReason::QueueFull, 5)),
-                shape(&reject_message(RejectReason::PerUserLimit, 0)),
-                shape(&queue_failure(&SpeakError::ActorGone)),
-                shape(&queue_failure(&SpeakError::LaggingReceiver)),
-            ],
-            [
-                expected("speak.rejected_queue_full", &[("limit", 5.into())], None),
+            (
+                message.detail().map(|d| d.as_str()),
+                message
+                    .args()
+                    .any(|(_, v)| format!("{v:?}").contains("abc")),
+            ),
+            (Some("token abc rejected"), false),
+        );
+    }
+
+    mod tts_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::timeout(
+            TtsError::Timeout { ms: 12_500 },
+            expected("speak.synthesis_timed_out", &[("seconds", 12.into())], None),
+        )]
+        #[case::timeout_whole_second(
+            TtsError::Timeout { ms: 1_000 },
+            expected("speak.synthesis_timed_out", &[("seconds", 1.into())], None),
+        )]
+        #[case::auth_failed(
+            TtsError::AuthFailed { reason: "r".into() },
+            expected("speak.engine_auth_failed", &[], Some("r")),
+        )]
+        #[case::engine_unavailable(
+            TtsError::EngineUnavailable { id: engine(), detail: "d".into() },
+            expected("speak.engine_unavailable", &[("engine", verbatim("piper"))], Some("d")),
+        )]
+        #[case::rate_limited(
+            TtsError::RateLimited { retry_after_secs: 7 },
+            expected("speak.engine_rate_limited", &[("seconds", 7.into())], None),
+        )]
+        #[case::invalid_voice(
+            TtsError::InvalidVoice { id: VoiceId("v".into()) },
+            expected("speak.voice_not_recognized", &[("voice", verbatim("v"))], None),
+        )]
+        #[case::network_failed(
+            TtsError::NetworkFailed("n".into()),
+            expected("speak.network_failed", &[], Some("n")),
+        )]
+        #[case::io(
+            TtsError::Io(io_error()),
+            expected("speak.engine_io_failed", &[], Some("disk gone")),
+        )]
+        #[case::quota_exceeded(
+            TtsError::QuotaExceeded { id: engine(), detail: "d".into() },
+            expected("speak.quota_exhausted", &[("engine", verbatim("piper"))], Some("d")),
+        )]
+        #[case::synthesis_failed(
+            TtsError::SynthesisFailed { id: engine(), detail: "d".into() },
+            expected("speak.synthesis_failed", &[("engine", verbatim("piper"))], Some("d")),
+        )]
+        fn maps_error_to_message(#[case] error: TtsError, #[case] want: Shape) {
+            assert_eq!(shape(&tts_failure(&error)), want);
+        }
+    }
+
+    mod audio_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::no_default_device(
+            AudioError::NoDefaultDevice,
+            expected("speak.no_output_device", &[], None),
+        )]
+        #[case::host(
+            AudioError::Host("h".into()),
+            expected("speak.audio_host_failed", &[], Some("h")),
+        )]
+        #[case::device_lost(
+            AudioError::DeviceLost("l".into()),
+            expected("speak.audio_device_lost", &[], Some("l")),
+        )]
+        #[case::resample(
+            AudioError::Resample("r".into()),
+            expected("speak.audio_conversion_failed", &[], Some("r")),
+        )]
+        #[case::decode(
+            AudioError::Decode("d".into()),
+            expected("speak.audio_decode_failed", &[], Some("d")),
+        )]
+        #[case::clip_too_long(
+            AudioError::ClipTooLong,
+            expected("speak.audio_decode_failed", &[], None),
+        )]
+        #[case::io(
+            AudioError::Io(io_error()),
+            expected("speak.audio_io_failed", &[], Some("disk gone")),
+        )]
+        #[case::join_failed(
+            AudioError::JoinFailed("j".into()),
+            expected("speak.playback_task_failed", &[], Some("j")),
+        )]
+        #[case::no_route(AudioError::NoRoute, expected("speak.no_audio_route", &[], None))]
+        #[case::unknown_route(
+            AudioError::UnknownRoute("main".into()),
+            expected("speak.audio_route_unknown", &[("route", verbatim("main"))], None),
+        )]
+        #[case::all_routes_failed(
+            AudioError::AllRoutesFailed("a".into()),
+            expected("speak.audio_routes_failed", &[], Some("a")),
+        )]
+        #[case::no_remote_listener(
+            AudioError::NoRemoteListener { destination: "overlay".into() },
+            expected("speak.no_overlay_listener", &[("destination", verbatim("overlay"))], None),
+        )]
+        fn maps_error_to_message(#[case] error: AudioError, #[case] want: Shape) {
+            assert_eq!(shape(&audio_failure(&error)), want);
+        }
+    }
+
+    mod skip_message {
+        use super::*;
+
+        #[test]
+        fn gives_each_reason_distinct_code() {
+            let codes: BTreeSet<String> = ALL_SKIP_REASONS
+                .into_iter()
+                .map(|reason| skip_message(reason, None).code().to_string())
+                .collect();
+            assert_eq!(codes.len(), ALL_SKIP_REASONS.len());
+        }
+
+        #[rstest]
+        fn carries_no_arguments_or_detail_when_detail_is_absent(
+            #[values(
+                SkipReason::BlockedByWordFilter,
+                SkipReason::EmptyAfterProcessing,
+                SkipReason::BlockedByAlias,
+                SkipReason::NoVoicesAvailable,
+                SkipReason::VoiceOverrideNotFound,
+                SkipReason::VoiceResolutionFailed,
+                SkipReason::UserSkip,
+                SkipReason::Promoted,
+                SkipReason::Cancelled,
+                SkipReason::Cleared
+            )]
+            reason: SkipReason,
+        ) {
+            let message = skip_message(reason, None);
+            assert_eq!(
+                shape(&message),
+                expected(&message.code().to_string(), &[], None)
+            );
+        }
+
+        #[rstest]
+        fn carries_detail_only_as_detail(
+            #[values(
+                SkipReason::BlockedByWordFilter,
+                SkipReason::EmptyAfterProcessing,
+                SkipReason::BlockedByAlias,
+                SkipReason::NoVoicesAvailable,
+                SkipReason::VoiceOverrideNotFound,
+                SkipReason::VoiceResolutionFailed,
+                SkipReason::UserSkip,
+                SkipReason::Promoted,
+                SkipReason::Cancelled,
+                SkipReason::Cleared
+            )]
+            reason: SkipReason,
+        ) {
+            let bare_code = skip_message(reason, None).code().to_string();
+            assert_eq!(
+                shape(&skip_message(reason, Some("no urls"))),
+                expected(&bare_code, &[], Some("no urls"))
+            );
+        }
+
+        #[rstest]
+        #[case::contains_url(Some("contains_url"), "contains_url")]
+        #[case::custom_regex(Some("custom_regex"), "custom_regex")]
+        #[case::unknown_rule(None, UNKNOWN_RULE)]
+        fn rule_match_carries_rule_token_as_argument(
+            #[case] detail: Option<&str>,
+            #[case] rule: &str,
+        ) {
+            assert_eq!(
+                shape(&skip_message(SkipReason::SkipRuleMatched, detail)),
                 expected(
-                    "speak.rejected_per_user_limit",
-                    &[("limit", 0.into())],
+                    "speak.skipped_rule_matched",
+                    &[("rule", verbatim(rule))],
                     None
                 ),
-                expected("speak.queue_stopped", &[], None),
-                expected("speak.queue_lagging", &[], None),
-            ]
-        );
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::queue_full(
+        RejectReason::QueueFull,
+        5,
+        expected("speak.rejected_queue_full", &[("limit", 5.into())], None),
+    )]
+    #[case::per_user_limit_zero(
+        RejectReason::PerUserLimit,
+        0,
+        expected("speak.rejected_per_user_limit", &[("limit", 0.into())], None),
+    )]
+    fn reject_message_carries_limit(
+        #[case] reason: RejectReason,
+        #[case] limit: usize,
+        #[case] want: Shape,
+    ) {
+        assert_eq!(shape(&reject_message(reason, limit)), want);
+    }
+
+    #[rstest]
+    #[case::actor_gone(SpeakError::ActorGone, "speak.queue_stopped")]
+    #[case::lagging_receiver(SpeakError::LaggingReceiver, "speak.queue_lagging")]
+    fn queue_failure_maps_error_to_own_code(#[case] error: SpeakError, #[case] code: &str) {
+        assert_eq!(shape(&queue_failure(&error)), expected(code, &[], None));
     }
 }

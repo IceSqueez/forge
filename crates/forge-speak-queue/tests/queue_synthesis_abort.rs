@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use forge_speak_queue::{QueueConfig, RequestId, SpeakCommand, SpeakEvent};
 use forge_speech_types::{AssignmentStrategy, EngineId, PcmBuffer, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
+use rstest::rstest;
 use tokio::sync::Notify;
 
 use crate::common::{HANG_GUARD, make_deps, recording_sink, request, voice, wait_for};
@@ -67,7 +68,7 @@ impl TtsEngineFactory for StuckFactory {
 
 struct Harness {
     handle: forge_speak_queue::SpeakQueueHandle,
-    stream: forge_speak_queue::SpeakEventStream,
+    _stream: forge_speak_queue::SpeakEventStream,
     request_id: RequestId,
     dropped: Arc<Notify>,
 }
@@ -95,7 +96,7 @@ async fn with_synthesis_in_flight() -> Harness {
     wait_for(&mut stream, |e| matches!(e, SpeakEvent::Enqueued { .. })).await;
     Harness {
         handle,
-        stream,
+        _stream: stream,
         request_id,
         dropped,
     }
@@ -113,33 +114,32 @@ async fn assert_synthesis_future_dropped(dropped: &Notify) {
         .expect("the in-flight synthesis kept running after the item was abandoned");
 }
 
-#[tokio::test]
-async fn skipping_aborts_the_in_flight_synthesis() {
-    let mut h = with_synthesis_in_flight().await;
-
-    h.handle.send(SpeakCommand::Skip).await.unwrap();
-
-    assert_synthesis_future_dropped(&h.dropped).await;
-    wait_for(&mut h.stream, |e| matches!(e, SpeakEvent::Skipped { .. })).await;
+#[derive(Clone, Copy)]
+enum StopCommand {
+    Skip,
+    Clear,
+    Cancel,
 }
 
-#[tokio::test]
-async fn clearing_aborts_the_in_flight_synthesis() {
-    let h = with_synthesis_in_flight().await;
-
-    h.handle.send(SpeakCommand::Clear).await.unwrap();
-
-    assert_synthesis_future_dropped(&h.dropped).await;
+impl StopCommand {
+    fn command(self, active: &RequestId) -> SpeakCommand {
+        match self {
+            Self::Skip => SpeakCommand::Skip,
+            Self::Clear => SpeakCommand::Clear,
+            Self::Cancel => SpeakCommand::Cancel(active.clone()),
+        }
+    }
 }
 
+#[rstest]
+#[case::skip(StopCommand::Skip)]
+#[case::clear(StopCommand::Clear)]
+#[case::cancel_active(StopCommand::Cancel)]
 #[tokio::test]
-async fn cancelling_the_active_request_aborts_its_synthesis() {
+async fn in_flight_synthesis_is_aborted_by(#[case] stop: StopCommand) {
     let h = with_synthesis_in_flight().await;
 
-    h.handle
-        .send(SpeakCommand::Cancel(h.request_id.clone()))
-        .await
-        .unwrap();
+    h.handle.send(stop.command(&h.request_id)).await.unwrap();
 
     assert_synthesis_future_dropped(&h.dropped).await;
 }

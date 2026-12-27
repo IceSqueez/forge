@@ -38,6 +38,7 @@ tracing = { workspace = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
+rstest = { workspace = true }
 forge-test-support = { path = "../forge-test-support" }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

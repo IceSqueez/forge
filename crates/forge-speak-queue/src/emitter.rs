@@ -308,6 +308,7 @@ mod tests {
     use forge_events::{Event, EventSource};
     use forge_speech_types::{EngineId, LanguageCode, VoiceId};
     use forge_types::EventId;
+    use rstest::rstest;
     use serde_json::{Value, json};
     use tokio::sync::broadcast;
 
@@ -315,6 +316,8 @@ mod tests {
 
     use crate::{Priority, RequestId, SpeakEvent, SpeakRequest};
     use forge_events::test_support::CapturingPublisher;
+
+    type Emit = fn(&SpeakEmitter<'_>, &SpeakRequest);
 
     fn request(source: Option<EventId>) -> SpeakRequest {
         SpeakRequest {
@@ -342,280 +345,293 @@ mod tests {
         (events.remove(0), feed)
     }
 
-    #[test]
-    fn every_bus_kind_keeps_its_wire_kind_payload_and_cause() {
-        let src = EventId::new();
-        let req = request(Some(src));
-        let voice = VoiceId("en-amy".into());
-        let engine = EngineId("piper".into());
-        let language = DetectedLanguage {
-            code: LanguageCode::from_locale("uk-UA").unwrap(),
-            confidence: 0.75,
-        };
-        type Emission<'a> = Box<dyn FnOnce(&SpeakEmitter<'_>) + 'a>;
-        let rows: Vec<(&str, Emission<'_>, Value, Option<EventId>)> = vec![
-            (
-                "speak.enqueued",
-                Box::new(|e| {
-                    e.enqueued(
-                        &req,
-                        3,
-                        EnqueuePreview {
-                            voice_preview: "Amy".into(),
-                            estimated_secs: 4,
-                        },
-                    )
-                }),
-                json!({ "request_id": "req-1", "queue_len": 3, "viewer_name": "nova", "text": "hi chat" }),
-                Some(src),
-            ),
-            (
-                "speak.started",
-                Box::new(|e| {
-                    e.started(
-                        &req,
-                        Some(ResolvedPlayback {
-                            voice_id: &voice,
-                            engine_id: &engine,
-                            duration_secs: 2,
-                            language: Some(&language),
-                        }),
-                        1,
-                    )
-                }),
-                json!({
-                    "request_id": "req-1",
-                    "voice_id": "en-amy",
-                    "engine_id": "piper",
-                    "queue_len": 1,
-                    "viewer_name": "nova",
-                    "text": "hi chat",
-                    "detected_language": "uk",
-                    "language_confidence": 0.75,
-                }),
-                Some(src),
-            ),
-            (
-                "speak.started",
-                Box::new(|e| e.started(&req, None, 0)),
-                json!({
-                    "request_id": "req-1",
-                    "voice_id": null,
-                    "engine_id": null,
-                    "queue_len": 0,
-                    "viewer_name": "nova",
-                    "text": "hi chat",
-                    "detected_language": null,
-                    "language_confidence": null,
-                }),
-                Some(src),
-            ),
-            (
-                "speak.finished",
-                Box::new(|e| e.outcome(&req, Outcome::Finished)),
-                json!({ "request_id": "req-1", "viewer_name": "nova", "text": "hi chat" }),
-                Some(src),
-            ),
-            (
-                "speak.skipped",
-                Box::new(|e| {
-                    e.outcome(
-                        &req,
-                        Outcome::Skipped {
-                            reason: SkipReason::SkipRuleMatched,
-                            detail: Some("no urls".into()),
-                        },
-                    )
-                }),
-                json!({
-                    "request_id": "req-1",
-                    "reason": "skip_rule_matched",
-                    "detail": "no urls",
-                    "viewer_name": "nova",
-                    "text": "hi chat",
-                }),
-                Some(src),
-            ),
-            (
-                "speak.skipped",
-                Box::new(|e| e.skipped_in_flight(RequestId("req-1".into()), SkipReason::Cancelled)),
-                json!({
-                    "request_id": "req-1",
-                    "reason": "cancelled",
-                    "detail": null,
-                    "viewer_name": null,
-                    "text": null,
-                }),
-                None,
-            ),
-            (
-                "speak.failed",
-                Box::new(|e| {
-                    e.outcome(
-                        &req,
-                        Outcome::Failed {
-                            reason: FailureReason::DeviceError,
-                            message: messages::audio_failure(&AudioError::DeviceLost(
-                                "device unplugged".into(),
-                            )),
-                        },
-                    )
-                }),
-                json!({
-                    "request_id": "req-1",
-                    "reason": "device_error",
-                    "message": {
-                        "code": "speak.audio_device_lost",
-                        "detail": "device unplugged",
-                    },
-                    "viewer_name": "nova",
-                    "text": "hi chat",
-                }),
-                Some(src),
-            ),
-            (
-                "speak.rejected",
-                Box::new(|e| {
-                    e.outcome(
-                        &req,
-                        Outcome::Rejected {
-                            reason: RejectReason::QueueFull,
-                            limit: 5,
-                            queue_len: 5,
-                        },
-                    )
-                }),
-                json!({
-                    "request_id": "req-1",
-                    "reason": "queue_full",
-                    "limit": 5,
-                    "queue_len": 5,
-                    "viewer_name": "nova",
-                    "text": "hi chat",
-                }),
-                Some(src),
-            ),
-            (
-                "speak.removed",
-                Box::new(|e| e.outcome(&req, Outcome::Removed)),
-                json!({ "request_id": "req-1", "viewer_name": "nova", "text": "hi chat" }),
-                Some(src),
-            ),
-            (
-                "speak.reordered",
-                Box::new(|e| e.reordered(&req, Some(RequestId("req-0".into())))),
-                json!({ "request_id": "req-1", "before": "req-0", "viewer_name": "nova", "text": "hi chat" }),
-                Some(src),
-            ),
-            (
-                "speak.reordered",
-                Box::new(|e| e.reordered(&req, None)),
-                json!({ "request_id": "req-1", "before": null, "viewer_name": "nova", "text": "hi chat" }),
-                Some(src),
-            ),
-            (
-                "speak.cleared",
-                Box::new(|e| e.cleared(true)),
-                json!({ "keep_current": true }),
-                None,
-            ),
-            (
-                "speak.paused",
-                Box::new(|e| e.paused(HoldReason::VoiceGate)),
-                json!({ "reason": "voicegate" }),
-                None,
-            ),
-            (
-                "speak.resumed",
-                Box::new(|e| e.resumed(HoldReason::User)),
-                json!({ "reason": "user" }),
-                None,
-            ),
-        ];
+    mod bus_event {
+        use super::*;
 
-        for (kind, emit, payload, caused_by) in rows {
-            let (event, _) = emitted(emit);
-            assert_eq!(event.kind, kind);
-            assert_eq!(event.source, EventSource::Audio, "{kind}");
-            assert_eq!(event.payload, payload, "{kind}");
-            assert_eq!(event.caused_by, caused_by, "{kind}");
+        fn started_with_playback(e: &SpeakEmitter<'_>, req: &SpeakRequest) {
+            let language = DetectedLanguage {
+                code: LanguageCode::from_locale("uk-UA").unwrap(),
+                confidence: 0.75,
+            };
+            e.started(
+                req,
+                Some(ResolvedPlayback {
+                    voice_id: &VoiceId("en-amy".into()),
+                    engine_id: &EngineId("piper".into()),
+                    duration_secs: 2,
+                    language: Some(&language),
+                }),
+                1,
+            );
         }
-    }
 
-    #[test]
-    fn every_reason_serializes_to_its_wire_token_and_parses_back() {
-        fn round_trips<T>(cases: &[(T, &str)])
-        where
-            T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-        {
-            for (reason, token) in cases {
-                assert_eq!(serde_json::to_value(reason).unwrap(), json!(token));
-                assert_eq!(&serde_json::from_value::<T>(json!(token)).unwrap(), reason);
-            }
-        }
-        round_trips(&[
-            (SkipReason::SkipRuleMatched, "skip_rule_matched"),
-            (SkipReason::BlockedByWordFilter, "blocked_by_word_filter"),
-            (SkipReason::EmptyAfterProcessing, "empty_after_processing"),
-            (SkipReason::BlockedByAlias, "blocked_by_alias"),
-            (SkipReason::NoVoicesAvailable, "no_voices_available"),
-            (
-                SkipReason::VoiceOverrideNotFound,
-                "voice_override_not_found",
+        #[rstest]
+        #[case::enqueued(
+            "speak.enqueued",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.enqueued(
+                r,
+                3,
+                EnqueuePreview { voice_preview: "Amy".into(), estimated_secs: 4 },
             ),
-            (SkipReason::VoiceResolutionFailed, "voice_resolution_failed"),
-            (SkipReason::UserSkip, "user_skip"),
-            (SkipReason::Promoted, "promoted"),
-            (SkipReason::Cancelled, "cancelled"),
-            (SkipReason::Cleared, "cleared"),
-        ]);
-        round_trips(&[
-            (FailureReason::EngineError, "engine_error"),
-            (FailureReason::DeviceError, "device_error"),
-            (FailureReason::EngineTimeout, "engine_timeout"),
-        ]);
-        round_trips(&[
-            (RejectReason::QueueFull, "queue_full"),
-            (RejectReason::PerUserLimit, "per_user_limit"),
-        ]);
-        round_trips(&[
-            (HoldReason::User, "user"),
-            (HoldReason::VoiceGate, "voicegate"),
-        ]);
-    }
-
-    #[test]
-    fn every_resolver_skip_maps_to_its_own_published_skip_reason() {
-        for (skip, token) in [
-            (VoiceSkip::BlockedByAlias, "blocked_by_alias"),
-            (VoiceSkip::NoVoicesAvailable, "no_voices_available"),
-            (VoiceSkip::VoiceOverrideNotFound, "voice_override_not_found"),
-        ] {
+            json!({ "request_id": "req-1", "queue_len": 3, "viewer_name": "nova", "text": "hi chat" }),
+            true,
+        )]
+        #[case::started_with_playback(
+            "speak.started",
+            started_with_playback,
+            json!({
+                "request_id": "req-1",
+                "voice_id": "en-amy",
+                "engine_id": "piper",
+                "queue_len": 1,
+                "viewer_name": "nova",
+                "text": "hi chat",
+                "detected_language": "uk",
+                "language_confidence": 0.75,
+            }),
+            true,
+        )]
+        #[case::started_without_playback(
+            "speak.started",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.started(r, None, 0),
+            json!({
+                "request_id": "req-1",
+                "voice_id": null,
+                "engine_id": null,
+                "queue_len": 0,
+                "viewer_name": "nova",
+                "text": "hi chat",
+                "detected_language": null,
+                "language_confidence": null,
+            }),
+            true,
+        )]
+        #[case::finished(
+            "speak.finished",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.outcome(r, Outcome::Finished),
+            json!({ "request_id": "req-1", "viewer_name": "nova", "text": "hi chat" }),
+            true,
+        )]
+        #[case::skipped(
+            "speak.skipped",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.outcome(
+                r,
+                Outcome::Skipped {
+                    reason: SkipReason::SkipRuleMatched,
+                    detail: Some("no urls".into()),
+                },
+            ),
+            json!({
+                "request_id": "req-1",
+                "reason": "skip_rule_matched",
+                "detail": "no urls",
+                "viewer_name": "nova",
+                "text": "hi chat",
+            }),
+            true,
+        )]
+        #[case::skipped_in_flight(
+            "speak.skipped",
+            |e: &SpeakEmitter<'_>, _: &SpeakRequest| {
+                e.skipped_in_flight(RequestId("req-1".into()), SkipReason::Cancelled)
+            },
+            json!({
+                "request_id": "req-1",
+                "reason": "cancelled",
+                "detail": null,
+                "viewer_name": null,
+                "text": null,
+            }),
+            false,
+        )]
+        #[case::failed(
+            "speak.failed",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.outcome(
+                r,
+                Outcome::Failed {
+                    reason: FailureReason::DeviceError,
+                    message: messages::audio_failure(&AudioError::DeviceLost(
+                        "device unplugged".into(),
+                    )),
+                },
+            ),
+            json!({
+                "request_id": "req-1",
+                "reason": "device_error",
+                "message": {
+                    "code": "speak.audio_device_lost",
+                    "detail": "device unplugged",
+                },
+                "viewer_name": "nova",
+                "text": "hi chat",
+            }),
+            true,
+        )]
+        #[case::rejected(
+            "speak.rejected",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.outcome(
+                r,
+                Outcome::Rejected { reason: RejectReason::QueueFull, limit: 5, queue_len: 5 },
+            ),
+            json!({
+                "request_id": "req-1",
+                "reason": "queue_full",
+                "limit": 5,
+                "queue_len": 5,
+                "viewer_name": "nova",
+                "text": "hi chat",
+            }),
+            true,
+        )]
+        #[case::removed(
+            "speak.removed",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.outcome(r, Outcome::Removed),
+            json!({ "request_id": "req-1", "viewer_name": "nova", "text": "hi chat" }),
+            true,
+        )]
+        #[case::reordered_before_anchor(
+            "speak.reordered",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.reordered(r, Some(RequestId("req-0".into()))),
+            json!({ "request_id": "req-1", "before": "req-0", "viewer_name": "nova", "text": "hi chat" }),
+            true,
+        )]
+        #[case::reordered_to_tail(
+            "speak.reordered",
+            |e: &SpeakEmitter<'_>, r: &SpeakRequest| e.reordered(r, None),
+            json!({ "request_id": "req-1", "before": null, "viewer_name": "nova", "text": "hi chat" }),
+            true,
+        )]
+        #[case::cleared(
+            "speak.cleared",
+            |e: &SpeakEmitter<'_>, _: &SpeakRequest| e.cleared(true),
+            json!({ "keep_current": true }),
+            false,
+        )]
+        #[case::paused(
+            "speak.paused",
+            |e: &SpeakEmitter<'_>, _: &SpeakRequest| e.paused(HoldReason::VoiceGate),
+            json!({ "reason": "voicegate" }),
+            false,
+        )]
+        #[case::resumed(
+            "speak.resumed",
+            |e: &SpeakEmitter<'_>, _: &SpeakRequest| e.resumed(HoldReason::User),
+            json!({ "reason": "user" }),
+            false,
+        )]
+        fn publishes_wire_shape(
+            #[case] kind: &str,
+            #[case] emit: Emit,
+            #[case] payload: Value,
+            #[case] caused_by_source: bool,
+        ) {
+            let src = EventId::new();
+            let req = request(Some(src));
+            let (event, _) = emitted(|e| emit(e, &req));
             assert_eq!(
-                serde_json::to_value(SkipReason::from(skip)).unwrap(),
-                json!(token),
-                "{skip:?}"
+                (
+                    event.kind.as_str(),
+                    event.source,
+                    event.payload,
+                    event.caused_by
+                ),
+                (
+                    kind,
+                    EventSource::Audio,
+                    payload,
+                    caused_by_source.then_some(src)
+                ),
             );
         }
     }
 
-    #[test]
-    fn feed_skip_message_carries_the_detail_as_detail_only_when_present() {
-        for (reason, detail, code) in [
-            (
-                SkipReason::BlockedByAlias,
-                Some("alias detail"),
-                "speak.skipped_alias",
-            ),
-            (SkipReason::UserSkip, None, "speak.skipped_by_user"),
-        ] {
+    mod wire_token {
+        use super::*;
+
+        fn assert_round_trips<T>(reason: T, token: &str)
+        where
+            T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+        {
+            assert_eq!(
+                (
+                    serde_json::to_value(&reason).unwrap(),
+                    serde_json::from_value::<T>(json!(token)).unwrap(),
+                ),
+                (json!(token), reason),
+            );
+        }
+
+        #[rstest]
+        #[case::skip_rule_matched(SkipReason::SkipRuleMatched, "skip_rule_matched")]
+        #[case::blocked_by_word_filter(SkipReason::BlockedByWordFilter, "blocked_by_word_filter")]
+        #[case::empty_after_processing(SkipReason::EmptyAfterProcessing, "empty_after_processing")]
+        #[case::blocked_by_alias(SkipReason::BlockedByAlias, "blocked_by_alias")]
+        #[case::no_voices_available(SkipReason::NoVoicesAvailable, "no_voices_available")]
+        #[case::voice_override_not_found(
+            SkipReason::VoiceOverrideNotFound,
+            "voice_override_not_found"
+        )]
+        #[case::voice_resolution_failed(
+            SkipReason::VoiceResolutionFailed,
+            "voice_resolution_failed"
+        )]
+        #[case::user_skip(SkipReason::UserSkip, "user_skip")]
+        #[case::promoted(SkipReason::Promoted, "promoted")]
+        #[case::cancelled(SkipReason::Cancelled, "cancelled")]
+        #[case::cleared(SkipReason::Cleared, "cleared")]
+        fn skip_reason_round_trips(#[case] reason: SkipReason, #[case] token: &str) {
+            assert_round_trips(reason, token);
+        }
+
+        #[rstest]
+        #[case::engine_error(FailureReason::EngineError, "engine_error")]
+        #[case::device_error(FailureReason::DeviceError, "device_error")]
+        #[case::engine_timeout(FailureReason::EngineTimeout, "engine_timeout")]
+        fn failure_reason_round_trips(#[case] reason: FailureReason, #[case] token: &str) {
+            assert_round_trips(reason, token);
+        }
+
+        #[rstest]
+        #[case::queue_full(RejectReason::QueueFull, "queue_full")]
+        #[case::per_user_limit(RejectReason::PerUserLimit, "per_user_limit")]
+        fn reject_reason_round_trips(#[case] reason: RejectReason, #[case] token: &str) {
+            assert_round_trips(reason, token);
+        }
+
+        #[rstest]
+        #[case::user(HoldReason::User, "user")]
+        #[case::voice_gate(HoldReason::VoiceGate, "voicegate")]
+        fn hold_reason_round_trips(#[case] reason: HoldReason, #[case] token: &str) {
+            assert_round_trips(reason, token);
+        }
+
+        #[rstest]
+        #[case::blocked_by_alias(VoiceSkip::BlockedByAlias, "blocked_by_alias")]
+        #[case::no_voices_available(VoiceSkip::NoVoicesAvailable, "no_voices_available")]
+        #[case::voice_override_not_found(
+            VoiceSkip::VoiceOverrideNotFound,
+            "voice_override_not_found"
+        )]
+        fn resolver_skip_publishes_own_skip_reason(#[case] skip: VoiceSkip, #[case] token: &str) {
+            assert_eq!(
+                serde_json::to_value(SkipReason::from(skip)).unwrap(),
+                json!(token)
+            );
+        }
+    }
+
+    mod feed {
+        use super::*;
+
+        #[test]
+        fn skipped_carries_skip_message_built_from_reason_and_detail() {
             let req = request(None);
             let (_, feed) = emitted(|e| {
                 e.outcome(
                     &req,
                     Outcome::Skipped {
-                        reason,
-                        detail: detail.map(str::to_owned),
+                        reason: SkipReason::BlockedByAlias,
+                        detail: Some("alias detail".into()),
                     },
                 )
             });
@@ -623,55 +639,19 @@ mod tests {
                 panic!("expected one Skipped event, got {feed:?}");
             };
             assert_eq!(
-                (
-                    message.code().to_string(),
-                    message.detail().map(|d| d.as_str().to_owned()),
-                    message.args().count(),
-                ),
-                (code.to_owned(), detail.map(str::to_owned), 0),
+                message,
+                &messages::skip_message(SkipReason::BlockedByAlias, Some("alias detail"))
             );
         }
-    }
 
-    #[test]
-    fn feed_skip_rule_message_carries_the_rule_token_as_an_argument_and_no_detail() {
-        let req = request(None);
-        let (_, feed) = emitted(|e| {
-            e.outcome(
-                &req,
-                Outcome::Skipped {
-                    reason: SkipReason::SkipRuleMatched,
-                    detail: Some("contains_url".to_owned()),
-                },
-            )
-        });
-        let [SpeakEvent::Skipped { message, .. }] = feed.as_slice() else {
-            panic!("expected one Skipped event, got {feed:?}");
-        };
-        assert_eq!(
-            (
-                message
-                    .args()
-                    .map(|(name, _)| name.to_owned())
-                    .collect::<Vec<_>>(),
-                message.detail().map(|d| d.as_str().to_owned()),
-            ),
-            (vec!["rule".to_owned()], None),
-        );
-    }
-
-    #[test]
-    fn feed_reject_message_names_the_limit_that_was_hit() {
-        for (reason, code) in [
-            (RejectReason::QueueFull, "speak.rejected_queue_full"),
-            (RejectReason::PerUserLimit, "speak.rejected_per_user_limit"),
-        ] {
+        #[test]
+        fn rejected_carries_reject_message_built_from_reason_and_limit() {
             let req = request(None);
             let (_, feed) = emitted(|e| {
                 e.outcome(
                     &req,
                     Outcome::Rejected {
-                        reason,
+                        reason: RejectReason::PerUserLimit,
                         limit: 7,
                         queue_len: 2,
                     },
@@ -681,8 +661,8 @@ mod tests {
                 panic!("expected one Rejected event, got {feed:?}");
             };
             assert_eq!(
-                (message.code().to_string(), message.arg("limit")),
-                (code.to_owned(), Some(&forge_types::MessageArg::Int(7))),
+                message,
+                &messages::reject_message(RejectReason::PerUserLimit, 7)
             );
         }
     }

@@ -452,54 +452,62 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handle_send_returns_actor_gone_after_drop() {
+    async fn handle_send_fails_with_actor_gone_after_actor_drop() {
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel::<SpeakCommand>(1);
         let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<SpeakEvent>(1);
         drop(cmd_rx);
         let handle = test_handle(cmd_tx, event_tx);
+
         let result = handle.send(SpeakCommand::Skip).await;
+
         assert!(matches!(result, Err(SpeakError::ActorGone)));
     }
 
-    #[tokio::test]
-    async fn a_subscriber_receives_events_sent_after_subscribing() {
-        let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::channel::<SpeakCommand>(1);
-        let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<SpeakEvent>(8);
-        let handle = test_handle(cmd_tx, event_tx.clone());
-        let mut sub = handle.subscribe();
-        event_tx
-            .send(SpeakEvent::Cleared)
-            .expect("send must succeed");
-        let received = sub.recv().await.expect("receiver must see the event");
-        assert!(matches!(received, SpeakEvent::Cleared));
-    }
+    mod event_stream {
+        use super::*;
 
-    #[tokio::test]
-    async fn lagging_receiver_surfaces_lagging_error_and_stream_stays_usable() {
-        let (tx, rx) = tokio::sync::broadcast::channel::<SpeakEvent>(2);
-        let mut stream = SpeakEventStream(rx);
-        for queue_len in 0..4 {
-            tx.send(SpeakEvent::QueueChanged {
-                queue_len,
-                order: vec![],
-            })
-            .expect("send must succeed while a receiver is alive");
+        const CAPACITY: usize = 2;
+
+        fn overflowed_stream() -> (tokio::sync::broadcast::Sender<SpeakEvent>, SpeakEventStream) {
+            let (tx, rx) = tokio::sync::broadcast::channel::<SpeakEvent>(CAPACITY);
+            for queue_len in 0..CAPACITY * 2 {
+                tx.send(SpeakEvent::QueueChanged {
+                    queue_len,
+                    order: vec![],
+                })
+                .expect("send must succeed while a receiver is alive");
+            }
+            (tx, SpeakEventStream(rx))
         }
 
-        let lagged = stream.recv().await;
-        assert!(matches!(lagged, Err(SpeakError::LaggingReceiver)));
+        #[tokio::test]
+        async fn recv_fails_with_lagging_receiver_after_overflow() {
+            let (_tx, mut stream) = overflowed_stream();
 
-        let next = stream.recv().await;
-        assert!(matches!(next, Ok(SpeakEvent::QueueChanged { .. })));
-    }
+            let lagged = stream.recv().await;
 
-    #[tokio::test]
-    async fn closed_sender_surfaces_actor_gone() {
-        let (tx, rx) = tokio::sync::broadcast::channel::<SpeakEvent>(2);
-        let mut stream = SpeakEventStream(rx);
-        drop(tx);
+            assert!(matches!(lagged, Err(SpeakError::LaggingReceiver)));
+        }
 
-        let result = stream.recv().await;
-        assert!(matches!(result, Err(SpeakError::ActorGone)));
+        #[tokio::test]
+        async fn recv_delivers_next_event_after_reporting_lag() {
+            let (_tx, mut stream) = overflowed_stream();
+            assert!(stream.recv().await.is_err());
+
+            let next = stream.recv().await;
+
+            assert!(matches!(next, Ok(SpeakEvent::QueueChanged { .. })));
+        }
+
+        #[tokio::test]
+        async fn recv_fails_with_actor_gone_when_sender_closed() {
+            let (tx, rx) = tokio::sync::broadcast::channel::<SpeakEvent>(CAPACITY);
+            let mut stream = SpeakEventStream(rx);
+            drop(tx);
+
+            let result = stream.recv().await;
+
+            assert!(matches!(result, Err(SpeakError::ActorGone)));
+        }
     }
 }

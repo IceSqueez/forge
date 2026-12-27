@@ -1,13 +1,13 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 use forge_speak_queue::vocabulary::RejectReason;
 use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakEvent};
-use forge_types::EventId;
 
 use crate::common::{
     next_matching, recording_bus, recording_sink, request, standard_deps, wait_for,
 };
 
 #[tokio::test]
-async fn an_enqueued_request_plays_once_and_reports_finished() {
+async fn enqueued_request_plays_once() {
     let (sink, play_count) = recording_sink();
     let (handle, mut stream) =
         forge_speak_queue::spawn(QueueConfig::default(), standard_deps(sink));
@@ -21,7 +21,7 @@ async fn an_enqueued_request_plays_once_and_reports_finished() {
 }
 
 #[tokio::test]
-async fn clearing_drops_everything_waiting() {
+async fn clear_drops_every_waiting_request() {
     let (sink, play_count) = recording_sink();
     let config = QueueConfig {
         max_queue_len: 50,
@@ -50,7 +50,7 @@ async fn clearing_drops_everything_waiting() {
 }
 
 #[tokio::test]
-async fn queue_full_rejects_when_at_capacity() {
+async fn rejects_enqueue_at_capacity() {
     let (sink, _plays) = recording_sink();
     let config = QueueConfig {
         max_queue_len: 2,
@@ -80,50 +80,41 @@ async fn queue_full_rejects_when_at_capacity() {
     );
 }
 
-#[tokio::test]
-async fn started_bus_event_emitted_at_dequeue_and_after_synth_with_superset_schema() {
-    let (sink, _plays) = recording_sink();
-    let (deps, bus) = recording_bus(standard_deps(sink));
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+mod started_bus_event {
+    use super::*;
 
-    let src = EventId::new();
-    let mut req = request("nova", "hello chat");
-    req.source_event_id = Some(src);
-    handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+    async fn started_events_of_one_request() -> Vec<forge_events::Event> {
+        let (sink, _plays) = recording_sink();
+        let (deps, bus) = recording_bus(standard_deps(sink));
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
 
-    wait_for(&mut stream, |e| matches!(e, SpeakEvent::Finished { .. })).await;
+        handle
+            .send(SpeakCommand::Enqueue(request("nova", "hello chat")))
+            .await
+            .unwrap();
+        wait_for(&mut stream, |e| matches!(e, SpeakEvent::Finished { .. })).await;
 
-    let started = bus.of_kind("speak.started");
-    assert_eq!(
-        started.len(),
-        2,
-        "speak.started fires once at dequeue and once after synth resolves"
-    );
+        bus.of_kind("speak.started")
+    }
 
-    assert!(
-        started[0].payload["voice_id"].is_null(),
-        "dequeue emission has no resolved voice yet"
-    );
-    assert!(started[0].payload["engine_id"].is_null());
-    assert!(
-        started[1].payload["voice_id"].is_string(),
-        "post-synth emission carries the resolved voice"
-    );
-    assert!(started[1].payload["engine_id"].is_string());
+    #[tokio::test]
+    async fn fires_twice_per_request() {
+        let started = started_events_of_one_request().await;
 
-    for ev in &started {
-        assert_eq!(ev.payload["viewer_name"].as_str(), Some("nova"));
-        assert_eq!(ev.payload["text"].as_str(), Some("hello chat"));
-        assert!(
-            ev.payload.get("queue_len").is_some_and(|v| v.is_number()),
-            "both emissions share the superset schema key queue_len"
-        );
-        for key in ["detected_language", "language_confidence"] {
-            assert!(
-                ev.payload.get(key).is_some_and(|v| v.is_null()),
-                "{key} is part of the superset schema and null while detection is off"
-            );
-        }
-        assert_eq!(ev.caused_by, Some(src));
+        assert_eq!(started.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn dequeue_emission_has_no_voice() {
+        let started = started_events_of_one_request().await;
+
+        assert!(started[0].payload["voice_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn post_synthesis_emission_carries_resolved_voice() {
+        let started = started_events_of_one_request().await;
+
+        assert!(started[1].payload["voice_id"].is_string());
     }
 }

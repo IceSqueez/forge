@@ -17,6 +17,7 @@ use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::PcmBuffer;
 use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
+use rstest::rstest;
 use tokio::sync::Semaphore;
 
 use crate::common::{
@@ -229,318 +230,6 @@ fn terminal_id(event: &SpeakEvent) -> Option<&RequestId> {
     }
 }
 
-#[tokio::test]
-async fn control_commands_take_effect_while_the_first_catalog_is_still_building() {
-    type Expect = fn(&SpeakEvent) -> bool;
-    let cases: [(SpeakCommand, Expect); 3] = [
-        (SpeakCommand::Pause, |e| matches!(e, SpeakEvent::Paused)),
-        (SpeakCommand::Resume, |e| matches!(e, SpeakEvent::Resumed)),
-        (SpeakCommand::Clear, |e| matches!(e, SpeakEvent::Cleared)),
-    ];
-    for (command, expected) in cases {
-        let mut q = start(&[("alpha", Listing::GatedOnce(gate()))]);
-        q.handle.send(command).await.unwrap();
-        wait_for(&mut q.stream, expected).await;
-    }
-}
-
-#[tokio::test]
-async fn volume_changes_apply_while_the_first_catalog_is_still_building() {
-    let mut q = start(&[("alpha", Listing::GatedOnce(gate()))]);
-    q.handle.send(SpeakCommand::SetVolume(0.25)).await.unwrap();
-    round_trip(&mut q).await;
-    assert!((q.handle.master_volume() - 0.25).abs() < f32::EPSILON);
-}
-
-#[tokio::test]
-async fn an_early_enqueue_waits_for_the_first_catalog_then_plays() {
-    let gate = gate();
-    let mut q = start(&[("alpha", Listing::GatedOnce(Arc::clone(&gate)))]);
-    let req = request("viewer", "hello");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-
-    let before = round_trip(&mut q).await;
-    assert!(
-        !starts_anything(&before),
-        "dequeued before the catalog: {before:?}"
-    );
-    assert_eq!(*q.plays.lock().unwrap(), 0);
-
-    gate.add_permits(1);
-    wait_for(&mut q.stream, finished(&id)).await;
-    assert_eq!(*q.plays.lock().unwrap(), 1);
-}
-
-#[tokio::test]
-async fn skip_before_the_first_catalog_leaves_waiting_requests_queued() {
-    let gate = gate();
-    let mut q = start(&[("alpha", Listing::GatedOnce(Arc::clone(&gate)))]);
-    let req = request("viewer", "hello");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-    q.handle.send(SpeakCommand::Skip).await.unwrap();
-    round_trip(&mut q).await;
-    assert_eq!(q.handle.queue_depth(), 1);
-
-    gate.add_permits(1);
-    wait_for(&mut q.stream, finished(&id)).await;
-}
-
-#[tokio::test]
-async fn clear_before_the_first_catalog_drops_waiting_requests() {
-    let gate = gate();
-    let mut q = start(&[("alpha", Listing::GatedOnce(Arc::clone(&gate)))]);
-    for text in ["one", "two"] {
-        q.handle
-            .send(SpeakCommand::Enqueue(request("viewer", text)))
-            .await
-            .unwrap();
-    }
-    q.handle.send(SpeakCommand::Clear).await.unwrap();
-    wait_for(&mut q.stream, |e| matches!(e, SpeakEvent::Cleared)).await;
-    gate.add_permits(1);
-
-    let later = request("viewer", "after");
-    let later_id = later.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(later)).await.unwrap();
-    let mut seen = Vec::new();
-    loop {
-        let event = q.stream.recv().await.unwrap();
-        let done = finished(&later_id)(&event);
-        seen.push(event);
-        if done {
-            break;
-        }
-    }
-    let started: Vec<&RequestId> = seen
-        .iter()
-        .filter_map(|e| match e {
-            SpeakEvent::Started { request_id, .. } => Some(request_id),
-            _ => None,
-        })
-        .collect();
-    assert!(started.iter().all(|id| **id == later_id), "{seen:?}");
-}
-
-#[tokio::test]
-async fn a_failing_engine_still_lets_the_first_catalog_complete() {
-    for failing in [Listing::CreateFails, Listing::Fails, Listing::Panics] {
-        let mut q = start(&[("alpha", Listing::Ready), ("broken", failing)]);
-        let req = request("viewer", "hello");
-        let id = req.request_id.clone();
-        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-        wait_for(&mut q.stream, finished(&id)).await;
-        assert_eq!(voice_ids(&q.handle), vec!["alpha-1".to_owned()]);
-    }
-}
-
-#[tokio::test]
-async fn an_empty_first_catalog_settles_an_early_request_instead_of_holding_it() {
-    let mut q = start(&[("broken", Listing::Fails)]);
-    let req = request("viewer", "hello");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-    let outcome = first_terminal(&mut q.stream, &id, Duration::from_secs(30)).await;
-    assert!(
-        matches!(
-            outcome,
-            Some(SpeakEvent::Skipped { .. } | SpeakEvent::Failed { .. })
-        ),
-        "{outcome:?}"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_listing_from_an_older_generation_is_dropped() {
-    type Trigger = fn() -> SpeakCommand;
-    let cases: [(Trigger, Vec<&str>); 2] = [
-        (
-            || SpeakCommand::SetEngineEnabled(EngineId("beta".into()), false),
-            vec!["gamma-2"],
-        ),
-        (
-            || SpeakCommand::RefreshVoiceCatalog,
-            vec!["beta-1", "gamma-2"],
-        ),
-    ];
-    for (trigger, expected) in cases {
-        let gate = gate();
-        let q = start(&[
-            ("beta", Listing::Ready),
-            ("gamma", Listing::GatedOnce(Arc::clone(&gate))),
-        ]);
-        while q.listings[1].load(Ordering::SeqCst) == 0 {
-            tokio::task::yield_now().await;
-        }
-        q.handle.send(trigger()).await.unwrap();
-        tokio::time::sleep(QUIESCENCE).await;
-        assert_eq!(voice_ids(&q.handle), expected);
-
-        gate.add_permits(1);
-        tokio::time::sleep(QUIESCENCE).await;
-
-        assert_eq!(
-            voice_ids(&q.handle),
-            expected,
-            "a stale listing was applied"
-        );
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn rebuilds_keep_settled_lists_until_their_new_listing_arrives() {
-    type Trigger = fn() -> SpeakCommand;
-    let cases: [(Trigger, Vec<&str>, Vec<&str>); 2] = [
-        (
-            || SpeakCommand::SetEngineEnabled(EngineId("beta".into()), false),
-            vec!["gamma-1"],
-            vec!["gamma-2"],
-        ),
-        (
-            || SpeakCommand::RefreshVoiceCatalog,
-            vec!["beta-1", "gamma-1"],
-            vec!["beta-1", "gamma-2"],
-        ),
-    ];
-    for (trigger, while_listing, after) in cases {
-        let gate = gate();
-        let mut q = start(&[
-            ("beta", Listing::Ready),
-            ("gamma", Listing::GatedAfterFirst(Arc::clone(&gate))),
-        ]);
-        tokio::time::sleep(QUIESCENCE).await;
-        assert_eq!(voice_ids(&q.handle), vec!["beta-1", "gamma-1"]);
-
-        q.handle.send(trigger()).await.unwrap();
-        round_trip(&mut q).await;
-        assert_eq!(voice_ids(&q.handle), while_listing);
-
-        gate.add_permits(1);
-        tokio::time::sleep(QUIESCENCE).await;
-        assert_eq!(voice_ids(&q.handle), after);
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_request_during_a_refresh_is_served_from_the_settled_lists() {
-    let gate = gate();
-    let mut q = start(&[
-        ("beta", Listing::Ready),
-        ("gamma", Listing::GatedAfterFirst(Arc::clone(&gate))),
-    ]);
-    tokio::time::sleep(QUIESCENCE).await;
-    q.handle
-        .send(SpeakCommand::RefreshVoiceCatalog)
-        .await
-        .unwrap();
-    let req = request("viewer", "hello");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-
-    let outcome = first_terminal(&mut q.stream, &id, QUIESCENCE).await;
-
-    assert!(
-        matches!(outcome, Some(SpeakEvent::Finished { .. })),
-        "{outcome:?}"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn each_settled_engine_is_published_at_once_in_engine_id_order() {
-    let q = start(&[
-        ("alpha", Listing::Slow(Duration::from_secs(3))),
-        ("beta", Listing::Ready),
-        ("gamma", Listing::Slow(Duration::from_secs(1))),
-    ]);
-    let mut seen = Vec::new();
-    for at in [
-        Duration::from_millis(500),
-        Duration::from_secs(2),
-        QUIESCENCE,
-    ] {
-        tokio::time::sleep_until(q.started_at + at).await;
-        seen.push(voice_ids(&q.handle));
-    }
-    assert_eq!(
-        seen,
-        vec![
-            vec!["beta-1".to_owned()],
-            vec!["beta-1".to_owned(), "gamma-1".to_owned()],
-            vec![
-                "alpha-1".to_owned(),
-                "beta-1".to_owned(),
-                "gamma-1".to_owned()
-            ],
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_waiting_head_request_keeps_an_override_behind_it_in_order() {
-    let mut q = start(&[
-        ("alpha", Listing::Ready),
-        ("cloud", Listing::Slow(SLOW_CATALOG)),
-    ]);
-    let head = request("first", "waits for every catalog");
-    let behind = request_with_overrides("second", Some("alpha"), Some("alpha-1"));
-    let order = [head.request_id.clone(), behind.request_id.clone()];
-    for req in [head, behind] {
-        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-    }
-
-    let mut finished_order = Vec::new();
-    while finished_order.len() < order.len() {
-        if let SpeakEvent::Finished { request_id } = q.stream.recv().await.unwrap() {
-            finished_order.push((request_id, q.started_at.elapsed()));
-        }
-    }
-
-    assert_eq!(
-        finished_order,
-        vec![
-            (order[0].clone(), SLOW_CATALOG),
-            (order[1].clone(), SLOW_CATALOG)
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_never_answering_engine_is_settled_empty_at_the_catalog_timeout() {
-    let mut q = start(&[("alpha", Listing::Ready), ("cloud", Listing::Never)]);
-    let req = request("viewer", "hello");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-
-    let outcome = first_terminal(&mut q.stream, &id, NEVER_ANSWERING_PATIENCE).await;
-
-    assert!(
-        matches!(outcome, Some(SpeakEvent::Finished { .. })),
-        "{outcome:?}"
-    );
-    assert_eq!(q.started_at.elapsed(), ENGINE_CATALOG_TIMEOUT);
-    assert_eq!(voice_ids(&q.handle), vec!["alpha-1"]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_listing_just_inside_the_catalog_timeout_is_kept() {
-    for (listing_takes, kept) in [
-        (ENGINE_CATALOG_TIMEOUT - Duration::from_millis(1), true),
-        (ENGINE_CATALOG_TIMEOUT + Duration::from_millis(1), false),
-    ] {
-        let q = start(&[
-            ("alpha", Listing::Ready),
-            ("cloud", Listing::Slow(listing_takes)),
-        ]);
-        tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
-        assert_eq!(
-            voice_ids(&q.handle).contains(&"cloud-1".to_owned()),
-            kept,
-            "{listing_takes:?}"
-        );
-    }
-}
-
 fn calls(steps: &[Listing]) -> Listing {
     Listing::Calls(steps.to_vec().into())
 }
@@ -580,209 +269,6 @@ async fn served_after(q: &mut Started, req: forge_speak_queue::SpeakRequest) -> 
     waited
 }
 
-#[tokio::test(start_paused = true)]
-async fn startup_serves_an_override_or_active_alias_once_its_engine_settles_and_others_wait() {
-    let mut blocked = alias("viewer", "alpha", "alpha-1");
-    blocked.state = forge_speech_types::AliasState::Blocked;
-    let cases = [
-        (
-            "override alpha",
-            request_with_overrides("viewer", Some("alpha"), Some("alpha-1")),
-            vec![],
-            Duration::ZERO,
-        ),
-        (
-            "alias alpha",
-            request("viewer", "hi"),
-            vec![alias("viewer", "alpha", "alpha-1")],
-            Duration::ZERO,
-        ),
-        (
-            "alias cloud",
-            request("viewer", "hi"),
-            vec![alias("viewer", "cloud", "cloud-1")],
-            SLOW_CATALOG,
-        ),
-        (
-            "override cloud",
-            request_with_overrides("viewer", Some("cloud"), Some("cloud-1")),
-            vec![],
-            SLOW_CATALOG,
-        ),
-        (
-            "alias for another viewer",
-            request("viewer", "hi"),
-            vec![alias("someone", "alpha", "alpha-1")],
-            SLOW_CATALOG,
-        ),
-        (
-            "blocked alias",
-            request("viewer", "hi"),
-            vec![blocked],
-            SLOW_CATALOG,
-        ),
-        ("no alias", request("viewer", "hi"), vec![], SLOW_CATALOG),
-    ];
-    for (label, req, aliases, expected) in cases {
-        let mut q = start_with(
-            &[
-                ("alpha", Listing::Ready),
-                ("cloud", Listing::Slow(SLOW_CATALOG)),
-            ],
-            aliases,
-        );
-        let (waited, _) = settled_after(&mut q, req).await;
-        assert_eq!(waited, expected, "{label}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn disabling_the_slow_engine_during_startup_releases_waiting_requests() {
-    let mut q = start(&[("alpha", Listing::Ready), ("cloud", Listing::Never)]);
-    let req = request("viewer", "hi");
-    let id = req.request_id.clone();
-    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-    q.handle
-        .send(SpeakCommand::SetEngineEnabled(
-            EngineId("cloud".into()),
-            false,
-        ))
-        .await
-        .unwrap();
-    let outcome = first_terminal(&mut q.stream, &id, Duration::from_secs(1)).await;
-    assert!(
-        matches!(outcome, Some(SpeakEvent::Finished { .. })),
-        "{outcome:?}"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn after_startup_no_rebuild_holds_a_request_back() {
-    for case in ["refresh", "re-enable", "new engine"] {
-        let mut q = start(&[
-            ("alpha", Listing::Ready),
-            ("cloud", calls(&[Listing::Ready, Listing::Never])),
-        ]);
-        tokio::time::sleep(QUIESCENCE).await;
-        match case {
-            "refresh" => {
-                q.handle
-                    .send(SpeakCommand::RefreshVoiceCatalog)
-                    .await
-                    .unwrap();
-            }
-            "re-enable" => {
-                for enabled in [false, true] {
-                    q.handle
-                        .send(SpeakCommand::SetEngineEnabled(
-                            EngineId("cloud".into()),
-                            enabled,
-                        ))
-                        .await
-                        .unwrap();
-                }
-            }
-            _ => {
-                register(&q, "zeta", Listing::Never).await;
-                q.handle
-                    .send(SpeakCommand::RefreshVoiceCatalog)
-                    .await
-                    .unwrap();
-            }
-        }
-        let waited = served_after(&mut q, request("viewer", "hi")).await;
-        assert_eq!(waited, Duration::ZERO, "{case}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_new_engine_joins_the_catalog_when_its_list_arrives() {
-    let q = start(&[("alpha", Listing::Ready)]);
-    tokio::time::sleep(QUIESCENCE).await;
-    register(&q, "zeta", Listing::Slow(Duration::from_secs(5))).await;
-    q.handle
-        .send(SpeakCommand::RefreshVoiceCatalog)
-        .await
-        .unwrap();
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    let before = voice_ids(&q.handle);
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert_eq!(
-        (before, voice_ids(&q.handle)),
-        (
-            vec!["alpha-1".to_owned()],
-            vec!["alpha-1".to_owned(), "zeta-1".to_owned()]
-        )
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_registered_engine_is_listed_and_voiced_without_a_refresh() {
-    let mut q = start(&[("alpha", Listing::Ready)]);
-    tokio::time::sleep(QUIESCENCE).await;
-    register(&q, "zeta", Listing::Ready).await;
-    round_trip(&mut q).await;
-    let roster: Vec<String> = q
-        .handle
-        .engine_roster()
-        .into_iter()
-        .map(|engine| engine.id.0)
-        .collect();
-    tokio::time::sleep(QUIESCENCE).await;
-    assert_eq!(
-        (roster, voice_ids(&q.handle)),
-        (
-            vec!["alpha".to_owned(), "zeta".to_owned()],
-            vec!["alpha-1".to_owned(), "zeta-1".to_owned()]
-        )
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_refresh_keeps_or_replaces_an_engine_list_by_how_its_listing_ends() {
-    for (second, expected) in [
-        (Listing::Fails, vec!["alpha-1", "cloud-1"]),
-        (Listing::Panics, vec!["alpha-1", "cloud-1"]),
-        (Listing::Never, vec!["alpha-1", "cloud-1"]),
-        (Listing::Empty, vec!["alpha-1"]),
-        (Listing::Ready, vec!["alpha-1", "cloud-2"]),
-    ] {
-        let q = start(&[
-            ("alpha", Listing::Ready),
-            ("cloud", calls(&[Listing::Ready, second])),
-        ]);
-        tokio::time::sleep(QUIESCENCE).await;
-        q.handle
-            .send(SpeakCommand::RefreshVoiceCatalog)
-            .await
-            .unwrap();
-        tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
-        assert_eq!(voice_ids(&q.handle), expected);
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_re_enabled_engine_whose_listing_fails_has_no_voices() {
-    for second in [Listing::Fails, Listing::Never] {
-        let q = start(&[
-            ("alpha", Listing::Ready),
-            ("cloud", calls(&[Listing::Ready, second])),
-        ]);
-        tokio::time::sleep(QUIESCENCE).await;
-        for enabled in [false, true] {
-            q.handle
-                .send(SpeakCommand::SetEngineEnabled(
-                    EngineId("cloud".into()),
-                    enabled,
-                ))
-                .await
-                .unwrap();
-        }
-        tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
-        assert_eq!(voice_ids(&q.handle), vec!["alpha-1"]);
-    }
-}
-
 const OVERLAP_ROUNDS: usize = 16;
 
 async fn refresh_overlapping_the_startup_listing() -> (bool, Result<(), SpeakError>) {
@@ -811,55 +297,692 @@ async fn refresh_overlapping_the_startup_listing() -> (bool, Result<(), SpeakErr
     (returned_on_the_startup_answer, result)
 }
 
-#[tokio::test(start_paused = true)]
-async fn refresh_voice_catalog_outlasts_the_startup_listing_it_overlaps() {
-    for _ in 0..OVERLAP_ROUNDS {
-        let (returned_on_the_startup_answer, result) =
-            refresh_overlapping_the_startup_listing().await;
+#[derive(Clone, Copy)]
+enum Control {
+    Pause,
+    Resume,
+    Clear,
+}
 
-        assert!(!returned_on_the_startup_answer);
-        assert!(result.is_ok(), "{result:?}");
+impl Control {
+    fn command(self) -> SpeakCommand {
+        match self {
+            Self::Pause => SpeakCommand::Pause,
+            Self::Resume => SpeakCommand::Resume,
+            Self::Clear => SpeakCommand::Clear,
+        }
+    }
+
+    fn acknowledged_by(self, event: &SpeakEvent) -> bool {
+        match self {
+            Self::Pause => matches!(event, SpeakEvent::Paused),
+            Self::Resume => matches!(event, SpeakEvent::Resumed),
+            Self::Clear => matches!(event, SpeakEvent::Cleared),
+        }
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn refresh_voice_catalog_with_no_engines_returns_at_once() {
-    let q = start(&[]);
-
-    let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
-
-    assert!(matches!(result, Ok(Ok(()))), "{result:?}");
+#[derive(Clone, Copy)]
+enum StaleTrigger {
+    DisableOtherEngine,
+    RefreshCatalog,
 }
 
-#[tokio::test(start_paused = true)]
-async fn refresh_voice_catalog_after_shutdown_reports_the_queue_gone() {
-    let q = start(&[("beta", Listing::Ready)]);
-    q.handle.shutdown(QUIESCENCE).await;
-
-    let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
-
-    assert!(
-        matches!(result, Ok(Err(SpeakError::ActorGone))),
-        "{result:?}"
-    );
+impl StaleTrigger {
+    fn command(self) -> SpeakCommand {
+        match self {
+            Self::DisableOtherEngine => {
+                SpeakCommand::SetEngineEnabled(EngineId("beta".into()), false)
+            }
+            Self::RefreshCatalog => SpeakCommand::RefreshVoiceCatalog,
+        }
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn refresh_voice_catalog_reports_the_queue_gone_when_it_stops_mid_listing() {
+#[derive(Clone, Copy)]
+enum Rebuild {
+    Refresh,
+    ReEnable,
+    NewEngine,
+}
+
+impl Rebuild {
+    async fn apply(self, q: &Started) {
+        match self {
+            Self::Refresh => {
+                q.handle
+                    .send(SpeakCommand::RefreshVoiceCatalog)
+                    .await
+                    .unwrap();
+            }
+            Self::ReEnable => {
+                for enabled in [false, true] {
+                    q.handle
+                        .send(SpeakCommand::SetEngineEnabled(
+                            EngineId("cloud".into()),
+                            enabled,
+                        ))
+                        .await
+                        .unwrap();
+                }
+            }
+            Self::NewEngine => {
+                register(q, "zeta", Listing::Never).await;
+                q.handle
+                    .send(SpeakCommand::RefreshVoiceCatalog)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+}
+
+fn blocked_alias() -> forge_speech_types::VoiceAlias {
+    let mut blocked = alias("viewer", "alpha", "alpha-1");
+    blocked.state = forge_speech_types::AliasState::Blocked;
+    blocked
+}
+
+fn start_beta_and_relisting_gamma() -> (Started, Arc<Semaphore>) {
     let gate = gate();
-    let q = start(&[("gamma", Listing::GatedAfterFirst(Arc::clone(&gate)))]);
-    tokio::time::sleep(QUIESCENCE).await;
-    let handle = q.handle.clone();
-    let refresh = tokio::spawn(async move { handle.refresh_voice_catalog().await });
-    tokio::time::sleep(QUIESCENCE).await;
-    let returned_while_listing = refresh.is_finished();
+    let q = start(&[
+        ("beta", Listing::Ready),
+        ("gamma", Listing::GatedAfterFirst(Arc::clone(&gate))),
+    ]);
+    (q, gate)
+}
 
-    q.handle.shutdown(QUIESCENCE).await;
-    let result = tokio::time::timeout(QUIESCENCE, refresh)
-        .await
-        .expect("the refresh hung after the queue stopped")
-        .unwrap();
+async fn enqueue_before_catalog() -> (Started, Arc<Semaphore>, RequestId) {
+    let gate = gate();
+    let q = start(&[("alpha", Listing::GatedOnce(Arc::clone(&gate)))]);
+    let req = request("viewer", "hello");
+    let id = req.request_id.clone();
+    q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+    (q, gate, id)
+}
 
-    assert!(!returned_while_listing);
-    assert!(matches!(result, Err(SpeakError::ActorGone)), "{result:?}");
+fn roster(handle: &SpeakQueueHandle) -> Vec<String> {
+    handle
+        .engine_roster()
+        .into_iter()
+        .map(|engine| engine.id.0)
+        .collect()
+}
+
+mod first_catalog_building {
+    use super::*;
+
+    #[rstest]
+    #[case::pause(Control::Pause)]
+    #[case::resume(Control::Resume)]
+    #[case::clear(Control::Clear)]
+    #[tokio::test]
+    async fn control_command_takes_effect(#[case] control: Control) {
+        let mut q = start(&[("alpha", Listing::GatedOnce(gate()))]);
+
+        q.handle.send(control.command()).await.unwrap();
+
+        wait_for(&mut q.stream, |e| control.acknowledged_by(e)).await;
+    }
+
+    #[tokio::test]
+    async fn volume_change_applies() {
+        let mut q = start(&[("alpha", Listing::GatedOnce(gate()))]);
+
+        q.handle.send(SpeakCommand::SetVolume(0.25)).await.unwrap();
+        round_trip(&mut q).await;
+
+        assert!((q.handle.master_volume() - 0.25).abs() < f32::EPSILON);
+    }
+
+    #[tokio::test]
+    async fn early_enqueue_is_held() {
+        let (mut q, _gate, _id) = enqueue_before_catalog().await;
+
+        let before = round_trip(&mut q).await;
+
+        assert!(
+            !starts_anything(&before) && *q.plays.lock().unwrap() == 0,
+            "dequeued before the catalog: {before:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn early_enqueue_plays_once_catalog_settles() {
+        let (mut q, gate, id) = enqueue_before_catalog().await;
+        round_trip(&mut q).await;
+
+        gate.add_permits(1);
+        wait_for(&mut q.stream, finished(&id)).await;
+
+        assert_eq!(*q.plays.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn skip_leaves_waiting_request_queued() {
+        let (mut q, gate, id) = enqueue_before_catalog().await;
+
+        q.handle.send(SpeakCommand::Skip).await.unwrap();
+        round_trip(&mut q).await;
+        assert_eq!(q.handle.queue_depth(), 1);
+
+        gate.add_permits(1);
+        wait_for(&mut q.stream, finished(&id)).await;
+    }
+
+    #[tokio::test]
+    async fn clear_drops_waiting_requests() {
+        let gate = gate();
+        let mut q = start(&[("alpha", Listing::GatedOnce(Arc::clone(&gate)))]);
+        for text in ["one", "two"] {
+            q.handle
+                .send(SpeakCommand::Enqueue(request("viewer", text)))
+                .await
+                .unwrap();
+        }
+        q.handle.send(SpeakCommand::Clear).await.unwrap();
+        wait_for(&mut q.stream, |e| matches!(e, SpeakEvent::Cleared)).await;
+        gate.add_permits(1);
+
+        let later = request("viewer", "after");
+        let later_id = later.request_id.clone();
+        q.handle.send(SpeakCommand::Enqueue(later)).await.unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let event = q.stream.recv().await.unwrap();
+            let done = finished(&later_id)(&event);
+            seen.push(event);
+            if done {
+                break;
+            }
+        }
+        let started: Vec<&RequestId> = seen
+            .iter()
+            .filter_map(|e| match e {
+                SpeakEvent::Started { request_id, .. } => Some(request_id),
+                _ => None,
+            })
+            .collect();
+        assert!(started.iter().all(|id| **id == later_id), "{seen:?}");
+    }
+
+    #[rstest]
+    #[case::create_fails(Listing::CreateFails)]
+    #[case::listing_fails(Listing::Fails)]
+    #[case::listing_panics(Listing::Panics)]
+    #[tokio::test]
+    async fn failing_engine_still_lets_catalog_complete(#[case] failing: Listing) {
+        let mut q = start(&[("alpha", Listing::Ready), ("broken", failing)]);
+        let req = request("viewer", "hello");
+        let id = req.request_id.clone();
+
+        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+        wait_for(&mut q.stream, finished(&id)).await;
+
+        assert_eq!(voice_ids(&q.handle), vec!["alpha-1".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn empty_catalog_settles_early_request_instead_of_holding_it() {
+        let mut q = start(&[("broken", Listing::Fails)]);
+        let req = request("viewer", "hello");
+        let id = req.request_id.clone();
+
+        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+        let outcome = first_terminal(&mut q.stream, &id, Duration::from_secs(30)).await;
+
+        assert!(
+            matches!(
+                outcome,
+                Some(SpeakEvent::Skipped { .. } | SpeakEvent::Failed { .. })
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::before_slow_engines(Duration::from_millis(500), vec!["beta-1"])]
+    #[case::after_one_second_engine(Duration::from_secs(2), vec!["beta-1", "gamma-1"])]
+    #[case::after_every_engine(QUIESCENCE, vec!["alpha-1", "beta-1", "gamma-1"])]
+    #[tokio::test(start_paused = true)]
+    async fn publishes_each_settled_engine_at_once_in_engine_id_order(
+        #[case] at: Duration,
+        #[case] expected: Vec<&str>,
+    ) {
+        let q = start(&[
+            ("alpha", Listing::Slow(Duration::from_secs(3))),
+            ("beta", Listing::Ready),
+            ("gamma", Listing::Slow(Duration::from_secs(1))),
+        ]);
+
+        tokio::time::sleep_until(q.started_at + at).await;
+
+        assert_eq!(voice_ids(&q.handle), expected);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_head_request_keeps_override_behind_it_in_order() {
+        let mut q = start(&[
+            ("alpha", Listing::Ready),
+            ("cloud", Listing::Slow(SLOW_CATALOG)),
+        ]);
+        let head = request("first", "waits for every catalog");
+        let behind = request_with_overrides("second", Some("alpha"), Some("alpha-1"));
+        let order = [head.request_id.clone(), behind.request_id.clone()];
+        for req in [head, behind] {
+            q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+        }
+
+        let mut finished_order = Vec::new();
+        while finished_order.len() < order.len() {
+            if let SpeakEvent::Finished { request_id } = q.stream.recv().await.unwrap() {
+                finished_order.push((request_id, q.started_at.elapsed()));
+            }
+        }
+
+        assert_eq!(
+            finished_order,
+            vec![
+                (order[0].clone(), SLOW_CATALOG),
+                (order[1].clone(), SLOW_CATALOG)
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disabling_slow_engine_releases_waiting_requests() {
+        let mut q = start(&[("alpha", Listing::Ready), ("cloud", Listing::Never)]);
+        let req = request("viewer", "hi");
+        let id = req.request_id.clone();
+        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+        q.handle
+            .send(SpeakCommand::SetEngineEnabled(
+                EngineId("cloud".into()),
+                false,
+            ))
+            .await
+            .unwrap();
+        let outcome = first_terminal(&mut q.stream, &id, Duration::from_secs(1)).await;
+        assert!(
+            matches!(outcome, Some(SpeakEvent::Finished { .. })),
+            "{outcome:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::override_on_settled_engine(
+        request_with_overrides("viewer", Some("alpha"), Some("alpha-1")),
+        vec![],
+        Duration::ZERO
+    )]
+    #[case::alias_on_settled_engine(
+        request("viewer", "hi"),
+        vec![alias("viewer", "alpha", "alpha-1")],
+        Duration::ZERO
+    )]
+    #[case::alias_on_slow_engine(
+        request("viewer", "hi"),
+        vec![alias("viewer", "cloud", "cloud-1")],
+        SLOW_CATALOG
+    )]
+    #[case::override_on_slow_engine(
+        request_with_overrides("viewer", Some("cloud"), Some("cloud-1")),
+        vec![],
+        SLOW_CATALOG
+    )]
+    #[case::alias_for_another_viewer(
+        request("viewer", "hi"),
+        vec![alias("someone", "alpha", "alpha-1")],
+        SLOW_CATALOG
+    )]
+    #[case::blocked_alias(request("viewer", "hi"), vec![blocked_alias()], SLOW_CATALOG)]
+    #[case::no_alias(request("viewer", "hi"), vec![], SLOW_CATALOG)]
+    #[tokio::test(start_paused = true)]
+    async fn serves_request_once_its_engine_settles(
+        #[case] req: forge_speak_queue::SpeakRequest,
+        #[case] aliases: Vec<forge_speech_types::VoiceAlias>,
+        #[case] expected_wait: Duration,
+    ) {
+        let mut q = start_with(
+            &[
+                ("alpha", Listing::Ready),
+                ("cloud", Listing::Slow(SLOW_CATALOG)),
+            ],
+            aliases,
+        );
+
+        let (waited, _) = settled_after(&mut q, req).await;
+
+        assert_eq!(waited, expected_wait);
+    }
+}
+
+mod never_answering_engine {
+    use super::*;
+
+    async fn enqueue_and_settle() -> Started {
+        let mut q = start(&[("alpha", Listing::Ready), ("cloud", Listing::Never)]);
+        let req = request("viewer", "hello");
+        let id = req.request_id.clone();
+        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+        let outcome = first_terminal(&mut q.stream, &id, NEVER_ANSWERING_PATIENCE).await;
+        assert!(
+            matches!(outcome, Some(SpeakEvent::Finished { .. })),
+            "{outcome:?}"
+        );
+        q
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn releases_waiting_request_at_catalog_timeout() {
+        let q = enqueue_and_settle().await;
+
+        assert_eq!(q.started_at.elapsed(), ENGINE_CATALOG_TIMEOUT);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settles_with_no_voices() {
+        let q = enqueue_and_settle().await;
+
+        assert_eq!(voice_ids(&q.handle), vec!["alpha-1"]);
+    }
+}
+
+#[rstest]
+#[case::just_inside(ENGINE_CATALOG_TIMEOUT - Duration::from_millis(1), true)]
+#[case::just_outside(ENGINE_CATALOG_TIMEOUT + Duration::from_millis(1), false)]
+#[tokio::test(start_paused = true)]
+async fn listing_is_kept_only_inside_catalog_timeout(
+    #[case] listing_takes: Duration,
+    #[case] kept: bool,
+) {
+    let q = start(&[
+        ("alpha", Listing::Ready),
+        ("cloud", Listing::Slow(listing_takes)),
+    ]);
+
+    tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
+
+    assert_eq!(voice_ids(&q.handle).contains(&"cloud-1".to_owned()), kept);
+}
+
+mod rebuild {
+    use super::*;
+
+    #[rstest]
+    #[case::disable_other_engine(StaleTrigger::DisableOtherEngine, vec!["gamma-2"])]
+    #[case::refresh_catalog(StaleTrigger::RefreshCatalog, vec!["beta-1", "gamma-2"])]
+    #[tokio::test(start_paused = true)]
+    async fn drops_listing_from_older_generation(
+        #[case] trigger: StaleTrigger,
+        #[case] expected: Vec<&str>,
+    ) {
+        let gate = gate();
+        let q = start(&[
+            ("beta", Listing::Ready),
+            ("gamma", Listing::GatedOnce(Arc::clone(&gate))),
+        ]);
+        while q.listings[1].load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        q.handle.send(trigger.command()).await.unwrap();
+        tokio::time::sleep(QUIESCENCE).await;
+        assert_eq!(voice_ids(&q.handle), expected);
+
+        gate.add_permits(1);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        assert_eq!(
+            voice_ids(&q.handle),
+            expected,
+            "a stale listing was applied"
+        );
+    }
+
+    #[rstest]
+    #[case::disable_other_engine(StaleTrigger::DisableOtherEngine, vec!["gamma-1"])]
+    #[case::refresh_catalog(StaleTrigger::RefreshCatalog, vec!["beta-1", "gamma-1"])]
+    #[tokio::test(start_paused = true)]
+    async fn keeps_settled_lists_while_relisting(
+        #[case] trigger: StaleTrigger,
+        #[case] while_listing: Vec<&str>,
+    ) {
+        let (mut q, _gate) = start_beta_and_relisting_gamma();
+        tokio::time::sleep(QUIESCENCE).await;
+        assert_eq!(voice_ids(&q.handle), vec!["beta-1", "gamma-1"]);
+
+        q.handle.send(trigger.command()).await.unwrap();
+        round_trip(&mut q).await;
+
+        assert_eq!(voice_ids(&q.handle), while_listing);
+    }
+
+    #[rstest]
+    #[case::disable_other_engine(StaleTrigger::DisableOtherEngine, vec!["gamma-2"])]
+    #[case::refresh_catalog(StaleTrigger::RefreshCatalog, vec!["beta-1", "gamma-2"])]
+    #[tokio::test(start_paused = true)]
+    async fn publishes_new_listing_once_it_arrives(
+        #[case] trigger: StaleTrigger,
+        #[case] after: Vec<&str>,
+    ) {
+        let (mut q, gate) = start_beta_and_relisting_gamma();
+        tokio::time::sleep(QUIESCENCE).await;
+        q.handle.send(trigger.command()).await.unwrap();
+        round_trip(&mut q).await;
+
+        gate.add_permits(1);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        assert_eq!(voice_ids(&q.handle), after);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn request_during_refresh_is_served_from_settled_lists() {
+        let (mut q, _gate) = start_beta_and_relisting_gamma();
+        tokio::time::sleep(QUIESCENCE).await;
+        q.handle
+            .send(SpeakCommand::RefreshVoiceCatalog)
+            .await
+            .unwrap();
+        let req = request("viewer", "hello");
+        let id = req.request_id.clone();
+        q.handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
+
+        let outcome = first_terminal(&mut q.stream, &id, QUIESCENCE).await;
+
+        assert!(
+            matches!(outcome, Some(SpeakEvent::Finished { .. })),
+            "{outcome:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::refresh(Rebuild::Refresh)]
+    #[case::re_enable(Rebuild::ReEnable)]
+    #[case::new_engine(Rebuild::NewEngine)]
+    #[tokio::test(start_paused = true)]
+    async fn holds_no_request_back_after_startup(#[case] rebuild: Rebuild) {
+        let mut q = start(&[
+            ("alpha", Listing::Ready),
+            ("cloud", calls(&[Listing::Ready, Listing::Never])),
+        ]);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        rebuild.apply(&q).await;
+        let waited = served_after(&mut q, request("viewer", "hi")).await;
+
+        assert_eq!(waited, Duration::ZERO);
+    }
+
+    #[rstest]
+    #[case::listing_fails(Listing::Fails, vec!["alpha-1", "cloud-1"])]
+    #[case::listing_panics(Listing::Panics, vec!["alpha-1", "cloud-1"])]
+    #[case::listing_never_answers(Listing::Never, vec!["alpha-1", "cloud-1"])]
+    #[case::listing_empty(Listing::Empty, vec!["alpha-1"])]
+    #[case::listing_ready(Listing::Ready, vec!["alpha-1", "cloud-2"])]
+    #[tokio::test(start_paused = true)]
+    async fn refresh_keeps_or_replaces_engine_list_by_listing_end(
+        #[case] second: Listing,
+        #[case] expected: Vec<&str>,
+    ) {
+        let q = start(&[
+            ("alpha", Listing::Ready),
+            ("cloud", calls(&[Listing::Ready, second])),
+        ]);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        q.handle
+            .send(SpeakCommand::RefreshVoiceCatalog)
+            .await
+            .unwrap();
+        tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
+
+        assert_eq!(voice_ids(&q.handle), expected);
+    }
+
+    #[rstest]
+    #[case::listing_fails(Listing::Fails)]
+    #[case::listing_never_answers(Listing::Never)]
+    #[tokio::test(start_paused = true)]
+    async fn re_enabled_engine_has_no_voices_when_its_listing_fails(#[case] second: Listing) {
+        let q = start(&[
+            ("alpha", Listing::Ready),
+            ("cloud", calls(&[Listing::Ready, second])),
+        ]);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        for enabled in [false, true] {
+            q.handle
+                .send(SpeakCommand::SetEngineEnabled(
+                    EngineId("cloud".into()),
+                    enabled,
+                ))
+                .await
+                .unwrap();
+        }
+        tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
+
+        assert_eq!(voice_ids(&q.handle), vec!["alpha-1"]);
+    }
+}
+
+mod registered_engine {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn joins_catalog_when_its_list_arrives_after_refresh() {
+        let q = start(&[("alpha", Listing::Ready)]);
+        tokio::time::sleep(QUIESCENCE).await;
+        register(&q, "zeta", Listing::Slow(Duration::from_secs(5))).await;
+        q.handle
+            .send(SpeakCommand::RefreshVoiceCatalog)
+            .await
+            .unwrap();
+
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let before = voice_ids(&q.handle);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+
+        assert_eq!(
+            (before, voice_ids(&q.handle)),
+            (
+                vec!["alpha-1".to_owned()],
+                vec!["alpha-1".to_owned(), "zeta-1".to_owned()]
+            )
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn joins_roster_without_refresh() {
+        let mut q = start(&[("alpha", Listing::Ready)]);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        register(&q, "zeta", Listing::Ready).await;
+        round_trip(&mut q).await;
+
+        assert_eq!(
+            roster(&q.handle),
+            vec!["alpha".to_owned(), "zeta".to_owned()]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn is_voiced_without_refresh() {
+        let mut q = start(&[("alpha", Listing::Ready)]);
+        tokio::time::sleep(QUIESCENCE).await;
+
+        register(&q, "zeta", Listing::Ready).await;
+        round_trip(&mut q).await;
+        tokio::time::sleep(QUIESCENCE).await;
+
+        assert_eq!(
+            voice_ids(&q.handle),
+            vec!["alpha-1".to_owned(), "zeta-1".to_owned()]
+        );
+    }
+}
+
+mod refresh_voice_catalog {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_return_on_startup_answer_it_overlaps() {
+        for _ in 0..OVERLAP_ROUNDS {
+            let (returned_on_the_startup_answer, _result) =
+                refresh_overlapping_the_startup_listing().await;
+
+            assert!(!returned_on_the_startup_answer);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn returns_ok_once_its_own_listing_lands() {
+        for _ in 0..OVERLAP_ROUNDS {
+            let (_returned, result) = refresh_overlapping_the_startup_listing().await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn returns_at_once_with_no_engines() {
+        let q = start(&[]);
+
+        let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
+
+        assert!(matches!(result, Ok(Ok(()))), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_queue_gone_after_shutdown() {
+        let q = start(&[("beta", Listing::Ready)]);
+        q.handle.shutdown(QUIESCENCE).await;
+
+        let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
+
+        assert!(
+            matches!(result, Ok(Err(SpeakError::ActorGone))),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_queue_gone_when_queue_stops_mid_listing() {
+        let gate = gate();
+        let q = start(&[("gamma", Listing::GatedAfterFirst(Arc::clone(&gate)))]);
+        tokio::time::sleep(QUIESCENCE).await;
+        let handle = q.handle.clone();
+        let refresh = tokio::spawn(async move { handle.refresh_voice_catalog().await });
+        tokio::time::sleep(QUIESCENCE).await;
+        let returned_while_listing = refresh.is_finished();
+
+        q.handle.shutdown(QUIESCENCE).await;
+        let result = tokio::time::timeout(QUIESCENCE, refresh)
+            .await
+            .expect("the refresh hung after the queue stopped")
+            .unwrap();
+
+        assert!(!returned_while_listing);
+        assert!(matches!(result, Err(SpeakError::ActorGone)), "{result:?}");
+    }
 }

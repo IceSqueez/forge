@@ -25,7 +25,7 @@ async fn admissions(stream: &mut SpeakEventStream, count: usize) -> Vec<SpeakEve
 }
 
 #[tokio::test]
-async fn sixth_request_rejected_when_limit_is_five() {
+async fn rejects_request_past_limit() {
     let config = QueueConfig {
         per_user_limit: 5,
         max_queue_len: 50,
@@ -65,7 +65,7 @@ async fn sixth_request_rejected_when_limit_is_five() {
 }
 
 #[tokio::test]
-async fn different_viewers_are_tracked_independently() {
+async fn counts_each_viewer_separately() {
     let config = QueueConfig {
         per_user_limit: 2,
         max_queue_len: 50,

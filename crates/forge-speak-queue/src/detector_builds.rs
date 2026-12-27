@@ -75,3 +75,50 @@ impl DetectorBuilds {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    fn builds() -> (DetectorBuilds, tokio::sync::mpsc::Receiver<DetectorBuild>) {
+        let (tx, rx) = tokio::sync::mpsc::channel::<DetectorBuild>(4);
+        let builds =
+            DetectorBuilds::new(tx, tokio::sync::watch::Sender::new(false), TaskOwner::new());
+        (builds, rx)
+    }
+
+    #[tokio::test]
+    async fn finished_build_is_current_when_nothing_superseded_it() {
+        let (mut builds, mut rx) = builds();
+
+        builds.rebuild(&[]);
+        let build = rx.recv().await.expect("build result");
+
+        assert!(builds.is_current(build.generation));
+    }
+
+    #[derive(Clone, Copy)]
+    enum Supersede {
+        NewerRebuild,
+        Invalidation,
+    }
+
+    #[rstest]
+    #[case::newer_rebuild(Supersede::NewerRebuild)]
+    #[case::invalidation(Supersede::Invalidation)]
+    #[tokio::test]
+    async fn finished_build_is_stale_when_superseded(#[case] supersede: Supersede) {
+        let (mut builds, mut rx) = builds();
+        builds.rebuild(&[]);
+        let first = rx.recv().await.expect("build result");
+
+        match supersede {
+            Supersede::NewerRebuild => builds.rebuild(&[]),
+            Supersede::Invalidation => builds.invalidate(),
+        }
+
+        assert!(!builds.is_current(first.generation));
+    }
+}

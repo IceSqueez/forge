@@ -58,7 +58,7 @@ fn gated_registry(gate: Arc<Notify>) -> TtsRegistry {
 }
 
 #[tokio::test]
-async fn clear_pending_lets_the_in_flight_item_finish() {
+async fn clear_pending_lets_in_flight_item_finish() {
     let gate = Arc::new(Notify::new());
     let (sink, plays) = recording_sink();
     let deps = make_deps(
@@ -87,7 +87,7 @@ async fn clear_pending_lets_the_in_flight_item_finish() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn clear_abandons_the_in_flight_item() {
+async fn clear_abandons_in_flight_item() {
     let gate = Arc::new(Notify::new());
     let (sink, plays) = recording_sink();
     let deps = make_deps(

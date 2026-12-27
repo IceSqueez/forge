@@ -29,7 +29,7 @@ async fn wait_for_two_finished(stream: &mut forge_speak_queue::SpeakEventStream)
 }
 
 #[tokio::test]
-async fn pause_prevents_synthesis_until_resume() {
+async fn pause_holds_synthesis_until_resume() {
     let (sink, play_count) = recording_sink();
     let config = QueueConfig {
         per_user_limit: 10,
@@ -56,7 +56,7 @@ async fn pause_prevents_synthesis_until_resume() {
 }
 
 #[tokio::test]
-async fn manual_resume_does_not_release_a_voice_gate_hold() {
+async fn manual_resume_keeps_voice_gate_hold() {
     let (sink, play_count) = recording_sink();
     let config = QueueConfig {
         per_user_limit: 10,
@@ -87,7 +87,7 @@ async fn manual_resume_does_not_release_a_voice_gate_hold() {
 }
 
 #[tokio::test]
-async fn voice_gate_release_does_not_clear_a_manual_pause() {
+async fn voice_gate_release_keeps_manual_pause() {
     let (sink, play_count) = recording_sink();
     let config = QueueConfig {
         per_user_limit: 10,

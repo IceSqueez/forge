@@ -14,6 +14,7 @@ use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::PcmBuffer;
 use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
+use rstest::rstest;
 use tokio::sync::Notify;
 
 use crate::common::{
@@ -78,128 +79,147 @@ async fn terminal_of(stream: &mut SpeakEventStream, id: &RequestId) -> SpeakEven
     next_matching(stream, |event| is_terminal_for(event, id)).await
 }
 
-#[tokio::test]
-async fn targeted_speech_plays_only_through_its_target_legs_never_the_queue_sink() {
-    let (global, global_plays) = recording_sink();
-    let deps = make_deps(
-        standard_registry(),
-        global,
-        AssignmentStrategy::DeterministicByName,
-        vec![],
-    );
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let legs = RecordingLegs::new();
-    handle.install_targeted_legs(legs.clone());
+mod targeted_speech {
+    use super::*;
 
-    let speech = targeted("thanks for the five");
-    let id = speech.request_id.clone();
-    handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
+    #[tokio::test]
+    async fn plays_only_through_its_target_legs() {
+        let (global, global_plays) = recording_sink();
+        let deps = make_deps(
+            standard_registry(),
+            global,
+            AssignmentStrategy::DeterministicByName,
+            vec![],
+        );
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let legs = RecordingLegs::new();
+        handle.install_targeted_legs(legs.clone());
 
-    assert!(
-        matches!(
+        let speech = targeted("thanks for the five");
+        let id = speech.request_id.clone();
+        handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
+
+        assert!(
+            matches!(
+                terminal_of(&mut stream, &id).await,
+                SpeakEvent::Finished { .. }
+            ),
+            "a targeted request with legs installed did not play to the end"
+        );
+        assert_eq!(
+            (
+                *global_plays.lock().unwrap(),
+                legs.plays(),
+                legs.targets.lock().unwrap().clone()
+            ),
+            (0, 1, vec![target()]),
+            "show speech reached the global receiver too, or its legs were built for another target"
+        );
+    }
+
+    async fn enqueue_targeted_without_legs() -> (SpeakEvent, Arc<Mutex<usize>>) {
+        let (global, global_plays) = recording_sink();
+        let deps = make_deps(
+            standard_registry(),
+            global,
+            AssignmentStrategy::DeterministicByName,
+            vec![],
+        );
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+
+        let speech = targeted("thanks for the five");
+        let id = speech.request_id.clone();
+        handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
+
+        (terminal_of(&mut stream, &id).await, global_plays)
+    }
+
+    #[tokio::test]
+    async fn fails_when_no_legs_are_installed() {
+        let (outcome, _global_plays) = enqueue_targeted_without_legs().await;
+
+        assert!(
+            matches!(outcome, SpeakEvent::Failed { .. }),
+            "a targeted request with no legs ended as {outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn never_falls_back_to_queue_sink_when_no_legs_are_installed() {
+        let (_outcome, global_plays) = enqueue_targeted_without_legs().await;
+
+        assert_eq!(*global_plays.lock().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn replay_plays_again_on_its_overlay_only() {
+        let (global, global_plays) = recording_sink();
+        let deps = make_deps(
+            standard_registry(),
+            global,
+            AssignmentStrategy::DeterministicByName,
+            vec![],
+        );
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let legs = RecordingLegs::new();
+        handle.install_targeted_legs(legs.clone());
+        let speech = targeted("thanks for the five");
+        let id = speech.request_id.clone();
+        handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
+        terminal_of(&mut stream, &id).await;
+
+        handle.send(SpeakCommand::Replay).await.unwrap();
+        let replayed = loop {
+            match stream.recv().await {
+                Ok(SpeakEvent::Enqueued { request_id, .. }) => break request_id,
+                Ok(_) => continue,
+                Err(e) => panic!("the replay was never admitted: {e:?}"),
+            }
+        };
+        let outcome = terminal_of(&mut stream, &replayed).await;
+
+        assert_eq!(
+            (
+                matches!(outcome, SpeakEvent::Finished { .. }),
+                *global_plays.lock().unwrap(),
+                legs.targets.lock().unwrap().clone()
+            ),
+            (true, 0, vec![target(), target()]),
+            "a replayed show speech lost its overlay target and reached the global receiver"
+        );
+    }
+}
+
+mod untargeted_speech {
+    use super::*;
+
+    #[tokio::test]
+    async fn keeps_queue_sink_while_targeted_legs_are_installed() {
+        let (global, global_plays) = recording_sink();
+        let deps = make_deps(
+            standard_registry(),
+            global,
+            AssignmentStrategy::DeterministicByName,
+            vec![],
+        );
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let legs = RecordingLegs::new();
+        handle.install_targeted_legs(legs.clone());
+
+        let chat = request("viewer", "hello chat");
+        let id = chat.request_id.clone();
+        handle.send(SpeakCommand::Enqueue(chat)).await.unwrap();
+
+        assert!(matches!(
             terminal_of(&mut stream, &id).await,
             SpeakEvent::Finished { .. }
-        ),
-        "a targeted request with legs installed did not play to the end"
-    );
-    assert_eq!(
-        (
-            *global_plays.lock().unwrap(),
-            legs.plays(),
-            legs.targets.lock().unwrap().clone()
-        ),
-        (0, 1, vec![target()]),
-        "show speech reached the global receiver too, or its legs were built for another target"
-    );
-}
-
-#[tokio::test]
-async fn targeted_speech_without_legs_fails_and_never_falls_back_to_the_queue_sink() {
-    let (global, global_plays) = recording_sink();
-    let deps = make_deps(
-        standard_registry(),
-        global,
-        AssignmentStrategy::DeterministicByName,
-        vec![],
-    );
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-
-    let speech = targeted("thanks for the five");
-    let id = speech.request_id.clone();
-    handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
-
-    let outcome = terminal_of(&mut stream, &id).await;
-    assert!(
-        matches!(outcome, SpeakEvent::Failed { .. }) && *global_plays.lock().unwrap() == 0,
-        "a targeted request with no legs ended as {outcome:?} with {} plays on the global sink",
-        global_plays.lock().unwrap()
-    );
-}
-
-#[tokio::test]
-async fn untargeted_speech_keeps_the_queue_sink_while_targeted_legs_are_installed() {
-    let (global, global_plays) = recording_sink();
-    let deps = make_deps(
-        standard_registry(),
-        global,
-        AssignmentStrategy::DeterministicByName,
-        vec![],
-    );
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let legs = RecordingLegs::new();
-    handle.install_targeted_legs(legs.clone());
-
-    let chat = request("viewer", "hello chat");
-    let id = chat.request_id.clone();
-    handle.send(SpeakCommand::Enqueue(chat)).await.unwrap();
-
-    assert!(matches!(
-        terminal_of(&mut stream, &id).await,
-        SpeakEvent::Finished { .. }
-    ));
-    assert_eq!(
-        (*global_plays.lock().unwrap(), legs.plays()),
-        (1, 0),
-        "ordinary speech left the global route once show legs were installed"
-    );
-}
-
-#[tokio::test]
-async fn a_replayed_show_speech_plays_on_its_overlay_again_never_on_the_global_receiver() {
-    let (global, global_plays) = recording_sink();
-    let deps = make_deps(
-        standard_registry(),
-        global,
-        AssignmentStrategy::DeterministicByName,
-        vec![],
-    );
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let legs = RecordingLegs::new();
-    handle.install_targeted_legs(legs.clone());
-    let speech = targeted("thanks for the five");
-    let id = speech.request_id.clone();
-    handle.send(SpeakCommand::Enqueue(speech)).await.unwrap();
-    terminal_of(&mut stream, &id).await;
-
-    handle.send(SpeakCommand::Replay).await.unwrap();
-    let replayed = loop {
-        match stream.recv().await {
-            Ok(SpeakEvent::Enqueued { request_id, .. }) => break request_id,
-            Ok(_) => continue,
-            Err(e) => panic!("the replay was never admitted: {e:?}"),
-        }
-    };
-    let outcome = terminal_of(&mut stream, &replayed).await;
-
-    assert_eq!(
-        (
-            matches!(outcome, SpeakEvent::Finished { .. }),
-            *global_plays.lock().unwrap(),
-            legs.targets.lock().unwrap().clone()
-        ),
-        (true, 0, vec![target(), target()]),
-        "a replayed show speech lost its overlay target and reached the global receiver"
-    );
+        ));
+        assert_eq!(
+            (*global_plays.lock().unwrap(), legs.plays()),
+            (1, 0),
+            "ordinary speech left the global route once show legs were installed"
+        );
+    }
 }
 
 struct GatedEngine {
@@ -312,40 +332,57 @@ async fn terminals_once_settled(
     seen
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancel_ends_a_waiting_request_as_removed_and_the_active_one_as_skipped_exactly_once() {
-    let (handle, mut stream, gate, head) = held_queue().await;
-    let waiting = enqueue_waiting(&handle, 1).await.remove(0);
+mod cancel {
+    use super::*;
 
-    handle
-        .send(SpeakCommand::Cancel(waiting.clone()))
-        .await
-        .unwrap();
-    handle
-        .send(SpeakCommand::Cancel(head.clone()))
-        .await
-        .unwrap();
-    handle
-        .send(SpeakCommand::Cancel(head.clone()))
-        .await
-        .unwrap();
-    gate.notify_one();
+    #[tokio::test(start_paused = true)]
+    async fn ends_waiting_request_as_removed() {
+        let (handle, mut stream, gate, _head) = held_queue().await;
+        let waiting = enqueue_waiting(&handle, 1).await.remove(0);
 
-    let seen = terminals_once_settled(&mut stream, &[&waiting, &head]).await;
-    assert_eq!(
-        (seen.get(&waiting).cloned(), seen.get(&head).cloned()),
-        (Some(vec![Terminal::Removed]), Some(vec![Terminal::Skipped])),
-        "a cancelled request did not end exactly once, or a repeated cancel reached it again"
-    );
+        handle
+            .send(SpeakCommand::Cancel(waiting.clone()))
+            .await
+            .unwrap();
+        gate.notify_one();
+
+        let seen = terminals_once_settled(&mut stream, &[&waiting]).await;
+        assert_eq!(seen.get(&waiting).cloned(), Some(vec![Terminal::Removed]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ends_active_request_as_skipped_exactly_once_when_repeated() {
+        let (handle, mut stream, gate, head) = held_queue().await;
+
+        handle
+            .send(SpeakCommand::Cancel(head.clone()))
+            .await
+            .unwrap();
+        handle
+            .send(SpeakCommand::Cancel(head.clone()))
+            .await
+            .unwrap();
+        gate.notify_one();
+
+        let seen = terminals_once_settled(&mut stream, &[&head]).await;
+        assert_eq!(
+            seen.get(&head).cloned(),
+            Some(vec![Terminal::Skipped]),
+            "a repeated cancel reached the active request again"
+        );
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn clearing_ends_every_dropped_request_as_removed_so_no_waiter_hangs() {
-    for (command, head_ends_as) in [
-        (SpeakCommand::Clear, Terminal::Skipped),
-        (SpeakCommand::ClearPending, Terminal::Finished),
-    ] {
-        let label = format!("{command:?}");
+mod clear {
+    use super::*;
+
+    #[rstest]
+    #[case::clear(SpeakCommand::Clear)]
+    #[case::clear_pending(SpeakCommand::ClearPending)]
+    #[tokio::test(start_paused = true)]
+    async fn ends_every_dropped_request_as_removed_so_no_waiter_hangs(
+        #[case] command: SpeakCommand,
+    ) {
         let (handle, mut stream, gate, head) = held_queue().await;
         let waiting = enqueue_waiting(&handle, 2).await;
 
@@ -354,17 +391,26 @@ async fn clearing_ends_every_dropped_request_as_removed_so_no_waiter_hangs() {
 
         let expected: Vec<&RequestId> = waiting.iter().chain([&head]).collect();
         let seen = terminals_once_settled(&mut stream, &expected).await;
-        for id in &waiting {
-            assert_eq!(
-                seen.get(id).cloned(),
-                Some(vec![Terminal::Removed]),
-                "{label}: a dropped request never reached exactly one terminal outcome"
-            );
-        }
-        assert_eq!(
-            seen.get(&head).cloned(),
-            Some(vec![head_ends_as]),
-            "{label}: the request at the head ended the wrong way or more than once"
-        );
+        let dropped: Vec<_> = waiting.iter().map(|id| seen.get(id).cloned()).collect();
+        assert_eq!(dropped, vec![Some(vec![Terminal::Removed]); waiting.len()]);
+    }
+
+    #[rstest]
+    #[case::clear_skips_head(SpeakCommand::Clear, Terminal::Skipped)]
+    #[case::clear_pending_lets_head_finish(SpeakCommand::ClearPending, Terminal::Finished)]
+    #[tokio::test(start_paused = true)]
+    async fn ends_head_request_exactly_once(
+        #[case] command: SpeakCommand,
+        #[case] head_ends_as: Terminal,
+    ) {
+        let (handle, mut stream, gate, head) = held_queue().await;
+        let waiting = enqueue_waiting(&handle, 2).await;
+
+        handle.send(command).await.unwrap();
+        gate.notify_one();
+
+        let expected: Vec<&RequestId> = waiting.iter().chain([&head]).collect();
+        let seen = terminals_once_settled(&mut stream, &expected).await;
+        assert_eq!(seen.get(&head).cloned(), Some(vec![head_ends_as]));
     }
 }

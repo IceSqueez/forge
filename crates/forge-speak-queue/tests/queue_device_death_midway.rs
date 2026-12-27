@@ -94,63 +94,79 @@ async fn failure_for(
     }
 }
 
-#[tokio::test]
-async fn a_device_lost_mid_utterance_fails_it_with_the_device_reason_on_both_feeds() {
-    let (deps, bus) = recording_bus(standard_deps(Arc::new(DyingSink::immediate())));
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let utterance = request("viewer", "the headset went away");
-    let utterance_id = utterance.request_id.clone();
+mod device_lost_mid_utterance {
+    use super::*;
 
-    handle.send(SpeakCommand::Enqueue(utterance)).await.unwrap();
+    #[tokio::test]
+    async fn fails_utterance_with_device_reason() {
+        let deps = standard_deps(Arc::new(DyingSink::immediate()));
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let utterance = request("viewer", "the headset went away");
+        let utterance_id = utterance.request_id.clone();
 
-    assert_eq!(
-        failure_for(&mut stream, &utterance_id).await,
-        (EXPECTED_CODE.to_owned(), Some(DEVICE_LOSS.to_owned()))
-    );
-    assert_eq!(
-        failures_on(&bus),
-        vec![(
-            DEVICE_ERROR_REASON.to_owned(),
-            EXPECTED_CODE.to_owned(),
-            DEVICE_LOSS.to_owned()
-        )],
-        "the dashboard reads the drop off the bus, so it must name the device as the cause"
-    );
-}
+        handle.send(SpeakCommand::Enqueue(utterance)).await.unwrap();
 
-#[tokio::test(start_paused = true)]
-async fn a_device_that_dies_while_the_queue_believes_it_is_playing_releases_the_next_utterance() {
-    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
-    let deps = standard_deps(Arc::new(DyingSink::gated(gate_rx)));
-    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
-    let first = request("viewer", "still playing");
-    let first_id = first.request_id.clone();
-    let second = request("viewer", "waiting its turn");
-    let second_id = second.request_id.clone();
+        assert_eq!(
+            failure_for(&mut stream, &utterance_id).await,
+            (EXPECTED_CODE.to_owned(), Some(DEVICE_LOSS.to_owned()))
+        );
+    }
 
-    handle.send(SpeakCommand::Enqueue(first)).await.unwrap();
-    handle.send(SpeakCommand::Enqueue(second)).await.unwrap();
+    #[tokio::test]
+    async fn publishes_device_error_failure_on_bus() {
+        let (deps, bus) = recording_bus(standard_deps(Arc::new(DyingSink::immediate())));
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let utterance = request("viewer", "the headset went away");
+        let utterance_id = utterance.request_id.clone();
 
-    let waiting = second_id.clone();
-    assert_no_event_once_settled_on_paused_clock(
-        &mut stream,
-        move |event| matches!(event, SpeakEvent::Started { request_id, .. } if request_id == &waiting),
-    )
-    .await;
+        handle.send(SpeakCommand::Enqueue(utterance)).await.unwrap();
+        failure_for(&mut stream, &utterance_id).await;
 
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the receiver may already be gone"
-    )]
-    let _ = gate_tx.send(());
+        assert_eq!(
+            failures_on(&bus),
+            vec![(
+                DEVICE_ERROR_REASON.to_owned(),
+                EXPECTED_CODE.to_owned(),
+                DEVICE_LOSS.to_owned()
+            )],
+            "the dashboard reads the drop off the bus, so it must name the device as the cause"
+        );
+    }
 
-    assert_eq!(
-        failure_for(&mut stream, &first_id).await,
-        (EXPECTED_CODE.to_owned(), Some(DEVICE_LOSS.to_owned()))
-    );
-    wait_for(
-        &mut stream,
-        |event| matches!(event, SpeakEvent::Started { request_id, .. } if *request_id == second_id),
-    )
-    .await;
+    #[tokio::test(start_paused = true)]
+    async fn releases_next_utterance_when_clip_dies_while_playing() {
+        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+        let deps = standard_deps(Arc::new(DyingSink::gated(gate_rx)));
+        let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+        let first = request("viewer", "still playing");
+        let first_id = first.request_id.clone();
+        let second = request("viewer", "waiting its turn");
+        let second_id = second.request_id.clone();
+
+        handle.send(SpeakCommand::Enqueue(first)).await.unwrap();
+        handle.send(SpeakCommand::Enqueue(second)).await.unwrap();
+
+        let waiting = second_id.clone();
+        assert_no_event_once_settled_on_paused_clock(
+            &mut stream,
+            move |event| matches!(event, SpeakEvent::Started { request_id, .. } if request_id == &waiting),
+        )
+        .await;
+
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver may already be gone"
+        )]
+        let _ = gate_tx.send(());
+
+        assert_eq!(
+            failure_for(&mut stream, &first_id).await,
+            (EXPECTED_CODE.to_owned(), Some(DEVICE_LOSS.to_owned()))
+        );
+        wait_for(
+            &mut stream,
+            |event| matches!(event, SpeakEvent::Started { request_id, .. } if *request_id == second_id),
+        )
+        .await;
+    }
 }

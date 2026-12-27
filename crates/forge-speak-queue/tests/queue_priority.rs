@@ -5,7 +5,7 @@ use crate::common::{
 };
 
 #[tokio::test]
-async fn every_high_priority_item_plays_before_every_normal_item_in_fifo_order_per_tier() {
+async fn high_tier_plays_first_with_fifo_order_within_each_tier() {
     let (sink, _plays) = recording_sink();
     let deps = standard_deps(sink);
     let config = QueueConfig {

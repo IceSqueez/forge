@@ -12,37 +12,46 @@ fn spawn_standard() -> (SpeakQueueHandle, forge_speak_queue::SpeakEventStream) {
     forge_speak_queue::spawn(QueueConfig::default(), standard_deps(sink))
 }
 
-#[tokio::test]
-async fn queue_depth_rises_with_pending_and_falls_to_zero_on_drain() {
-    let (handle, mut stream) = spawn_standard();
+mod queue_depth {
+    use super::*;
 
-    handle.send(SpeakCommand::Pause).await.unwrap();
-    wait_for(&mut stream, |e| matches!(e, SpeakEvent::Paused)).await;
-    assert_eq!(handle.queue_depth(), 0, "empty queue reports zero depth");
+    #[tokio::test]
+    async fn counts_every_held_item() {
+        let (handle, mut stream) = spawn_standard();
+        handle.send(SpeakCommand::Pause).await.unwrap();
+        wait_for(&mut stream, |e| matches!(e, SpeakEvent::Paused)).await;
 
-    for i in 0..3 {
-        handle
-            .send(SpeakCommand::Enqueue(request(&format!("v{i}"), "msg")))
-            .await
-            .unwrap();
+        for i in 0..3 {
+            handle
+                .send(SpeakCommand::Enqueue(request(&format!("v{i}"), "msg")))
+                .await
+                .unwrap();
+        }
+        quiesce_after(&handle, &mut stream).await;
+
+        assert_eq!(handle.queue_depth(), 3);
     }
-    quiesce_after(&handle, &mut stream).await;
-    assert_eq!(handle.queue_depth(), 3, "every held item counts as pending");
 
-    handle.send(SpeakCommand::Resume).await.unwrap();
-    for _ in 0..3 {
-        wait_for(&mut stream, |e| matches!(e, SpeakEvent::Finished { .. })).await;
+    #[tokio::test]
+    async fn falls_to_zero_after_drain() {
+        let (handle, mut stream) = spawn_standard();
+        for i in 0..3 {
+            handle
+                .send(SpeakCommand::Enqueue(request(&format!("v{i}"), "msg")))
+                .await
+                .unwrap();
+        }
+        for _ in 0..3 {
+            wait_for(&mut stream, |e| matches!(e, SpeakEvent::Finished { .. })).await;
+        }
+        quiesce_after(&handle, &mut stream).await;
+
+        assert_eq!(handle.queue_depth(), 0);
     }
-    quiesce_after(&handle, &mut stream).await;
-    assert_eq!(
-        handle.queue_depth(),
-        0,
-        "a drained queue reports zero depth"
-    );
 }
 
 #[tokio::test(start_paused = true)]
-async fn available_voices_reflects_actor_built_catalog() {
+async fn available_voices_lists_built_catalog() {
     let (handle, _stream) = spawn_standard();
     settle_on_paused_clock().await;
 
@@ -59,7 +68,7 @@ async fn available_voices_reflects_actor_built_catalog() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn engines_returns_each_engine_once_despite_multiple_voices() {
+async fn engines_lists_each_engine_once() {
     let (handle, _stream) = spawn_standard();
     settle_on_paused_clock().await;
 
@@ -77,7 +86,7 @@ async fn quiesce_after(
 }
 
 #[tokio::test]
-async fn disabled_engines_reader_observes_actor_side_toggle() {
+async fn disabled_engines_includes_toggled_off_engine() {
     let (handle, mut stream) = spawn_standard();
     let alpha = EngineId("alpha".into());
 
@@ -91,7 +100,7 @@ async fn disabled_engines_reader_observes_actor_side_toggle() {
 }
 
 #[tokio::test]
-async fn engine_gain_reader_observes_actor_side_set_engine_params() {
+async fn engine_gain_returns_set_gain() {
     let (handle, mut stream) = spawn_standard();
     let beta = EngineId("beta".into());
 

@@ -2593,6 +2593,7 @@ dependencies = [
  "forge-speech-types",
  "forge-types",
  "futures",
+ "rstest",
  "rubato",
  "serde",
  "serde_json",
@@ -2632,6 +2633,7 @@ dependencies = [
  "forge-types",
  "forge-ui-base",
  "gpui",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",
@@ -3741,10 +3743,10 @@ dependencies = [
  "forge-registry",
  "forge-speech-types",
  "forge-storage",
- "forge-storage-sqlite",
  "forge-test-support",
  "forge-types",
  "futures",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",
@@ -3769,6 +3771,7 @@ dependencies = [
  "forge-tts-pipeline",
  "forge-types",
  "rand 0.10.5",
+ "rstest",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -3789,6 +3792,7 @@ dependencies = [
  "forge-speech-types",
  "forge-test-support",
  "forge-types",
+ "rstest",
  "serde_json",
  "tokio",
 ]
@@ -3797,6 +3801,7 @@ dependencies = [
 name = "forge-speech-types"
 version = "0.7.9"
 dependencies = [
+ "rstest",
  "serde",
  "serde_json",
  "ulid",
@@ -3967,6 +3972,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
+ "rstest",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3984,6 +3990,7 @@ dependencies = [
  "forge-types",
  "hmac",
  "reqwest",
+ "rstest",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4000,6 +4007,7 @@ version = "0.7.9"
 dependencies = [
  "async-trait",
  "forge-speech-types",
+ "rstest",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -4011,6 +4019,7 @@ dependencies = [
  "async-trait",
  "forge-speech-types",
  "forge-tts-core",
+ "rstest",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -4025,6 +4034,7 @@ dependencies = [
  "forge-types",
  "lingua",
  "regex",
+ "rstest",
 ]
 
 [[package]]
@@ -4034,6 +4044,7 @@ dependencies = [
  "async-trait",
  "forge-speech-types",
  "forge-tts-core",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",
@@ -4047,6 +4058,7 @@ version = "0.7.9"
 dependencies = [
  "forge-speech-types",
  "forge-tts-core",
+ "rstest",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

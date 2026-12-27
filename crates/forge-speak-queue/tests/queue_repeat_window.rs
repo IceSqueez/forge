@@ -9,6 +9,7 @@ use forge_speak_queue::{
     PipelineConfigHandle, QueueConfig, SpeakCommand, SpeakEvent, SpeakEventStream, SpeakQueueHandle,
 };
 use forge_speech_types::AssignmentStrategy;
+use rstest::rstest;
 
 use crate::common::{
     make_deps, neutral_pipeline, outcome_of, recording_sink, request, standard_registry,
@@ -55,43 +56,50 @@ async fn third_message_spoken(handle: &SpeakQueueHandle, stream: &mut SpeakEvent
     is_spoken(handle, stream, "first").await
 }
 
+#[rstest]
+#[case::window_one_speaks_repeat(1, true)]
+#[case::window_two_skips_repeat(2, false)]
+#[case::window_three_skips_repeat(3, false)]
 #[tokio::test]
-async fn a_repeat_is_skipped_only_while_the_earlier_message_is_inside_the_window() {
-    for (size, expected_spoken) in [(1, true), (2, false), (3, false)] {
-        let (handle, mut stream) = spawn_skipping_repeats(window(size));
+async fn skips_repeat_only_while_earlier_message_is_inside_window(
+    #[case] size: usize,
+    #[case] expected_spoken: bool,
+) {
+    let (handle, mut stream) = spawn_skipping_repeats(window(size));
 
-        let spoken = third_message_spoken(&handle, &mut stream).await;
+    let spoken = third_message_spoken(&handle, &mut stream).await;
 
-        assert_eq!(spoken, expected_spoken, "window {size}");
-    }
+    assert_eq!(spoken, expected_spoken);
 }
 
-#[tokio::test]
-async fn set_repeat_window_changes_the_window_used_for_later_messages() {
-    for (initial, updated, expected_spoken) in [(3, 1, true), (1, 2, false)] {
-        let (handle, mut stream) = spawn_skipping_repeats(window(initial));
+mod set_repeat_window {
+    use super::*;
+
+    #[tokio::test]
+    async fn growing_widens_window_for_later_messages() {
+        let (handle, mut stream) = spawn_skipping_repeats(window(1));
         handle
-            .send(SpeakCommand::SetRepeatWindow(window(updated)))
+            .send(SpeakCommand::SetRepeatWindow(window(2)))
             .await
             .unwrap();
 
         let spoken = third_message_spoken(&handle, &mut stream).await;
 
-        assert_eq!(spoken, expected_spoken, "window {initial} -> {updated}");
+        assert!(!spoken);
     }
-}
 
-#[tokio::test]
-async fn shrinking_the_repeat_window_mid_stream_applies_to_the_very_next_message() {
-    let (handle, mut stream) = spawn_skipping_repeats(window(3));
-    assert!(is_spoken(&handle, &mut stream, "first").await);
-    assert!(is_spoken(&handle, &mut stream, "second").await);
-    handle
-        .send(SpeakCommand::SetRepeatWindow(window(1)))
-        .await
-        .unwrap();
+    #[tokio::test]
+    async fn shrinking_mid_stream_applies_to_next_message() {
+        let (handle, mut stream) = spawn_skipping_repeats(window(3));
+        assert!(is_spoken(&handle, &mut stream, "first").await);
+        assert!(is_spoken(&handle, &mut stream, "second").await);
+        handle
+            .send(SpeakCommand::SetRepeatWindow(window(1)))
+            .await
+            .unwrap();
 
-    let spoken = is_spoken(&handle, &mut stream, "first").await;
+        let spoken = is_spoken(&handle, &mut stream, "first").await;
 
-    assert!(spoken, "only \"second\" is inside a window of one");
+        assert!(spoken, "only \"second\" is inside a window of one");
+    }
 }

@@ -163,156 +163,182 @@ async fn speak_on(handle: &SpeakQueueHandle, stream: &mut SpeakEventStream, engi
     );
 }
 
-#[tokio::test]
-async fn a_run_of_messages_builds_each_engine_once() {
-    let alpha = Probe::new("alpha", None);
-    let beta = Probe::new("beta", None);
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha, &beta])));
+mod engine_build {
+    use super::*;
 
-    for engine in ["alpha", "beta", "alpha", "alpha", "beta"] {
-        speak_on(&handle, &mut stream, engine).await;
+    #[tokio::test]
+    async fn builds_each_engine_once_across_run_of_messages() {
+        let alpha = Probe::new("alpha", None);
+        let beta = Probe::new("beta", None);
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha, &beta])));
+
+        for engine in ["alpha", "beta", "alpha", "alpha", "beta"] {
+            speak_on(&handle, &mut stream, engine).await;
+        }
+
+        assert_eq!((alpha.creates(), beta.creates()), (1, 1));
     }
 
-    assert_eq!((alpha.creates(), beta.creates()), (1, 1));
-}
+    #[tokio::test]
+    async fn rebuilds_nothing_when_current_enabled_state_is_resent() {
+        let alpha = Probe::new("alpha", None);
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
+        speak_on(&handle, &mut stream, "alpha").await;
 
-#[tokio::test]
-async fn resending_an_engines_current_enabled_state_rebuilds_nothing() {
-    let alpha = Probe::new("alpha", None);
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
-    speak_on(&handle, &mut stream, "alpha").await;
-
-    handle
-        .send(SpeakCommand::SetEngineEnabled(
-            EngineId("alpha".into()),
-            true,
-        ))
-        .await
-        .unwrap();
-    speak_on(&handle, &mut stream, "alpha").await;
-    speak_on(&handle, &mut stream, "alpha").await;
-
-    assert_eq!(alpha.creates(), 1);
-}
-
-#[tokio::test]
-async fn flipping_an_engine_off_and_on_rebuilds_it_once_on_next_use() {
-    let alpha = Probe::new("alpha", None);
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
-    speak_on(&handle, &mut stream, "alpha").await;
-
-    for enabled in [false, true] {
         handle
             .send(SpeakCommand::SetEngineEnabled(
                 EngineId("alpha".into()),
-                enabled,
+                true,
             ))
             .await
             .unwrap();
-    }
-    speak_on(&handle, &mut stream, "alpha").await;
-    speak_on(&handle, &mut stream, "alpha").await;
+        speak_on(&handle, &mut stream, "alpha").await;
+        speak_on(&handle, &mut stream, "alpha").await;
 
-    assert_eq!(alpha.creates(), 2);
-}
-
-#[tokio::test]
-async fn refreshing_the_voice_catalog_rebuilds_every_engine_once() {
-    let alpha = Probe::new("alpha", None);
-    let beta = Probe::new("beta", None);
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha, &beta])));
-    speak_on(&handle, &mut stream, "alpha").await;
-    speak_on(&handle, &mut stream, "beta").await;
-
-    handle
-        .send(SpeakCommand::RefreshVoiceCatalog)
-        .await
-        .unwrap();
-    for engine in ["alpha", "alpha", "beta", "beta"] {
-        speak_on(&handle, &mut stream, engine).await;
+        assert_eq!(alpha.creates(), 1);
     }
 
-    assert_eq!((alpha.creates(), beta.creates()), (2, 2));
-}
+    #[tokio::test]
+    async fn rebuilds_once_on_next_use_after_toggling_off_then_on() {
+        let alpha = Probe::new("alpha", None);
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
+        speak_on(&handle, &mut stream, "alpha").await;
 
-#[tokio::test]
-async fn changing_engine_params_keeps_the_built_engine() {
-    let alpha = Probe::new("alpha", None);
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
-    speak_on(&handle, &mut stream, "alpha").await;
+        for enabled in [false, true] {
+            handle
+                .send(SpeakCommand::SetEngineEnabled(
+                    EngineId("alpha".into()),
+                    enabled,
+                ))
+                .await
+                .unwrap();
+        }
+        speak_on(&handle, &mut stream, "alpha").await;
+        speak_on(&handle, &mut stream, "alpha").await;
 
-    handle
-        .send(SpeakCommand::SetEngineParams(
-            EngineId("alpha".into()),
-            SynthesisDefaults {
-                pitch_semitones: 3.0,
-                rate_multiplier: 1.5,
-            },
-            0.5,
-        ))
-        .await
-        .unwrap();
-    speak_on(&handle, &mut stream, "alpha").await;
-    speak_on(&handle, &mut stream, "alpha").await;
+        assert_eq!(alpha.creates(), 2);
+    }
 
-    assert_eq!(alpha.creates(), 1);
-}
+    #[tokio::test]
+    async fn rebuilds_every_engine_once_after_catalog_refresh() {
+        let alpha = Probe::new("alpha", None);
+        let beta = Probe::new("beta", None);
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha, &beta])));
+        speak_on(&handle, &mut stream, "alpha").await;
+        speak_on(&handle, &mut stream, "beta").await;
 
-#[tokio::test]
-async fn a_message_in_flight_during_a_catalog_refresh_finishes_on_the_old_engine() {
-    let gate = Arc::new(tokio::sync::Semaphore::new(0));
-    let mut alpha = Probe::new("alpha", Some(gate.clone()));
-    let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
-    let boot_build = alpha.next_build().await;
+        handle
+            .send(SpeakCommand::RefreshVoiceCatalog)
+            .await
+            .unwrap();
+        for engine in ["alpha", "alpha", "beta", "beta"] {
+            speak_on(&handle, &mut stream, engine).await;
+        }
 
-    let in_flight = enqueue_on(&handle, "alpha").await;
-    let speaking_on = tokio::time::timeout(HANG_GUARD, alpha.entered.recv())
-        .await
-        .expect("hang guard: synthesis never started")
-        .expect("engine alive");
-    handle
-        .send(SpeakCommand::RefreshVoiceCatalog)
-        .await
-        .unwrap();
-    let rebuild = alpha.next_build().await;
-    gate.add_permits(1);
-    let outcome = outcome_of(&mut stream, &in_flight).await;
-    speak_on(&handle, &mut stream, "alpha").await;
+        assert_eq!((alpha.creates(), beta.creates()), (2, 2));
+    }
 
-    assert!(
-        matches!(outcome, SpeakEvent::Finished { .. }),
-        "{outcome:?}"
-    );
-    assert_eq!((boot_build, speaking_on, rebuild), (1, 1, 2));
-    assert_eq!(*alpha.spoken_by.lock().unwrap(), vec![1, 2]);
-}
+    #[tokio::test]
+    async fn keeps_built_engine_when_params_change() {
+        let alpha = Probe::new("alpha", None);
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
+        speak_on(&handle, &mut stream, "alpha").await;
 
-#[tokio::test]
-async fn an_engine_disabled_at_boot_releases_its_probe_instance() {
-    let alpha = Probe::new("alpha", None);
-    let probe_instance: Arc<dyn TtsEngine> = Arc::new(GenerationEngine {
-        id: EngineId("alpha".into()),
-        generation: 0,
-        spoken_by: alpha.spoken_by.clone(),
-        gate: None,
-        entered: alpha.factory.entered.clone(),
-    });
-    let released = Arc::downgrade(&probe_instance);
-    let mut registry = TtsRegistry::new();
-    registry.register_built(alpha.factory.clone(), probe_instance);
-    let deps = QueueDeps {
-        disabled_engines: HashSet::from([EngineId("alpha".into())]),
-        engine_gains: HashMap::new(),
-        ..deps_for(registry)
-    };
-    let (handle, mut stream) = start(deps);
+        handle
+            .send(SpeakCommand::SetEngineParams(
+                EngineId("alpha".into()),
+                SynthesisDefaults {
+                    pitch_semitones: 3.0,
+                    rate_multiplier: 1.5,
+                },
+                0.5,
+            ))
+            .await
+            .unwrap();
+        speak_on(&handle, &mut stream, "alpha").await;
+        speak_on(&handle, &mut stream, "alpha").await;
 
-    handle.send(SpeakCommand::Pause).await.unwrap();
-    crate::common::wait_for(&mut stream, |e| matches!(e, SpeakEvent::Paused)).await;
+        assert_eq!(alpha.creates(), 1);
+    }
 
-    assert!(
-        released.upgrade().is_none(),
-        "the probe instance is still held"
-    );
-    assert_eq!(alpha.creates(), 0);
+    #[tokio::test]
+    async fn finishes_in_flight_message_on_old_engine_during_refresh() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let mut alpha = Probe::new("alpha", Some(gate.clone()));
+        let (handle, mut stream) = start(deps_for(registry_of(&[&alpha])));
+        let boot_build = alpha.next_build().await;
+
+        let in_flight = enqueue_on(&handle, "alpha").await;
+        let speaking_on = tokio::time::timeout(HANG_GUARD, alpha.entered.recv())
+            .await
+            .expect("hang guard: synthesis never started")
+            .expect("engine alive");
+        handle
+            .send(SpeakCommand::RefreshVoiceCatalog)
+            .await
+            .unwrap();
+        let rebuild = alpha.next_build().await;
+        gate.add_permits(1);
+        let outcome = outcome_of(&mut stream, &in_flight).await;
+        speak_on(&handle, &mut stream, "alpha").await;
+
+        assert!(
+            matches!(outcome, SpeakEvent::Finished { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!((boot_build, speaking_on, rebuild), (1, 1, 2));
+        assert_eq!(*alpha.spoken_by.lock().unwrap(), vec![1, 2]);
+    }
+
+    fn spawn_with_alpha_disabled_at_boot() -> (
+        Probe,
+        std::sync::Weak<dyn TtsEngine>,
+        SpeakQueueHandle,
+        SpeakEventStream,
+    ) {
+        let alpha = Probe::new("alpha", None);
+        let probe_instance: Arc<dyn TtsEngine> = Arc::new(GenerationEngine {
+            id: EngineId("alpha".into()),
+            generation: 0,
+            spoken_by: alpha.spoken_by.clone(),
+            gate: None,
+            entered: alpha.factory.entered.clone(),
+        });
+        let released = Arc::downgrade(&probe_instance);
+        let mut registry = TtsRegistry::new();
+        registry.register_built(alpha.factory.clone(), probe_instance);
+        let deps = QueueDeps {
+            disabled_engines: HashSet::from([EngineId("alpha".into())]),
+            engine_gains: HashMap::new(),
+            ..deps_for(registry)
+        };
+        let (handle, stream) = start(deps);
+        (alpha, released, handle, stream)
+    }
+
+    async fn settle_boot(handle: &SpeakQueueHandle, stream: &mut SpeakEventStream) {
+        handle.send(SpeakCommand::Pause).await.unwrap();
+        crate::common::wait_for(stream, |e| matches!(e, SpeakEvent::Paused)).await;
+    }
+
+    #[tokio::test]
+    async fn releases_probe_instance_when_disabled_at_boot() {
+        let (_alpha, released, handle, mut stream) = spawn_with_alpha_disabled_at_boot();
+
+        settle_boot(&handle, &mut stream).await;
+
+        assert!(
+            released.upgrade().is_none(),
+            "the probe instance is still held"
+        );
+    }
+
+    #[tokio::test]
+    async fn builds_nothing_when_disabled_at_boot() {
+        let (alpha, _released, handle, mut stream) = spawn_with_alpha_disabled_at_boot();
+
+        settle_boot(&handle, &mut stream).await;
+
+        assert_eq!(alpha.creates(), 0);
+    }
 }

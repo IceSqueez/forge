@@ -12,7 +12,7 @@ fn spawn_standard() -> (forge_speak_queue::SpeakQueueHandle, SpeakEventStream) {
 }
 
 #[tokio::test]
-async fn reordering_ahead_of_an_earlier_item_changes_playback_order() {
+async fn item_moved_ahead_of_anchor_plays_before_it() {
     let (handle, mut stream) = spawn_standard();
 
     handle.send(SpeakCommand::Pause).await.unwrap();
@@ -52,32 +52,7 @@ fn order_is(event: &SpeakEvent, expected: &[(&RequestId, bool)]) -> bool {
 }
 
 #[tokio::test]
-async fn reordering_without_an_anchor_moves_a_normal_item_to_the_back() {
-    let (handle, mut stream) = spawn_standard();
-    handle.send(SpeakCommand::Pause).await.unwrap();
-    let mut ids = Vec::new();
-    for name in ["a", "b", "c"] {
-        let req = request(name, name);
-        ids.push(req.request_id.clone());
-        handle.send(SpeakCommand::Enqueue(req)).await.unwrap();
-    }
-
-    handle
-        .send(SpeakCommand::Reorder {
-            request_id: ids[0].clone(),
-            before: None,
-        })
-        .await
-        .unwrap();
-
-    wait_for(&mut stream, |e| {
-        order_is(e, &[(&ids[1], false), (&ids[2], false), (&ids[0], false)])
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn reordering_a_high_priority_item_without_an_anchor_keeps_it_in_the_high_queue() {
+async fn high_item_without_anchor_moves_to_back_of_high_queue() {
     let (handle, mut stream) = spawn_standard();
     handle.send(SpeakCommand::Pause).await.unwrap();
     let normal = request("n", "normal");

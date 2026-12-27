@@ -10,6 +10,7 @@ use forge_speak_queue::{
 use forge_speech_types::{AssignmentStrategy, EngineId, PcmBuffer, TtsVoice, VoiceId};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_tts_pipeline::{BlocklistMode, PipelineConfig};
+use rstest::rstest;
 
 use crate::common::{
     alias, make_deps, neutral_pipeline, next_event, next_matching, outcome_of, request, voice,
@@ -185,93 +186,15 @@ fn is_skipped(event: &SpeakEvent) -> bool {
     matches!(event, SpeakEvent::Skipped { .. })
 }
 
-#[tokio::test]
-async fn a_preview_reads_the_exact_text_at_full_length_past_every_filter() {
-    let mut rig = Rig::over(hostile_pipeline());
-
+async fn preview_three_times(rig: &mut Rig) {
     for _ in 0..3 {
         let id = rig.preview(TEST_TEXT).await;
         let outcome = rig.outcome(&id).await;
         assert!(is_finished(&outcome), "{outcome:?}");
     }
-
-    assert_eq!(rig.spoken(), vec![TEST_TEXT; 3]);
-    assert_eq!(*rig.played.lock().unwrap(), vec![CLIP_SAMPLES; 3]);
 }
 
-#[tokio::test]
-async fn the_same_text_from_a_viewer_stays_filtered() {
-    let mut rig = Rig::over(hostile_pipeline());
-
-    let id = rig.enqueue(request("viewer", TEST_TEXT)).await;
-    let outcome = rig.outcome(&id).await;
-
-    assert!(is_skipped(&outcome), "{outcome:?}");
-    assert!(rig.spoken().is_empty());
-}
-
-#[tokio::test]
-async fn an_alias_preview_reads_verbatim_in_the_alias_voice() {
-    let mut rig = Rig::over(hostile_pipeline());
-    let request = request("known", TEST_TEXT);
-    let id = request.request_id.clone();
-
-    rig.command(SpeakCommand::Preview(request)).await;
-    let outcome = rig.outcome(&id).await;
-
-    assert!(is_finished(&outcome), "{outcome:?}");
-    assert_eq!(rig.spoken(), vec![TEST_TEXT]);
-}
-
-#[tokio::test]
-async fn a_preview_stays_out_of_the_repeat_window() {
-    let mut pipeline = neutral_pipeline();
-    pipeline.skip_rules.repeat_of_recent = true;
-    let mut rig = Rig::over(pipeline);
-
-    let preview = rig.preview("same words").await;
-    rig.outcome(&preview).await;
-    let viewer = rig.enqueue(request("viewer", "same words")).await;
-    let outcome = rig.outcome(&viewer).await;
-
-    assert!(is_finished(&outcome), "{outcome:?}");
-    assert_eq!(rig.spoken(), vec!["same words", "same words"]);
-}
-
-#[tokio::test]
-async fn replay_repeats_the_last_viewer_message_not_the_preview_after_it() {
-    let mut rig = Rig::over(neutral_pipeline());
-
-    let viewer = rig.enqueue(request("viewer", "from a viewer")).await;
-    rig.outcome(&viewer).await;
-    let preview = rig.preview("a preview").await;
-    rig.outcome(&preview).await;
-    rig.command(SpeakCommand::Replay).await;
-    next_matching(&mut rig.stream, is_finished).await;
-
-    assert_eq!(
-        rig.spoken(),
-        vec!["from a viewer", "a preview", "from a viewer"]
-    );
-}
-
-#[tokio::test]
-async fn a_second_preview_replaces_one_still_being_read() {
-    let mut rig = Rig::over(neutral_pipeline());
-
-    let replaced = rig.preview(HANGING_TEXT).await;
-    rig.started(&replaced).await;
-    let replacement = rig.preview("second voice").await;
-
-    let outcome = rig.outcome(&replaced).await;
-    assert!(is_skipped(&outcome), "{outcome:?}");
-    let outcome = rig.outcome(&replacement).await;
-    assert!(is_finished(&outcome), "{outcome:?}");
-    assert_eq!(rig.spoken(), vec!["second voice"]);
-}
-
-#[tokio::test]
-async fn previews_wait_for_the_viewer_on_air_then_only_the_last_one_plays_first() {
+async fn previews_queued_behind_viewer_on_air() -> Vec<String> {
     let mut rig = Rig::over(neutral_pipeline());
 
     let on_air = rig.enqueue(request("viewer", HANGING_TEXT)).await;
@@ -284,61 +207,218 @@ async fn previews_wait_for_the_viewer_on_air_then_only_the_last_one_plays_first(
     let outcome = rig.outcome(&last).await;
     assert!(is_finished(&outcome), "{outcome:?}");
     rig.outcome(&waiting).await;
-    assert_eq!(rig.spoken(), vec!["last voice", "next viewer"]);
+    rig.spoken()
 }
 
-#[tokio::test]
-async fn a_preview_plays_through_a_hold_and_held_viewers_stay_held() {
-    for (hold, release) in [
-        (SpeakCommand::Pause, SpeakCommand::Resume),
-        (
-            SpeakCommand::VoiceGateActivated,
-            SpeakCommand::VoiceGateDeactivated,
-        ),
-    ] {
-        let mut rig = Rig::over(neutral_pipeline());
-        rig.command(hold).await;
-        let held = rig.enqueue(request("viewer", "held viewer")).await;
+#[derive(Clone, Copy)]
+enum Hold {
+    Pause,
+    VoiceGate,
+}
 
-        let preview = rig.preview("through the hold").await;
-        let outcome = rig.outcome(&preview).await;
+impl Hold {
+    fn commands(self) -> (SpeakCommand, SpeakCommand) {
+        match self {
+            Self::Pause => (SpeakCommand::Pause, SpeakCommand::Resume),
+            Self::VoiceGate => (
+                SpeakCommand::VoiceGateActivated,
+                SpeakCommand::VoiceGateDeactivated,
+            ),
+        }
+    }
+}
+
+async fn preview_during_hold(hold: SpeakCommand) -> (Rig, RequestId, SpeakEvent) {
+    let mut rig = Rig::over(neutral_pipeline());
+    rig.command(hold).await;
+    let held = rig.enqueue(request("viewer", "held viewer")).await;
+
+    let preview = rig.preview("through the hold").await;
+    let outcome = rig.outcome(&preview).await;
+    (rig, held, outcome)
+}
+
+mod preview {
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_exact_text_past_every_filter() {
+        let mut rig = Rig::over(hostile_pipeline());
+
+        preview_three_times(&mut rig).await;
+
+        assert_eq!(rig.spoken(), vec![TEST_TEXT; 3]);
+    }
+
+    #[tokio::test]
+    async fn plays_full_length_past_duration_cap() {
+        let mut rig = Rig::over(hostile_pipeline());
+
+        preview_three_times(&mut rig).await;
+
+        assert_eq!(*rig.played.lock().unwrap(), vec![CLIP_SAMPLES; 3]);
+    }
+
+    #[tokio::test]
+    async fn from_aliased_viewer_reads_text_verbatim() {
+        let mut rig = Rig::over(hostile_pipeline());
+        let request = request("known", TEST_TEXT);
+        let id = request.request_id.clone();
+
+        rig.command(SpeakCommand::Preview(request)).await;
+        let outcome = rig.outcome(&id).await;
 
         assert!(is_finished(&outcome), "{outcome:?}");
+        assert_eq!(rig.spoken(), vec![TEST_TEXT]);
+    }
+
+    #[tokio::test]
+    async fn stays_out_of_repeat_window() {
+        let mut pipeline = neutral_pipeline();
+        pipeline.skip_rules.repeat_of_recent = true;
+        let mut rig = Rig::over(pipeline);
+
+        let preview = rig.preview("same words").await;
+        rig.outcome(&preview).await;
+        let viewer = rig.enqueue(request("viewer", "same words")).await;
+        let outcome = rig.outcome(&viewer).await;
+
+        assert!(is_finished(&outcome), "{outcome:?}");
+        assert_eq!(rig.spoken(), vec!["same words", "same words"]);
+    }
+
+    #[tokio::test]
+    async fn second_preview_replaces_one_still_being_read() {
+        let mut rig = Rig::over(neutral_pipeline());
+
+        let replaced = rig.preview(HANGING_TEXT).await;
+        rig.started(&replaced).await;
+        let replacement = rig.preview("second voice").await;
+
+        let outcome = rig.outcome(&replaced).await;
+        assert!(is_skipped(&outcome), "{outcome:?}");
+        let outcome = rig.outcome(&replacement).await;
+        assert!(is_finished(&outcome), "{outcome:?}");
+        assert_eq!(rig.spoken(), vec!["second voice"]);
+    }
+
+    #[tokio::test]
+    async fn only_last_of_waiting_previews_plays() {
+        let spoken = previews_queued_behind_viewer_on_air().await;
+
+        assert!(
+            !spoken.iter().any(|text| text == "first voice"),
+            "{spoken:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn waiting_preview_plays_before_waiting_viewer() {
+        let spoken = previews_queued_behind_viewer_on_air().await;
+
+        assert_eq!(spoken, vec!["last voice", "next viewer"]);
+    }
+
+    #[rstest]
+    #[case::pause(Hold::Pause)]
+    #[case::voice_gate(Hold::VoiceGate)]
+    #[tokio::test]
+    async fn plays_through_hold(#[case] hold: Hold) {
+        let (hold, _release) = hold.commands();
+
+        let (_rig, _held, outcome) = preview_during_hold(hold).await;
+
+        assert!(is_finished(&outcome), "{outcome:?}");
+    }
+
+    #[rstest]
+    #[case::pause(Hold::Pause)]
+    #[case::voice_gate(Hold::VoiceGate)]
+    #[tokio::test]
+    async fn leaves_held_viewer_unspoken_during_hold(#[case] hold: Hold) {
+        let (hold, _release) = hold.commands();
+
+        let (rig, _held, _outcome) = preview_during_hold(hold).await;
+
         assert_eq!(rig.spoken(), vec!["through the hold"]);
+    }
+
+    #[rstest]
+    #[case::pause(Hold::Pause)]
+    #[case::voice_gate(Hold::VoiceGate)]
+    #[tokio::test]
+    async fn release_plays_held_viewer_after_preview(#[case] hold: Hold) {
+        let (hold, release) = hold.commands();
+        let (mut rig, held, _outcome) = preview_during_hold(hold).await;
+
         rig.command(release).await;
         rig.outcome(&held).await;
+
         assert_eq!(rig.spoken(), vec!["through the hold", "held viewer"]);
     }
 }
 
 #[tokio::test]
-async fn replay_becomes_ready_after_a_viewer_message_finishes_never_after_a_preview() {
-    let mut rig = Rig::over(neutral_pipeline());
-    let preview = rig.preview("a preview").await;
-    let viewer = rig.enqueue(request("viewer", "from a viewer")).await;
+async fn same_text_from_viewer_stays_filtered() {
+    let mut rig = Rig::over(hostile_pipeline());
 
-    let mut until_viewer_finished = Vec::new();
-    loop {
-        let event = next_event(&mut rig.stream).await;
-        let done = matches!(&event, SpeakEvent::Finished { request_id } if *request_id == viewer);
-        until_viewer_finished.push(event);
-        if done {
-            break;
-        }
+    let id = rig.enqueue(request("viewer", TEST_TEXT)).await;
+    let outcome = rig.outcome(&id).await;
+
+    assert!(is_skipped(&outcome), "{outcome:?}");
+    assert!(rig.spoken().is_empty());
+}
+
+mod replay {
+    use super::*;
+
+    #[tokio::test]
+    async fn repeats_last_viewer_message_not_later_preview() {
+        let mut rig = Rig::over(neutral_pipeline());
+
+        let viewer = rig.enqueue(request("viewer", "from a viewer")).await;
+        rig.outcome(&viewer).await;
+        let preview = rig.preview("a preview").await;
+        rig.outcome(&preview).await;
+        rig.command(SpeakCommand::Replay).await;
+        next_matching(&mut rig.stream, is_finished).await;
+
+        assert_eq!(
+            rig.spoken(),
+            vec!["from a viewer", "a preview", "from a viewer"]
+        );
     }
-    let next = next_event(&mut rig.stream).await;
 
-    assert!(
-        until_viewer_finished.iter().any(
-            |event| matches!(event, SpeakEvent::Finished { request_id } if *request_id == preview)
-        ),
-        "the preview never finished first"
-    );
-    assert!(
-        !until_viewer_finished
-            .iter()
-            .any(|event| matches!(event, SpeakEvent::ReplayReady)),
-        "{until_viewer_finished:?}"
-    );
-    assert!(matches!(next, SpeakEvent::ReplayReady), "{next:?}");
+    #[tokio::test]
+    async fn fires_after_viewer_message_never_after_preview() {
+        let mut rig = Rig::over(neutral_pipeline());
+        let preview = rig.preview("a preview").await;
+        let viewer = rig.enqueue(request("viewer", "from a viewer")).await;
+
+        let mut until_viewer_finished = Vec::new();
+        loop {
+            let event = next_event(&mut rig.stream).await;
+            let done =
+                matches!(&event, SpeakEvent::Finished { request_id } if *request_id == viewer);
+            until_viewer_finished.push(event);
+            if done {
+                break;
+            }
+        }
+        let next = next_event(&mut rig.stream).await;
+
+        assert!(
+            until_viewer_finished.iter().any(
+                |event| matches!(event, SpeakEvent::Finished { request_id } if *request_id == preview)
+            ),
+            "the preview never finished first"
+        );
+        assert!(
+            !until_viewer_finished
+                .iter()
+                .any(|event| matches!(event, SpeakEvent::ReplayReady)),
+            "{until_viewer_finished:?}"
+        );
+        assert!(matches!(next, SpeakEvent::ReplayReady), "{next:?}");
+    }
 }

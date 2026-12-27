@@ -91,14 +91,10 @@ impl IntegrationDetail {
         cx: &mut Context<Self>,
     ) {
         match recovery {
-            CredentialRecovery::ReplaceCredentials
-                if self.shown.header_actions.contains(&HeaderAction::Settings) =>
-            {
+            CredentialRecovery::ReplaceCredentials => {
                 self.on_header_action(HeaderAction::Settings, window, cx)
             }
-            CredentialRecovery::ReplaceCredentials | CredentialRecovery::SignInAgain => {
-                self.reauthorize(cx)
-            }
+            CredentialRecovery::SignInAgain => self.reauthorize(cx),
         }
     }
 

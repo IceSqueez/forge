@@ -59,7 +59,11 @@ impl BuiltinStatus for VTubeClient {
     }
 
     fn header_actions(&self) -> Vec<HeaderAction> {
-        vec![HeaderAction::Disconnect]
+        vec![
+            HeaderAction::Reconnect,
+            HeaderAction::Disconnect,
+            HeaderAction::Settings,
+        ]
     }
 
     fn credential_state(&self) -> CredentialState {

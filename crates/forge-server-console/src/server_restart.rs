@@ -36,19 +36,7 @@ mod tests {
             .expect("save port");
     }
 
-    #[tokio::test]
-    async fn a_restart_the_settings_switch_refused_is_not_reported_to_the_user() {
-        let (backend, _writes) = test_backend();
-        ServerSettings::save_enabled(backend.settings_repo().as_ref() as &dyn SettingsRepo, false)
-            .await
-            .expect("save enabled");
-        let handle = stopped_server_handle(&backend).await;
-
-        assert_eq!(restart_ignoring_disabled(&handle).await, Ok(()));
-    }
-
-    #[tokio::test]
-    async fn a_restart_that_cannot_take_the_port_reports_the_address_it_wanted() {
+    async fn restart_on_held_port() -> (String, u16) {
         install_language(Language::En);
         let (backend, _writes) = test_backend();
         let squatter = TcpListener::bind(format!("{LOOPBACK}:0"))
@@ -61,12 +49,32 @@ mod tests {
         let failure = restart_ignoring_disabled(&handle)
             .await
             .expect_err("a port already held must surface");
-
-        let shown = failure.text();
-        assert!(
-            shown.contains(&format!("{LOOPBACK}:{port}")) && !shown.contains("os error"),
-            "the user must be told which address was refused, not why the OS said so: {shown}"
-        );
         drop(squatter);
+        (failure.text(), port)
+    }
+
+    #[tokio::test]
+    async fn swallows_restart_refused_by_settings_switch() {
+        let (backend, _writes) = test_backend();
+        ServerSettings::save_enabled(backend.settings_repo().as_ref() as &dyn SettingsRepo, false)
+            .await
+            .expect("save enabled");
+        let handle = stopped_server_handle(&backend).await;
+
+        assert_eq!(restart_ignoring_disabled(&handle).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn bind_failure_names_refused_address() {
+        let (shown, port) = restart_on_held_port().await;
+
+        assert!(shown.contains(&format!("{LOOPBACK}:{port}")), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn bind_failure_hides_os_error_text() {
+        let (shown, _port) = restart_on_held_port().await;
+
+        assert!(!shown.contains("os error"), "{shown}");
     }
 }

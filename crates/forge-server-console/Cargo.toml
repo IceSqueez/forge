@@ -29,5 +29,6 @@ forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+rstest = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true }

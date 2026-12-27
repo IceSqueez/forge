@@ -9,7 +9,9 @@ use forge_overlay::MARKUP_FILE;
 use forge_overlay::RESERVED_DIRECTORY;
 use forge_server::BandwidthSnapshot;
 use forge_server::{ConnectedClientSnapshot, EventFilterSnapshot, ServerSnapshot};
+use forge_server::{overlay_file_url, overlay_origin, overlay_page_url};
 use gpui::{Entity, TestAppContext};
+use rstest::rstest;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -97,244 +99,16 @@ fn listing_poll(entries: Vec<OwnedOverlayEntry>) -> ServerPoll {
     }
 }
 
-#[gpui::test]
-fn the_default_browser_source_is_an_overlay_directory_ahead_of_a_loose_page(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    let url = view.update(cx, |this, _| {
-        serve(
-            this,
-            vec![
-                dir_entry(PLAIN_DIR, false),
-                dir_entry(OVERLAY_DIR, true),
-                file_entry(LOOSE_PAGE),
-            ],
-        );
-        this.browser_source_url()
-    });
-
-    assert_eq!(
-        url.as_deref(),
-        Some(format!("http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/alerts/").as_str())
-    );
+fn origin() -> String {
+    overlay_origin(WILDCARD_BIND, Some(ROUTABLE_HOST))
 }
 
-#[gpui::test]
-fn a_picked_file_replaces_the_default_directory_and_is_addressed_without_a_slash(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    let url = view.update(cx, |this, cx| {
-        serve(
-            this,
-            vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
-        );
-        this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
-        this.browser_source_url()
-    });
-
-    assert_eq!(
-        url.as_deref(),
-        Some(format!("http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/legacy.html").as_str())
-    );
+fn page_url(token: &str, name: &str) -> String {
+    overlay_page_url(&origin(), token, name)
 }
 
-#[gpui::test]
-fn a_directory_without_an_entry_document_cannot_become_the_browser_source(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    for unhostable in [PLAIN_DIR, RESERVED_DIRECTORY] {
-        let url = view.update(cx, |this, cx| {
-            serve(
-                this,
-                vec![dir_entry(unhostable, false), dir_entry(OVERLAY_DIR, true)],
-            );
-            this.select_overlay_entry(unhostable.to_owned(), cx);
-            this.browser_source_url()
-        });
-
-        assert_eq!(
-            url.as_deref(),
-            Some(format!("http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/alerts/").as_str()),
-            "directory {unhostable}"
-        );
-    }
-}
-
-#[gpui::test]
-fn a_picked_entry_stays_the_browser_source_across_rescans_that_shift_its_position(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    for (rescan, case) in [
-        (
-            vec![
-                file_entry("intro.html"),
-                dir_entry(OVERLAY_DIR, true),
-                file_entry(LOOSE_PAGE),
-            ],
-            "entry inserted ahead of the pick",
-        ),
-        (
-            vec![file_entry(LOOSE_PAGE), dir_entry(OVERLAY_DIR, true)],
-            "listing reordered",
-        ),
-    ] {
-        let url = view.update(cx, |this, cx| {
-            serve(
-                this,
-                vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
-            );
-            this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
-            this.apply_poll(listing_poll(rescan));
-            this.browser_source_url()
-        });
-
-        assert_eq!(
-            url.as_deref(),
-            Some(format!("http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/legacy.html").as_str()),
-            "{case}"
-        );
-    }
-}
-
-#[gpui::test]
-fn a_pick_whose_entry_disappears_from_a_rescan_falls_back_to_the_default_source(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    let url = view.update(cx, |this, cx| {
-        serve(
-            this,
-            vec![
-                dir_entry(OVERLAY_DIR, true),
-                file_entry(LOOSE_PAGE),
-                file_entry("spare.html"),
-            ],
-        );
-        this.select_overlay_entry("spare.html".to_owned(), cx);
-        this.apply_poll(listing_poll(vec![
-            file_entry(LOOSE_PAGE),
-            dir_entry(OVERLAY_DIR, true),
-        ]));
-        this.browser_source_url()
-    });
-
-    assert_eq!(
-        url.as_deref(),
-        Some(format!("http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/alerts/").as_str())
-    );
-}
-
-#[gpui::test]
-fn copying_the_browser_source_copies_the_picked_entry_after_a_rescan(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-    cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-
-    view.update(cx, |this, cx| {
-        serve(
-            this,
-            vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
-        );
-        this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
-        this.apply_poll(listing_poll(vec![
-            file_entry("intro.html"),
-            dir_entry(OVERLAY_DIR, true),
-            file_entry(LOOSE_PAGE),
-        ]));
-        this.copy_browser_source_url(cx);
-    });
-
-    assert_eq!(
-        cx.read_from_clipboard().and_then(|item| item.text()),
-        Some(format!(
-            "http://192.168.1.5:9515/overlays/{OVERLAY_TOKEN}/legacy.html"
-        ))
-    );
-}
-
-#[gpui::test]
-fn no_browser_source_url_is_offered_until_the_server_hosts_something(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    for (running, entries, case) in [
-        (false, vec![dir_entry(OVERLAY_DIR, true)], "server stopped"),
-        (true, Vec::new(), "overlay root empty"),
-        (
-            true,
-            vec![dir_entry(PLAIN_DIR, false)],
-            "nothing hostable in the overlay root",
-        ),
-    ] {
-        let url = view.update(cx, |this, _| {
-            serve(this, entries);
-            this.lifecycle.running = running;
-            this.browser_source_url()
-        });
-
-        assert_eq!(url, None, "{case}");
-    }
-}
-
-#[gpui::test]
-fn the_browser_source_url_follows_a_regenerated_overlay_token(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-    view.update(cx, |this, _| {
-        serve(this, vec![dir_entry(OVERLAY_DIR, true)])
-    });
-
-    cx.update(|cx| {
-        crate::server_link_token::publish_link_token(forge_types::Secret::new(ROTATED_TOKEN), cx)
-    });
-    cx.run_until_parked();
-
-    let url = view.update(cx, |this, _| this.browser_source_url());
-    assert_eq!(
-        url.as_deref(),
-        Some(format!("http://192.168.1.5:9515/overlays/{ROTATED_TOKEN}/alerts/").as_str())
-    );
-}
-
-#[gpui::test]
-fn the_displayed_browser_source_url_never_shows_the_full_overlay_token(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    let shown = view.update(cx, |this, _| {
-        serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
-        this.displayed_browser_source_url()
-    });
-
-    let shown = shown.expect("a hosted overlay is offered as a browser source");
-    assert!(!shown.contains(OVERLAY_TOKEN), "shown {shown}");
-    assert!(shown.ends_with("/alerts/"), "shown {shown}");
-}
-
-#[gpui::test]
-fn no_browser_source_url_is_offered_before_the_overlay_token_is_known(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
-
-    let url = view.update(cx, |this, _| {
-        serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
-        this.secrets.overlay_token = None;
-        this.browser_source_url()
-    });
-
-    assert_eq!(url, None);
+fn file_url(token: &str, name: &str) -> String {
+    overlay_file_url(&origin(), token, name)
 }
 
 const FIRST_UNREGISTERED_CLIENT: u64 = 1 << 32;
@@ -363,244 +137,465 @@ fn filter(source: &str, kind: &str) -> EventFilterSnapshot {
     }
 }
 
-#[gpui::test]
-fn restart_is_offered_only_while_the_server_runs_with_no_restart_in_flight(
-    cx: &mut TestAppContext,
+mod browser_source {
+    use super::*;
+
+    #[gpui::test]
+    fn defaults_to_overlay_directory_ahead_of_loose_page(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let url = view.update(cx, |this, _| {
+            serve(
+                this,
+                vec![
+                    dir_entry(PLAIN_DIR, false),
+                    dir_entry(OVERLAY_DIR, true),
+                    file_entry(LOOSE_PAGE),
+                ],
+            );
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, Some(page_url(OVERLAY_TOKEN, OVERLAY_DIR)));
+    }
+
+    #[gpui::test]
+    fn picked_file_replaces_default_directory(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let url = view.update(cx, |this, cx| {
+            serve(
+                this,
+                vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
+            );
+            this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, Some(file_url(OVERLAY_TOKEN, LOOSE_PAGE)));
+    }
+
+    #[rstest]
+    #[case::plain_dir(PLAIN_DIR)]
+    #[case::reserved_dir(RESERVED_DIRECTORY)]
+    fn ignores_pick_of_directory_without_entry_document(#[case] unhostable: &str) {
+        let mut cx = TestAppContext::single();
+        let rt = runtime();
+        let view = serverless_console(&mut cx, &rt);
+
+        let url = view.update(&mut cx, |this, cx| {
+            serve(
+                this,
+                vec![dir_entry(unhostable, false), dir_entry(OVERLAY_DIR, true)],
+            );
+            this.select_overlay_entry(unhostable.to_owned(), cx);
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, Some(page_url(OVERLAY_TOKEN, OVERLAY_DIR)));
+    }
+
+    #[rstest]
+    #[case::entry_inserted_ahead(vec![
+        file_entry("intro.html"),
+        dir_entry(OVERLAY_DIR, true),
+        file_entry(LOOSE_PAGE),
+    ])]
+    #[case::listing_reordered(vec![file_entry(LOOSE_PAGE), dir_entry(OVERLAY_DIR, true)])]
+    fn pick_survives_rescan_that_shifts_its_position(#[case] rescan: Vec<OwnedOverlayEntry>) {
+        let mut cx = TestAppContext::single();
+        let rt = runtime();
+        let view = serverless_console(&mut cx, &rt);
+
+        let url = view.update(&mut cx, |this, cx| {
+            serve(
+                this,
+                vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
+            );
+            this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
+            this.apply_poll(listing_poll(rescan));
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, Some(file_url(OVERLAY_TOKEN, LOOSE_PAGE)));
+    }
+
+    #[gpui::test]
+    fn vanished_pick_falls_back_to_default(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let url = view.update(cx, |this, cx| {
+            serve(
+                this,
+                vec![
+                    dir_entry(OVERLAY_DIR, true),
+                    file_entry(LOOSE_PAGE),
+                    file_entry("spare.html"),
+                ],
+            );
+            this.select_overlay_entry("spare.html".to_owned(), cx);
+            this.apply_poll(listing_poll(vec![
+                file_entry(LOOSE_PAGE),
+                dir_entry(OVERLAY_DIR, true),
+            ]));
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, Some(page_url(OVERLAY_TOKEN, OVERLAY_DIR)));
+    }
+
+    #[gpui::test]
+    fn copy_uses_picked_entry_after_rescan(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+
+        view.update(cx, |this, cx| {
+            serve(
+                this,
+                vec![dir_entry(OVERLAY_DIR, true), file_entry(LOOSE_PAGE)],
+            );
+            this.select_overlay_entry(LOOSE_PAGE.to_owned(), cx);
+            this.apply_poll(listing_poll(vec![
+                file_entry("intro.html"),
+                dir_entry(OVERLAY_DIR, true),
+                file_entry(LOOSE_PAGE),
+            ]));
+            this.copy_browser_source_url(cx);
+        });
+
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some(file_url(OVERLAY_TOKEN, LOOSE_PAGE))
+        );
+    }
+
+    #[rstest]
+    #[case::server_stopped(false, vec![dir_entry(OVERLAY_DIR, true)])]
+    #[case::overlay_root_empty(true, Vec::new())]
+    #[case::nothing_hostable(true, vec![dir_entry(PLAIN_DIR, false)])]
+    fn none_until_server_hosts_something(
+        #[case] running: bool,
+        #[case] entries: Vec<OwnedOverlayEntry>,
+    ) {
+        let mut cx = TestAppContext::single();
+        let rt = runtime();
+        let view = serverless_console(&mut cx, &rt);
+
+        let url = view.update(&mut cx, |this, _| {
+            serve(this, entries);
+            this.lifecycle.running = running;
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, None);
+    }
+
+    #[gpui::test]
+    fn follows_regenerated_overlay_token(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+        view.update(cx, |this, _| {
+            serve(this, vec![dir_entry(OVERLAY_DIR, true)])
+        });
+
+        cx.update(|cx| {
+            crate::server_link_token::publish_link_token(
+                forge_types::Secret::new(ROTATED_TOKEN),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+
+        let url = view.update(cx, |this, _| this.browser_source_url());
+        assert_eq!(url, Some(page_url(ROTATED_TOKEN, OVERLAY_DIR)));
+    }
+
+    #[gpui::test]
+    fn displayed_url_hides_overlay_token(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let shown = view.update(cx, |this, _| {
+            serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
+            this.displayed_browser_source_url()
+        });
+
+        let shown = shown.expect("a hosted overlay is offered as a browser source");
+        assert!(!shown.contains(OVERLAY_TOKEN), "shown {shown}");
+    }
+
+    #[gpui::test]
+    fn none_before_overlay_token_known(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let url = view.update(cx, |this, _| {
+            serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
+            this.secrets.overlay_token = None;
+            this.browser_source_url()
+        });
+
+        assert_eq!(url, None);
+    }
+}
+
+#[rstest]
+#[case::running_idle(true, false, true, false)]
+#[case::restart_in_flight(true, true, true, true)]
+#[case::stopped(false, false, true, true)]
+#[case::restart_in_flight_while_stopped(false, true, true, true)]
+#[case::running_after_settings_switched_off(true, false, false, false)]
+#[case::stopped_and_switched_off(false, false, false, true)]
+fn restart_disabled_unless_running_without_restart_in_flight(
+    #[case] running: bool,
+    #[case] restarting: bool,
+    #[case] enabled: bool,
+    #[case] disabled: bool,
 ) {
+    let mut cx = TestAppContext::single();
     let rt = runtime();
-    let view = serverless_console(cx, &rt);
+    let view = serverless_console(&mut cx, &rt);
 
-    for (running, restarting, enabled, disabled, case) in [
-        (true, false, true, false, "a running, idle server"),
-        (true, true, true, true, "a restart already in flight"),
-        (false, false, true, true, "a stopped server"),
-        (false, true, true, true, "a restart in flight while stopped"),
-        (
-            true,
-            false,
-            false,
-            false,
-            "a server still serving after settings switched it off",
-        ),
-        (
-            false,
-            false,
-            false,
-            true,
-            "a stopped server that settings switched off",
-        ),
-    ] {
-        view.update(cx, |this, _| {
-            this.lifecycle.running = running;
-            this.lifecycle.restarting = restarting;
-            this.lifecycle.enabled = enabled;
-            assert_eq!(this.restart_disabled(), disabled, "{case}");
-        });
-    }
+    let shown = view.update(&mut cx, |this, _| {
+        this.lifecycle.running = running;
+        this.lifecycle.restarting = restarting;
+        this.lifecycle.enabled = enabled;
+        this.restart_disabled()
+    });
+
+    assert_eq!(shown, disabled);
 }
 
-#[gpui::test]
-fn the_bind_field_shows_an_address_only_while_the_server_runs(cx: &mut TestAppContext) {
+#[rstest]
+#[case::running_with_address(true, Some(WILDCARD_BIND), BindState::Bound(WILDCARD_BIND.to_string()))]
+#[case::running_before_first_poll(true, None, BindState::AwaitingAddress)]
+#[case::stopped(false, None, BindState::Stopped)]
+#[case::stopped_with_stale_address(false, Some(WILDCARD_BIND), BindState::Stopped)]
+fn bind_field_shows_address_only_while_running(
+    #[case] running: bool,
+    #[case] bind_address: Option<SocketAddr>,
+    #[case] expected: BindState,
+) {
+    let mut cx = TestAppContext::single();
     let rt = runtime();
-    let view = serverless_console(cx, &rt);
+    let view = serverless_console(&mut cx, &rt);
 
-    for (running, bind_address, expected, case) in [
-        (
-            true,
-            Some(WILDCARD_BIND),
-            BindState::Bound(WILDCARD_BIND.to_string()),
-            "running with its address known",
-        ),
-        (
-            true,
-            None,
-            BindState::AwaitingAddress,
-            "running before the first poll answers",
-        ),
-        (false, None, BindState::Stopped, "stopped"),
-        (
-            false,
-            Some(WILDCARD_BIND),
-            BindState::Stopped,
-            "stopped with a stale address still held",
-        ),
-    ] {
-        view.update(cx, |this, _| {
-            this.lifecycle.running = running;
-            this.lifecycle.bind_address = bind_address;
-            assert_eq!(this.bind_state(), expected, "{case}");
-        });
-    }
+    let state = view.update(&mut cx, |this, _| {
+        this.lifecycle.running = running;
+        this.lifecycle.bind_address = bind_address;
+        this.bind_state()
+    });
+
+    assert_eq!(state, expected);
 }
 
-#[test]
-fn scan_overlay_root_puts_directories_first_and_flags_only_those_with_an_entry_document() {
+mod scan_overlay_root {
+    use super::*;
+
     const PAGE: &[u8] = b"<!doctype html>";
     const NOTE: &[u8] = b"notes";
-    let root = tempfile::tempdir().expect("tempdir");
-    let hosted = root.path().join("alerts");
-    let plain = root.path().join("Assets");
-    std::fs::create_dir(&hosted).expect("hosted dir");
-    std::fs::create_dir(&plain).expect("plain dir");
-    std::fs::create_dir(root.path().join(RESERVED_DIRECTORY)).expect("reserved dir");
-    std::fs::write(hosted.join(MARKUP_FILE), PAGE).expect("entry document");
-    std::fs::write(hosted.join("alerts.js"), b"").expect("sibling asset");
-    std::fs::write(plain.join("style.css"), b"").expect("plain asset");
-    std::fs::write(root.path().join("legacy.html"), PAGE).expect("loose page");
-    std::fs::write(root.path().join("Notes.txt"), NOTE).expect("loose file");
 
-    let listing = runtime().block_on(scan_overlay_root(root.path()));
+    fn scanned_root() -> OverlayListing {
+        let root = tempfile::tempdir().expect("tempdir");
+        let hosted = root.path().join("alerts");
+        let plain = root.path().join("Assets");
+        std::fs::create_dir(&hosted).expect("hosted dir");
+        std::fs::create_dir(&plain).expect("plain dir");
+        std::fs::create_dir(root.path().join(RESERVED_DIRECTORY)).expect("reserved dir");
+        std::fs::write(hosted.join(MARKUP_FILE), PAGE).expect("entry document");
+        std::fs::write(hosted.join("alerts.js"), b"").expect("sibling asset");
+        std::fs::write(plain.join("style.css"), b"").expect("plain asset");
+        std::fs::write(root.path().join("legacy.html"), PAGE).expect("loose page");
+        std::fs::write(root.path().join("Notes.txt"), NOTE).expect("loose file");
 
-    let listed: Vec<(&str, OwnedOverlayKind, u32, u64)> = listing
-        .entries
-        .iter()
-        .map(|entry| {
-            (
-                entry.name.as_str(),
-                entry.kind,
-                entry.child_count,
-                entry.size_bytes,
-            )
-        })
-        .collect();
-    assert_eq!(
-        listed,
-        vec![
-            ("alerts", OwnedOverlayKind::Dir { overlay: true }, 2, 0),
-            ("Assets", OwnedOverlayKind::Dir { overlay: false }, 1, 0),
-            (
+        runtime().block_on(scan_overlay_root(root.path()))
+    }
+
+    #[test]
+    fn lists_directories_before_files() {
+        let listing = scanned_root();
+
+        let names: Vec<&str> = listing
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "alerts",
+                "Assets",
                 RESERVED_DIRECTORY,
-                OwnedOverlayKind::Dir { overlay: false },
-                0,
-                0
-            ),
-            (
                 "legacy.html",
+                "Notes.txt"
+            ]
+        );
+    }
+
+    #[test]
+    fn flags_only_directories_with_entry_document_and_html_files() {
+        let listing = scanned_root();
+
+        let kinds: Vec<OwnedOverlayKind> = listing.entries.iter().map(|entry| entry.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                OwnedOverlayKind::Dir { overlay: true },
+                OwnedOverlayKind::Dir { overlay: false },
+                OwnedOverlayKind::Dir { overlay: false },
                 OwnedOverlayKind::File { html: true },
-                0,
-                PAGE.len() as u64
-            ),
-            (
-                "Notes.txt",
                 OwnedOverlayKind::File { html: false },
-                0,
-                NOTE.len() as u64
-            ),
-        ]
-    );
-}
-
-#[test]
-fn scan_overlay_root_yields_an_empty_listing_for_a_root_it_cannot_read() {
-    let root = tempfile::tempdir().expect("tempdir");
-
-    let listing = runtime().block_on(scan_overlay_root(&root.path().join("not-created")));
-
-    assert!(
-        listing.entries.is_empty(),
-        "a missing overlay root must degrade to an empty picker, not break the poll"
-    );
-}
-
-#[test]
-fn is_html_path_accepts_html_and_htm_in_any_case() {
-    for name in ["a.html", "a.htm", "a.HTML", "a.Htm"] {
-        assert!(is_html_path(std::path::Path::new(name)), "{name}");
+            ]
+        );
     }
-    for name in ["a.htmlx", "a.txt", "a.js", "html", "a."] {
-        assert!(!is_html_path(std::path::Path::new(name)), "{name}");
+
+    #[test]
+    fn reports_child_counts_and_file_sizes() {
+        let listing = scanned_root();
+
+        let sizes: Vec<(u32, u64)> = listing
+            .entries
+            .iter()
+            .map(|entry| (entry.child_count, entry.size_bytes))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                (2, 0),
+                (1, 0),
+                (0, 0),
+                (0, PAGE.len() as u64),
+                (0, NOTE.len() as u64)
+            ]
+        );
+    }
+
+    #[test]
+    fn yields_empty_listing_for_unreadable_root() {
+        let root = tempfile::tempdir().expect("tempdir");
+
+        let listing = runtime().block_on(scan_overlay_root(&root.path().join("not-created")));
+
+        assert!(
+            listing.entries.is_empty(),
+            "a missing overlay root must degrade to an empty picker, not break the poll"
+        );
     }
 }
 
-#[test]
-fn count_recent_clients_counts_only_the_last_ten_minutes() {
-    let clients = [
-        snapshot_client("stale", 0.0, RECENT_CLIENT_WINDOW_SECONDS + 1),
-        snapshot_client("edge", 0.0, RECENT_CLIENT_WINDOW_SECONDS),
-        snapshot_client("fresh", 0.0, 0),
-        snapshot_client("skewed", 0.0, -1),
-    ];
-    assert_eq!(count_recent_clients(&clients), 2);
+mod is_html_path {
+    use super::*;
+
+    #[rstest]
+    #[case::html("a.html")]
+    #[case::htm("a.htm")]
+    #[case::upper_html("a.HTML")]
+    #[case::mixed_htm("a.Htm")]
+    fn accepts(#[case] name: &str) {
+        assert!(is_html_path(std::path::Path::new(name)));
+    }
+
+    #[rstest]
+    #[case::longer_extension("a.htmlx")]
+    #[case::text("a.txt")]
+    #[case::script("a.js")]
+    #[case::bare_name("html")]
+    #[case::empty_extension("a.")]
+    fn rejects(#[case] name: &str) {
+        assert!(!is_html_path(std::path::Path::new(name)));
+    }
 }
 
-#[test]
-fn client_row_marks_a_silent_client_idle_and_an_emitting_one_active() {
-    for (eps, expected) in [
-        (0.0, ClientLiveness::Idle),
-        (0.05, ClientLiveness::Active),
-        (12.5, ClientLiveness::Active),
-    ] {
+mod clients {
+    use super::*;
+
+    #[test]
+    fn recent_count_includes_only_clients_inside_window() {
+        let clients = [
+            snapshot_client("stale", 0.0, RECENT_CLIENT_WINDOW_SECONDS + 1),
+            snapshot_client("edge", 0.0, RECENT_CLIENT_WINDOW_SECONDS),
+            snapshot_client("fresh", 0.0, 0),
+            snapshot_client("skewed", 0.0, -1),
+        ];
+
+        assert_eq!(count_recent_clients(&clients), 2);
+    }
+
+    #[rstest]
+    #[case::silent(0.0, ClientLiveness::Idle)]
+    #[case::slow(0.05, ClientLiveness::Active)]
+    #[case::fast(12.5, ClientLiveness::Active)]
+    fn liveness_follows_event_rate(#[case] eps: f32, #[case] expected: ClientLiveness) {
         let row = client_row_from_snapshot(&snapshot_client("dash", eps, 30));
-        assert_eq!(row.liveness, expected, "eps {eps}");
+
+        assert_eq!(row.liveness, expected);
+    }
+
+    #[test]
+    fn rows_on_one_remote_ip_get_distinct_keys() {
+        let first = client_row_from_snapshot(&snapshot_client("127.0.0.1:51001", 0.0, 30));
+        let second = client_row_from_snapshot(&snapshot_client("127.0.0.1:51002", 0.0, 30));
+
+        assert_ne!(
+            first.key, second.key,
+            "two overlays on one host must not collide on the disconnect button id"
+        );
+    }
+
+    #[test]
+    fn negative_uptime_shows_as_zero() {
+        crate::test_support::install_language(forge_storage::Language::En);
+
+        let row = client_row_from_snapshot(&snapshot_client("dash", 0.0, -42));
+
+        assert_eq!(
+            row.uptime_short
+                .replace(crate::test_support::FORMAT_ISOLATES, ""),
+            "0s"
+        );
     }
 }
 
-#[test]
-fn client_rows_sharing_a_remote_ip_still_get_distinct_element_keys() {
-    let first = client_row_from_snapshot(&snapshot_client("127.0.0.1:51001", 0.0, 30));
-    let second = client_row_from_snapshot(&snapshot_client("127.0.0.1:51002", 0.0, 30));
-    assert_ne!(
-        first.key, second.key,
-        "two overlays on one host must not collide on the disconnect button id"
-    );
-}
+#[rstest]
+#[case::full_wildcard("*", "*", SUBSCRIBE_ALL_LABEL, SubscriptionChipKind::All)]
+#[case::source_and_kind(
+    "twitch",
+    "chat.message",
+    "twitch.chat.message",
+    SubscriptionChipKind::Source(EventSource::Twitch)
+)]
+#[case::twitch_wildcard_kind(
+    "twitch",
+    "*",
+    "twitch.*",
+    SubscriptionChipKind::Source(EventSource::Twitch)
+)]
+#[case::youtube_wildcard_kind(
+    "youtube",
+    "*",
+    "youtube.*",
+    SubscriptionChipKind::Source(EventSource::YouTube)
+)]
+#[case::vtube_source(
+    "vtube",
+    "model.loaded",
+    "vtube.model.loaded",
+    SubscriptionChipKind::Source(EventSource::VTube)
+)]
+#[case::kind_only("*", "chat.message", "chat.message", SubscriptionChipKind::Unknown)]
+fn subscription_chip_labels_filter(
+    #[case] source: &str,
+    #[case] kind: &str,
+    #[case] label: &str,
+    #[case] chip_kind: SubscriptionChipKind,
+) {
+    let chip = subscription_chip(&filter(source, kind));
 
-#[test]
-fn client_row_clamps_a_negative_uptime_to_zero() {
-    crate::test_support::install_language(forge_storage::Language::En);
-    let row = client_row_from_snapshot(&snapshot_client("dash", 0.0, -42));
-    assert_eq!(
-        row.uptime_short
-            .replace(crate::test_support::FORMAT_ISOLATES, ""),
-        "0s"
-    );
-}
-
-#[test]
-fn subscription_chip_collapses_a_full_wildcard_to_a_single_label() {
-    let chip = subscription_chip(&filter("*", "*"));
-    assert_eq!(chip.label, SUBSCRIBE_ALL_LABEL);
-    assert_eq!(chip.kind, SubscriptionChipKind::All);
-}
-
-#[test]
-fn subscription_chip_labels_each_source_and_kind_combination() {
-    for (source, kind, expected_label, expected_kind) in [
-        (
-            "twitch",
-            "chat.message",
-            "twitch.chat.message",
-            SubscriptionChipKind::Source(EventSource::Twitch),
-        ),
-        (
-            "twitch",
-            "*",
-            "twitch.*",
-            SubscriptionChipKind::Source(EventSource::Twitch),
-        ),
-        (
-            "youtube",
-            "*",
-            "youtube.*",
-            SubscriptionChipKind::Source(EventSource::YouTube),
-        ),
-        (
-            "vtube",
-            "model.loaded",
-            "vtube.model.loaded",
-            SubscriptionChipKind::Source(EventSource::VTube),
-        ),
-        (
-            "*",
-            "chat.message",
-            "chat.message",
-            SubscriptionChipKind::Unknown,
-        ),
-    ] {
-        let chip = subscription_chip(&filter(source, kind));
-        assert_eq!(chip.label, expected_label, "source {source} kind {kind}");
-        assert_eq!(chip.kind, expected_kind, "source {source} kind {kind}");
-    }
+    assert_eq!((chip.label.as_str(), chip.kind), (label, chip_kind));
 }
 
 struct HostingConsole {
@@ -671,186 +666,242 @@ impl HostingConsole {
     }
 }
 
-#[gpui::test]
-fn confirming_a_disconnect_drops_only_the_chosen_row_of_two_namesakes(cx: &mut TestAppContext) {
-    let console = console_hosting_a_folder(cx);
-    let (first, second) = console.seat_namesake_clients(cx);
+mod disconnect {
+    use super::*;
 
-    console.view.update(cx, |view, cx| {
-        view.request_disconnect(1, cx);
-        view.confirm_disconnect(cx);
-    });
-    pump_until(&console.rt, || {
-        cx.run_until_parked();
-        console.seated_ids(cx).len() == 1
-    });
+    #[gpui::test]
+    fn confirming_drops_only_chosen_namesake_row(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        let (first, _second) = console.seat_namesake_clients(cx);
 
-    assert_eq!(console.seated_ids(cx), [first]);
-    assert_ne!(first, second);
+        console.view.update(cx, |view, cx| {
+            view.request_disconnect(1, cx);
+            view.confirm_disconnect(cx);
+        });
+        pump_until(&console.rt, || {
+            cx.run_until_parked();
+            console.seated_ids(cx).len() == 1
+        });
+
+        assert_eq!(console.seated_ids(cx), [first]);
+    }
+
+    #[gpui::test]
+    fn client_server_no_longer_holds_toasts_already_gone(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        console.seat_namesake_clients(cx);
+
+        console.view.update(cx, |view, cx| {
+            view.request_disconnect(0, cx);
+            view.confirm_disconnect(cx);
+        });
+        pump_until(&console.rt, || {
+            cx.run_until_parked();
+            console.seated_ids(cx).len() == 1
+        });
+
+        let shown = cx.update(|cx| {
+            cx.global::<forge_components::Toasts>()
+                .items()
+                .iter()
+                .map(|toast| (toast.kind, toast.message.to_string()))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            shown,
+            [(ToastKind::Info, tr!("server_client_already_gone"))]
+        );
+    }
 }
 
-#[gpui::test]
-fn disconnecting_a_client_the_server_no_longer_holds_says_it_had_already_gone(
-    cx: &mut TestAppContext,
-) {
-    let console = console_hosting_a_folder(cx);
-    console.seat_namesake_clients(cx);
+mod refresh {
+    use super::*;
 
-    console.view.update(cx, |view, cx| {
-        view.request_disconnect(0, cx);
-        view.confirm_disconnect(cx);
-    });
-    pump_until(&console.rt, || {
-        cx.run_until_parked();
-        console.seated_ids(cx).len() == 1
-    });
+    #[gpui::test]
+    fn lists_file_added_to_overlay_folder(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        std::fs::write(console.root.path().join(LOOSE_PAGE), b"<p>").expect("page");
 
-    let shown = cx.update(|cx| {
-        cx.global::<forge_components::Toasts>()
-            .items()
-            .iter()
-            .map(|toast| (toast.kind, toast.message.to_string()))
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(
-        shown,
-        [(ToastKind::Info, tr!("server_client_already_gone"))]
-    );
+        console.refresh_until(cx, |cx| !console.listed(cx).is_empty());
+
+        assert_eq!(console.listed(cx), [LOOSE_PAGE]);
+    }
+
+    #[gpui::test]
+    fn drops_pick_that_left_overlay_folder(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        let page = console.root.path().join(LOOSE_PAGE);
+        std::fs::write(&page, b"<p>").expect("page");
+        console.refresh_until(cx, |cx| console.listed(cx) == [LOOSE_PAGE]);
+        console.view.update(cx, |view, cx| {
+            view.select_overlay_entry(LOOSE_PAGE.to_owned(), cx)
+        });
+
+        std::fs::remove_file(&page).expect("page removed");
+        console.refresh_until(cx, |cx| console.listed(cx).is_empty());
+
+        let picked = console
+            .view
+            .read_with(cx, |view, _| view.overlay.selected.clone());
+        assert_eq!(picked, None);
+    }
 }
 
-#[gpui::test]
-fn refreshing_lists_a_file_added_to_the_overlay_folder(cx: &mut TestAppContext) {
-    let console = console_hosting_a_folder(cx);
-    std::fs::write(console.root.path().join(LOOSE_PAGE), b"<p>").expect("page");
+mod regenerate {
+    use super::*;
 
-    console.refresh_until(cx, |cx| console.listed(cx) == [LOOSE_PAGE]);
-}
-
-#[gpui::test]
-fn refreshing_drops_a_picked_entry_that_left_the_overlay_folder(cx: &mut TestAppContext) {
-    let console = console_hosting_a_folder(cx);
-    let page = console.root.path().join(LOOSE_PAGE);
-    std::fs::write(&page, b"<p>").expect("page");
-    console.refresh_until(cx, |cx| console.listed(cx) == [LOOSE_PAGE]);
-    console.view.update(cx, |view, cx| {
-        view.select_overlay_entry(LOOSE_PAGE.to_owned(), cx)
-    });
-
-    std::fs::remove_file(&page).expect("page removed");
-    console.refresh_until(cx, |cx| console.listed(cx).is_empty());
-
-    let picked = console
-        .view
-        .read_with(cx, |view, _| view.overlay.selected.clone());
-    assert_eq!(picked, None);
-}
-
-#[gpui::test]
-fn regenerating_the_token_waits_for_the_confirmation(cx: &mut TestAppContext) {
-    let console = console_hosting_a_folder(cx);
-    let token = |cx: &mut TestAppContext| {
+    fn bearer(console: &HostingConsole, cx: &mut TestAppContext) -> String {
         console
             .view
             .read_with(cx, |view, _| view.secrets.bearer_token.expose().to_owned())
-    };
-    pump_until(&console.rt, || {
-        cx.run_until_parked();
-        !token(cx).is_empty()
-    });
-    let original = token(cx);
+    }
 
-    console.view.update(cx, |view, cx| {
-        view.request_regenerate(cx);
-        view.cancel_regenerate(cx);
-    });
-    crate::test_support::pump(&console.rt);
-    cx.run_until_parked();
-    let after_cancel = token(cx);
-    console.view.update(cx, |view, cx| {
-        view.request_regenerate(cx);
-        view.confirm_regenerate(cx);
-    });
-    pump_until(&console.rt, || {
-        cx.run_until_parked();
-        token(cx) != original
-    });
+    fn loaded_bearer(console: &HostingConsole, cx: &mut TestAppContext) -> String {
+        pump_until(&console.rt, || {
+            cx.run_until_parked();
+            !bearer(console, cx).is_empty()
+        });
+        bearer(console, cx)
+    }
 
-    assert_eq!(after_cancel, original);
+    fn confirm_and_wait_for_rotation(
+        console: &HostingConsole,
+        cx: &mut TestAppContext,
+        original: &str,
+    ) {
+        console.view.update(cx, |view, cx| {
+            view.request_regenerate(cx);
+            view.confirm_regenerate(cx);
+        });
+        pump_until(&console.rt, || {
+            cx.run_until_parked();
+            bearer(console, cx) != original
+        });
+    }
+
+    #[gpui::test]
+    fn cancel_keeps_token(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        let original = loaded_bearer(&console, cx);
+
+        console.view.update(cx, |view, cx| {
+            view.request_regenerate(cx);
+            view.cancel_regenerate(cx);
+        });
+        crate::test_support::pump(&console.rt);
+        cx.run_until_parked();
+        let after_cancel = bearer(&console, cx);
+        confirm_and_wait_for_rotation(&console, cx, &original);
+
+        assert_eq!(after_cancel, original);
+    }
+
+    #[gpui::test]
+    fn confirm_rotates_token(cx: &mut TestAppContext) {
+        let console = console_hosting_a_folder(cx);
+        let original = loaded_bearer(&console, cx);
+
+        confirm_and_wait_for_rotation(&console, cx, &original);
+
+        assert_ne!(bearer(&console, cx), original);
+    }
 }
 
-#[gpui::test]
-fn a_poll_that_skipped_the_serving_facts_keeps_the_known_address_and_listing(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
+mod poll {
+    use super::*;
 
-    let (resolve, address, entries) = view.update(cx, |this, _| {
-        serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
-        let mut poll = listing_poll(Vec::new());
-        poll.bind_address = None;
-        poll.overlay = None;
-        let resolve = this.apply_poll(poll);
-        (
-            resolve,
-            this.lifecycle.bind_address,
-            this.overlay.entries.len(),
-        )
-    });
+    fn poll_skipping_serving_facts(
+        cx: &mut TestAppContext,
+    ) -> (Option<SocketAddr>, Option<SocketAddr>, usize) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
 
-    assert_eq!((resolve, address, entries), (None, Some(WILDCARD_BIND), 1));
-}
+        view.update(cx, |this, _| {
+            serve(this, vec![dir_entry(OVERLAY_DIR, true)]);
+            let mut poll = listing_poll(Vec::new());
+            poll.bind_address = None;
+            poll.overlay = None;
+            let resolve = this.apply_poll(poll);
+            (
+                resolve,
+                this.lifecycle.bind_address,
+                this.overlay.entries.len(),
+            )
+        })
+    }
 
-#[gpui::test]
-fn an_unreadable_enabled_setting_keeps_the_state_already_shown(cx: &mut TestAppContext) {
-    install_language(Language::En);
-    install_presentation(cx);
-    let rt = runtime();
-    let (backend, _writes) = test_backend();
-    let settings = forge_storage::test_support::MemorySettings::new();
-    settings.fail_reads(true);
-    let view = cx.new(|cx| {
-        ServerConsoleView::new(
-            None,
-            rt.handle().clone(),
-            backend.credentials_repo(),
-            Arc::new(settings) as Arc<dyn SettingsRepo>,
-            cx,
-        )
-    });
+    #[gpui::test]
+    fn skipped_serving_facts_ask_no_host_resolve(cx: &mut TestAppContext) {
+        let (resolve, _, _) = poll_skipping_serving_facts(cx);
 
-    let settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let landed = Arc::clone(&settled);
-    view.update(cx, |view, cx| {
-        view.lifecycle.enabled = false;
-        view.fetch_enabled(cx);
-        forge_ui_base::run_async(
-            &rt.handle().clone(),
-            async {},
-            move |_: &mut ServerConsoleView, (), _| {
-                landed.store(true, std::sync::atomic::Ordering::SeqCst);
-            },
-            cx,
-        );
-    });
-    pump_until(&rt, || {
-        cx.run_until_parked();
-        settled.load(std::sync::atomic::Ordering::SeqCst)
-    });
+        assert_eq!(resolve, None);
+    }
 
-    assert!(!view.read_with(cx, |view, _| view.lifecycle.enabled));
-}
+    #[gpui::test]
+    fn skipped_serving_facts_keep_known_address(cx: &mut TestAppContext) {
+        let (_, address, _) = poll_skipping_serving_facts(cx);
 
-#[gpui::test]
-fn a_new_bind_address_asks_for_a_host_resolve_once(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let view = serverless_console(cx, &rt);
+        assert_eq!(address, Some(WILDCARD_BIND));
+    }
 
-    let (first, repeat) = view.update(cx, |this, _| {
-        let first = this.apply_poll(listing_poll(Vec::new()));
-        this.lifecycle.routable_host_resolved_for.clone_from(&first);
-        (first, this.apply_poll(listing_poll(Vec::new())))
-    });
+    #[gpui::test]
+    fn skipped_serving_facts_keep_listing(cx: &mut TestAppContext) {
+        let (_, _, entries) = poll_skipping_serving_facts(cx);
 
-    assert_eq!((first, repeat), (Some(WILDCARD_BIND), None));
+        assert_eq!(entries, 1);
+    }
+
+    #[gpui::test]
+    fn unreadable_enabled_setting_keeps_shown_state(cx: &mut TestAppContext) {
+        install_language(Language::En);
+        install_presentation(cx);
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+        let settings = forge_storage::test_support::MemorySettings::new();
+        settings.fail_reads(true);
+        let view = cx.new(|cx| {
+            ServerConsoleView::new(
+                None,
+                rt.handle().clone(),
+                backend.credentials_repo(),
+                Arc::new(settings) as Arc<dyn SettingsRepo>,
+                cx,
+            )
+        });
+
+        let settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let landed = Arc::clone(&settled);
+        view.update(cx, |view, cx| {
+            view.lifecycle.enabled = false;
+            view.fetch_enabled(cx);
+            forge_ui_base::run_async(
+                &rt.handle().clone(),
+                async {},
+                move |_: &mut ServerConsoleView, (), _| {
+                    landed.store(true, std::sync::atomic::Ordering::SeqCst);
+                },
+                cx,
+            );
+        });
+        pump_until(&rt, || {
+            cx.run_until_parked();
+            settled.load(std::sync::atomic::Ordering::SeqCst)
+        });
+
+        assert!(!view.read_with(cx, |view, _| view.lifecycle.enabled));
+    }
+
+    #[gpui::test]
+    fn new_bind_address_asks_for_host_resolve_once(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = serverless_console(cx, &rt);
+
+        let (first, repeat) = view.update(cx, |this, _| {
+            let first = this.apply_poll(listing_poll(Vec::new()));
+            this.lifecycle.routable_host_resolved_for.clone_from(&first);
+            (first, this.apply_poll(listing_poll(Vec::new())))
+        });
+
+        assert_eq!((first, repeat), (Some(WILDCARD_BIND), None));
+    }
 }

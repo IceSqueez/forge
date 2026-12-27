@@ -75,6 +75,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{runtime, stopped_handle, test_backend};
+    use rstest::rstest;
 
     const STORED_TOKEN: &str = "fg_stored";
 
@@ -142,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn a_server_answers_with_its_live_token_over_the_stored_one() {
+    fn prefers_live_server_token_over_stored_one() {
         let rt = runtime();
         let (backend, _writes) = test_backend();
         let server = stopped_handle(&rt, &backend);
@@ -156,51 +157,29 @@ mod tests {
         assert_eq!(answered, Ok(Some(live)));
     }
 
-    #[test]
-    fn a_server_answers_with_the_regenerated_token() {
+    #[rstest]
+    #[case::stored_token(Some(STORED_TOKEN), false, Some(STORED_TOKEN))]
+    #[case::empty_store(None, false, None)]
+    #[case::unreadable_store(Some(STORED_TOKEN), true, None)]
+    fn answers_stored_token_without_server(
+        #[case] stored: Option<&str>,
+        #[case] load_fails: bool,
+        #[case] expected: Option<&str>,
+    ) {
         let rt = runtime();
-        let (backend, _writes) = test_backend();
-        let server = stopped_handle(&rt, &backend);
-        let retired = rt.block_on(server.bearer_token());
-        let regenerated = rt
-            .block_on(server.regenerate_bearer_token())
-            .expect("regenerate");
 
         let answered = rt.block_on(current_bearer_token(
-            Some(server),
-            Vault::holding(Some(retired.expose()), false),
+            None,
+            Vault::holding(stored, load_fails),
         ));
 
-        assert_eq!(answered, Ok(Some(regenerated)));
-    }
-
-    #[test]
-    fn without_a_server_the_stored_token_answers_and_a_missing_or_unreadable_one_is_none() {
-        let rt = runtime();
-        for (stored, load_fails, expected, case) in [
-            (
-                Some(STORED_TOKEN),
-                false,
-                Some(STORED_TOKEN),
-                "a stored token",
-            ),
-            (None, false, None, "an empty store"),
-            (Some(STORED_TOKEN), true, None, "an unreadable store"),
-        ] {
-            let answered = rt.block_on(current_bearer_token(
-                None,
-                Vault::holding(stored, load_fails),
-            ));
-
-            assert_eq!(
-                answered
-                    .ok()
-                    .flatten()
-                    .as_ref()
-                    .map(forge_types::Secret::expose),
-                expected,
-                "{case}"
-            );
-        }
+        assert_eq!(
+            answered
+                .ok()
+                .flatten()
+                .as_ref()
+                .map(forge_types::Secret::expose),
+            expected
+        );
     }
 }

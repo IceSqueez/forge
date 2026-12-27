@@ -30,17 +30,23 @@ mod tests {
     use crate::test_support::install_presentation;
     use forge_components::ActivePresentation;
 
+    fn banner_shown(cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| unavailable_banner(cx, &cx.palette()).is_some())
+    }
+
     #[gpui::test]
-    fn the_banner_is_shown_only_once_a_startup_failure_reason_is_recorded(cx: &mut TestAppContext) {
+    fn banner_hidden_without_startup_failure(cx: &mut TestAppContext) {
         install_presentation(cx);
-        let shown = |cx: &mut TestAppContext| {
-            cx.update(|cx| unavailable_banner(cx, &cx.palette()).is_some())
-        };
 
-        let before = shown(cx);
+        assert!(!banner_shown(cx));
+    }
+
+    #[gpui::test]
+    fn banner_shown_once_startup_failure_recorded(cx: &mut TestAppContext) {
+        install_presentation(cx);
+
         cx.update(|cx| cx.set_global(ServerUnavailable(RepoFailure::operation("port in use"))));
-        let after = shown(cx);
 
-        assert_eq!((before, after), (false, true));
+        assert!(banner_shown(cx));
     }
 }

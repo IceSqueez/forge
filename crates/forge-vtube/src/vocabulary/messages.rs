@@ -61,6 +61,16 @@ pub(crate) const CONDITION_FACE_LOST: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_face_lost");
 pub(crate) const CONDITION_ANY_HOTKEY: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_any_hotkey");
+pub(crate) const SETUP_FORGET_ACTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_action");
+pub(crate) const SETUP_FORGET_TITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_title");
+pub(crate) const SETUP_FORGET_BODY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_body");
+pub(crate) const SETUP_FORGET_DONE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_done");
+pub(crate) const SETUP_FORGET_FAILED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_failed");
 pub(crate) const SETUP_SUBTITLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
 pub(crate) const SETUP_GUIDE_INTRO: MessageCode =
@@ -188,6 +198,11 @@ pub const VTUBE_MESSAGES: MessageCatalog = MessageCatalog {
         SETUP_INVALID_PORT,
         SETUP_PROBLEM_STORAGE,
         SETUP_PROBLEM_LOCAL,
+        SETUP_FORGET_ACTION,
+        SETUP_FORGET_TITLE,
+        SETUP_FORGET_BODY,
+        SETUP_FORGET_DONE,
+        SETUP_FORGET_FAILED,
         labels::AVAILABLE_EXPRESSIONS,
         labels::COLOR_TINT_OVERLAY,
         labels::ENABLED,
@@ -464,6 +479,11 @@ mod tests {
             MessageRef::new(SETUP_INVALID_PORT),
             MessageRef::new(SETUP_PROBLEM_STORAGE),
             MessageRef::new(SETUP_PROBLEM_LOCAL),
+            MessageRef::new(SETUP_FORGET_ACTION),
+            MessageRef::new(SETUP_FORGET_TITLE),
+            MessageRef::new(SETUP_FORGET_BODY),
+            MessageRef::new(SETUP_FORGET_DONE),
+            MessageRef::new(SETUP_FORGET_FAILED),
         ];
         all.extend(
             REASON_CODES

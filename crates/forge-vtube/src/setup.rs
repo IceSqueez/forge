@@ -5,9 +5,10 @@ use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue,
-    SetupDeclaration, SetupDraft, SetupFact, SetupFailure, SetupField, SetupFragment,
-    SetupFragmentTone, SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting, SetupMarker,
-    SetupMarkerTone, SetupOutcome, SetupProgress, SetupStep, SetupSuccess, StoredSetup,
+    SetupDeclaration, SetupDraft, SetupFact, SetupFailure, SetupField, SetupForgetTexts,
+    SetupFragment, SetupFragmentTone, SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting,
+    SetupMarker, SetupMarkerTone, SetupOutcome, SetupProgress, SetupStep, SetupSuccess,
+    StoredSetup,
 };
 use forge_storage::{
     CredentialsRepo, Flag, Setting, SettingsRepo, StorageError, read_setting_or_default,
@@ -20,14 +21,15 @@ use crate::connect_attempt::{VTubeAttemptPhase, VTubeConnectAttempt};
 use crate::vocabulary::messages::{
     self, SETUP_AUTO_RECONNECT_HINT, SETUP_AUTO_RECONNECT_LABEL, SETUP_AWAITING_APPROVAL,
     SETUP_CONNECT_ON_LAUNCH_HINT, SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_FIRST_ATTEMPT_HINT,
-    SETUP_GUIDE_INTRO, SETUP_HOST_LABEL, SETUP_INVALID_HOST, SETUP_INVALID_PORT,
-    SETUP_PLUGIN_NAME_LABEL, SETUP_PORT_LABEL, SETUP_PROBE_APPROVAL_NEEDED, SETUP_PROBE_AUTHORIZED,
-    SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE, SETUP_STEP_APPROVE_BUTTON,
+    SETUP_FORGET_ACTION, SETUP_FORGET_BODY, SETUP_FORGET_DONE, SETUP_FORGET_FAILED,
+    SETUP_FORGET_TITLE, SETUP_GUIDE_INTRO, SETUP_HOST_LABEL, SETUP_INVALID_HOST,
+    SETUP_INVALID_PORT, SETUP_PLUGIN_NAME_LABEL, SETUP_PORT_LABEL, SETUP_PROBE_APPROVAL_NEEDED,
+    SETUP_PROBE_AUTHORIZED, SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE, SETUP_STEP_APPROVE_BUTTON,
     SETUP_STEP_APPROVE_PREFIX, SETUP_STEP_APPROVE_SUFFIX, SETUP_STEP_ENABLE_OPTION,
     SETUP_STEP_ENABLE_PREFIX, SETUP_STEP_OPEN_PATH, SETUP_STEP_OPEN_PREFIX,
     SETUP_STEP_PORT_DEFAULT_PREFIX, SETUP_STEP_PORT_FIELD, SETUP_STEP_PORT_PREFIX, SETUP_SUBTITLE,
 };
-use crate::vocabulary::setup_fields::{HOST, PORT};
+use crate::vocabulary::setup_fields::{HOST, PORT, TOKEN};
 use crate::vts::endpoint::{DEFAULT_VTS_PORT, endpoint_url};
 use crate::{
     PLUGIN_NAME, VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH, VTubeClient, VTubeConfig,
@@ -227,6 +229,16 @@ fn endpoint_of(draft: &SetupDraft) -> SetupOutcome<Endpoint> {
     })
 }
 
+fn forget_texts() -> SetupForgetTexts {
+    SetupForgetTexts {
+        action: SETUP_FORGET_ACTION.into(),
+        title: SETUP_FORGET_TITLE.into(),
+        body: SETUP_FORGET_BODY.into(),
+        done: SETUP_FORGET_DONE.into(),
+        failed: SETUP_FORGET_FAILED.into(),
+    }
+}
+
 fn plain_field(key: &str, label: MessageCode, kind: QuickActionFieldKind) -> QuickActionField {
     QuickActionField {
         key: key.to_owned(),
@@ -365,8 +377,8 @@ impl IntegrationSetup for VTubeSetup {
             ],
             target_choice: None,
             probes: true,
-            forgets: false,
-            forget_texts: None,
+            forgets: true,
+            forget_texts: Some(forget_texts()),
         }
     }
 
@@ -377,6 +389,12 @@ impl IntegrationSetup for VTubeSetup {
                 tracing::warn!(%error, "vtube stored credentials could not be read");
                 None
             });
+        let stored_secrets = stored
+            .as_ref()
+            .and_then(|stored| stored.saved_token())
+            .map(|_| TOKEN.to_owned())
+            .into_iter()
+            .collect();
         let (host, port) = match stored {
             Some(stored) => (stored.host, stored.port),
             None => (DEFAULT_HOST.to_owned(), DEFAULT_VTS_PORT),
@@ -396,7 +414,7 @@ impl IntegrationSetup for VTubeSetup {
                 (PORT.to_owned(), QuickActionFieldValue::Int(i64::from(port))),
             ]
             .into(),
-            stored_secrets: Default::default(),
+            stored_secrets,
             target: None,
             live_values,
         })
@@ -414,7 +432,10 @@ impl IntegrationSetup for VTubeSetup {
     }
 
     async fn forget(&self) -> SetupOutcome<()> {
-        Err(SetupFailure::new(SETUP_PROBLEM_LOCAL))
+        self.clients.retire().await;
+        credentials::forget_token(&*self.credentials)
+            .await
+            .map_err(|error| storage_failure(&error))
     }
 
     async fn adjust(

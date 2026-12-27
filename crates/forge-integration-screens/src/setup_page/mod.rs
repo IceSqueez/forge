@@ -183,9 +183,7 @@ impl SetupPage {
     }
 
     fn has_stored_secret(&self) -> bool {
-        self.inputs
-            .iter()
-            .any(|field| field.secret.is_some() && self.stored_secrets.contains(&field.key))
+        !self.stored_secrets.is_empty()
     }
 
     fn typed(&self, field: &FieldInput, cx: &App) -> String {

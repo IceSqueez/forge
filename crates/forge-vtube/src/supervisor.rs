@@ -247,9 +247,9 @@ async fn run_auth(
 ) -> Result<(), VTubeError> {
     let stored = crate::credentials::load(creds).await?;
 
-    let token = if let Some(c) = stored {
+    let token = if let Some(token) = stored.as_ref().and_then(|c| c.saved_token()) {
         tracing::debug!(endpoint, "using stored VTube Studio credential");
-        c.token.expose().to_owned()
+        token.expose().to_owned()
     } else {
         emit_connection_changed(
             publisher,

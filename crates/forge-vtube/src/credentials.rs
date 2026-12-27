@@ -31,6 +31,12 @@ pub struct VTubeCredentials {
     secure: bool,
 }
 
+impl VTubeCredentials {
+    pub(crate) fn saved_token(&self) -> Option<&Secret> {
+        Some(&self.token).filter(|token| !token.expose().is_empty())
+    }
+}
+
 pub async fn store(
     creds: &dyn CredentialsRepo,
     token: &str,
@@ -62,12 +68,22 @@ pub async fn load_and_connect(
     publisher: Arc<dyn EventPublisher>,
     creds_arc: Arc<dyn CredentialsRepo>,
 ) -> Result<Arc<VTubeClient>, VTubeError> {
-    let stored = load(creds).await?.ok_or(VTubeError::NotStored)?;
+    let stored = load(creds)
+        .await?
+        .filter(|stored| stored.saved_token().is_some())
+        .ok_or(VTubeError::NotStored)?;
     let cfg = VTubeConfig {
         endpoint: endpoint_url_with(&stored.host, stored.port, stored.secure),
         ..VTubeConfig::default()
     };
     Ok(Arc::new(VTubeClient::connect(cfg, publisher, creds_arc)))
+}
+
+pub(crate) async fn forget_token(creds: &dyn CredentialsRepo) -> Result<(), StorageError> {
+    let Some(saved) = load(creds).await? else {
+        return Ok(());
+    };
+    store(creds, "", &saved.host, saved.port, saved.secure).await
 }
 
 pub async fn clear(creds: &dyn CredentialsRepo) -> Result<bool, StorageError> {

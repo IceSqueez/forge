@@ -70,92 +70,95 @@ pub fn apply_interface_zoom(window: &mut Window, cx: &App) {
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, px};
+    use rstest::rstest;
 
     use super::{InterfaceZoom, apply_interface_zoom};
 
-    #[test]
-    fn a_requested_percent_snaps_to_the_nearest_ladder_step_within_the_range() {
-        for (requested, snapped) in [
-            (0, 75),
-            (74, 75),
-            (75, 75),
-            (76, 75),
-            (79, 80),
-            (100, 100),
-            (104, 100),
-            (106, 110),
-            (137, 125),
-            (138, 150),
-            (150, 150),
-            (151, 150),
-            (200, 150),
-            (u32::MAX, 150),
-        ] {
-            assert_eq!(
-                InterfaceZoom::nearest(requested).percent(),
-                snapped,
-                "requested {requested}"
-            );
+    mod nearest {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0, 75)]
+        #[case::below_bottom(74, 75)]
+        #[case::at_bottom(75, 75)]
+        #[case::rounds_down_to_bottom(76, 75)]
+        #[case::rounds_up_to_next_step(79, 80)]
+        #[case::exact_step(100, 100)]
+        #[case::rounds_down_to_step(104, 100)]
+        #[case::rounds_up_to_step(106, 110)]
+        #[case::rounds_down_below_midpoint(137, 125)]
+        #[case::rounds_up_at_midpoint(138, 150)]
+        #[case::at_top(150, 150)]
+        #[case::above_top(151, 150)]
+        #[case::far_above_top(200, 150)]
+        #[case::max_u32(u32::MAX, 150)]
+        fn snaps_to_closest_step_within_range(#[case] requested: u32, #[case] snapped: u16) {
+            assert_eq!(InterfaceZoom::nearest(requested).percent(), snapped);
         }
     }
 
-    #[test]
-    fn the_window_rem_scales_the_sixteen_px_base_by_the_zoom_percent() {
-        for (percent, rem) in [
-            (75, 12.0),
-            (100, 16.0),
-            (125, 20.0),
-            (150, 24.0),
-            (200, 24.0),
-        ] {
-            assert_eq!(
-                InterfaceZoom::nearest(percent).rem_size(),
-                px(rem),
-                "{percent}%"
-            );
+    mod rem_size {
+        use super::*;
+
+        #[rstest]
+        #[case::bottom(75, 12.0)]
+        #[case::base(100, 16.0)]
+        #[case::step(125, 20.0)]
+        #[case::top(150, 24.0)]
+        #[case::above_top(200, 24.0)]
+        fn scales_sixteen_px_base_by_percent(#[case] percent: u32, #[case] rem: f32) {
+            assert_eq!(InterfaceZoom::nearest(percent).rem_size(), px(rem));
         }
     }
 
-    #[test]
-    fn zooming_in_and_out_walks_the_ladder_one_step_at_a_time() {
-        let walked_in: Vec<u16> =
-            std::iter::successors(Some(InterfaceZoom::nearest(75)), |z| Some(z.zoomed_in()))
-                .take(8)
-                .map(InterfaceZoom::percent)
-                .collect();
-        let walked_out: Vec<u16> =
-            std::iter::successors(Some(InterfaceZoom::nearest(150)), |z| Some(z.zoomed_out()))
-                .take(8)
-                .map(InterfaceZoom::percent)
-                .collect();
+    mod ladder_walk {
+        use super::*;
 
-        assert_eq!(walked_in, [75, 80, 90, 100, 110, 125, 150, 150]);
-        assert_eq!(walked_out, [150, 125, 110, 100, 90, 80, 75, 75]);
+        #[rstest]
+        #[case::zoom_in(75, InterfaceZoom::zoomed_in, [75, 80, 90, 100, 110, 125, 150, 150])]
+        #[case::zoom_out(150, InterfaceZoom::zoomed_out, [150, 125, 110, 100, 90, 80, 75, 75])]
+        fn moves_one_step_at_time_stopping_at_end(
+            #[case] start: u32,
+            #[case] step: fn(InterfaceZoom) -> InterfaceZoom,
+            #[case] expected: [u16; 8],
+        ) {
+            let walked: Vec<u16> =
+                std::iter::successors(Some(InterfaceZoom::nearest(start)), |z| Some(step(*z)))
+                    .take(8)
+                    .map(InterfaceZoom::percent)
+                    .collect();
+
+            assert_eq!(walked, expected);
+        }
     }
 
-    #[gpui::test]
-    fn applying_the_zoom_sets_the_window_rem_from_the_global_choice(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(InterfaceZoom::nearest(150)));
-        let window = cx.add_empty_window();
+    mod apply_interface_zoom {
+        use super::*;
 
-        let rem = window.update(|window, cx| {
-            apply_interface_zoom(window, cx);
-            window.rem_size()
-        });
+        #[gpui::test]
+        fn sets_window_rem_from_global_choice(cx: &mut TestAppContext) {
+            cx.update(|cx| cx.set_global(InterfaceZoom::nearest(150)));
+            let window = cx.add_empty_window();
 
-        assert_eq!(rem, px(24.0));
-    }
+            let rem = window.update(|window, cx| {
+                apply_interface_zoom(window, cx);
+                window.rem_size()
+            });
 
-    #[gpui::test]
-    fn applying_without_a_chosen_zoom_keeps_the_base_rem(cx: &mut TestAppContext) {
-        let window = cx.add_empty_window();
+            assert_eq!(rem, px(24.0));
+        }
 
-        let rem = window.update(|window, cx| {
-            window.set_rem_size(px(30.0));
-            apply_interface_zoom(window, cx);
-            window.rem_size()
-        });
+        #[gpui::test]
+        fn keeps_base_rem_without_chosen_zoom(cx: &mut TestAppContext) {
+            let window = cx.add_empty_window();
 
-        assert_eq!(rem, px(16.0));
+            let rem = window.update(|window, cx| {
+                window.set_rem_size(px(30.0));
+                apply_interface_zoom(window, cx);
+                window.rem_size()
+            });
+
+            assert_eq!(rem, px(16.0));
+        }
     }
 }

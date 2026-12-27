@@ -107,15 +107,15 @@ fn lex_range(text: &str, range: Range<usize>, state: &mut LineState, sink: &mut 
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    const LANGUAGES: [Language; 5] = [
-        Language::Html,
-        Language::Css,
-        Language::JavaScript,
-        Language::Json,
-        Language::Rhai,
-    ];
+    const HTML: Language = Language::Html;
+    const CSS: Language = Language::Css;
+    const JAVASCRIPT: Language = Language::JavaScript;
+    const JSON: Language = Language::Json;
+    const RHAI: Language = Language::Rhai;
 
     pub(super) fn pieces(language: Language, text: &str) -> Vec<(&str, TokenClass)> {
         let mut at = 0;
@@ -192,53 +192,49 @@ mod tests {
         );
     }
 
-    #[test]
-    fn spans_cover_edge_inputs_exactly_in_every_language() {
-        let inputs = [
-            "",
-            "\n",
-            "\n\n",
-            "\r\n",
-            "é",
-            "😀",
-            "é\"😀\n'é`/*😀",
-            "<é a=\"😀\">&é;</é>",
-            "{\"é\": \"😀\\\n\", \"k\": [1, -2e+3, null]}",
-        ];
-        for language in LANGUAGES {
-            for text in inputs {
-                assert_lexer_contract(language, text);
-            }
-        }
+    #[rstest]
+    #[case::empty("")]
+    #[case::newline("\n")]
+    #[case::two_newlines("\n\n")]
+    #[case::crlf("\r\n")]
+    #[case::two_byte_char("é")]
+    #[case::emoji("😀")]
+    #[case::mixed_quotes_and_openers("é\"😀\n'é`/*😀")]
+    #[case::markup_with_multibyte_names("<é a=\"😀\">&é;</é>")]
+    #[case::json_with_escaped_newline("{\"é\": \"😀\\\n\", \"k\": [1, -2e+3, null]}")]
+    fn spans_cover_edge_input_exactly(
+        #[case] text: &str,
+        #[values(HTML, CSS, JAVASCRIPT, JSON, RHAI)] language: Language,
+    ) {
+        assert_lexer_contract(language, text);
     }
 
-    #[test]
-    fn line_by_line_lexing_with_carried_state_matches_whole_document() {
-        let samples = [
-            (
-                Language::Html,
-                "<!DOCTYPE html>\n<!-- a\nb -->\n<a title=\"x\ny\" href=z>t &amp; u</a>\n<style>\na {\n  color: \"x\\\ny\";\n}\n</style>\n<script>\nlet s = `a${ {b:1} }\nc`;\n/* d\ne */ x = /re/g;\n</SCRIPT>\n<p",
-            ),
-            (
-                Language::Css,
-                "@media screen {\n  a:hover {\n    --x: 1;\n    content: \"a\\\nb\";\n    color: var(--x) !important;\n  }\n}\n/* open\ncomment */\nb { top: -5px }\n/* tail",
-            ),
-            (
-                Language::JavaScript,
-                "const t = `a${`b${c}`}\nd`;\nlet s = 'x\\\ny';\n/* a\nb */\nreturn /[/]/g.test(s) / 2;\n`open\n${ {k: 1} }\ntail",
-            ),
-            (
-                Language::Json,
-                "{\n  \"a\"\n  : \"b\",\n  \"c\": [1, -1e+5, nullx],\n  \"d\": \"open\n}",
-            ),
-            (
-                Language::Rhai,
-                "fn add (a, b) {\n  // sum\n  let s = \"x\\\ny\";\n  return a + b;\n}\nlet t = \"open\nstill",
-            ),
-        ];
-        for (language, text) in samples {
-            assert_lexer_contract(language, text);
-        }
+    #[rstest]
+    #[case::html(
+        Language::Html,
+        "<!DOCTYPE html>\n<!-- a\nb -->\n<a title=\"x\ny\" href=z>t &amp; u</a>\n<style>\na {\n  color: \"x\\\ny\";\n}\n</style>\n<script>\nlet s = `a${ {b:1} }\nc`;\n/* d\ne */ x = /re/g;\n</SCRIPT>\n<p"
+    )]
+    #[case::css(
+        Language::Css,
+        "@media screen {\n  a:hover {\n    --x: 1;\n    content: \"a\\\nb\";\n    color: var(--x) !important;\n  }\n}\n/* open\ncomment */\nb { top: -5px }\n/* tail"
+    )]
+    #[case::javascript(
+        Language::JavaScript,
+        "const t = `a${`b${c}`}\nd`;\nlet s = 'x\\\ny';\n/* a\nb */\nreturn /[/]/g.test(s) / 2;\n`open\n${ {k: 1} }\ntail"
+    )]
+    #[case::json(
+        Language::Json,
+        "{\n  \"a\"\n  : \"b\",\n  \"c\": [1, -1e+5, nullx],\n  \"d\": \"open\n}"
+    )]
+    #[case::rhai(
+        Language::Rhai,
+        "fn add (a, b) {\n  // sum\n  let s = \"x\\\ny\";\n  return a + b;\n}\nlet t = \"open\nstill"
+    )]
+    fn line_by_line_lexing_with_carried_state_matches_whole_document(
+        #[case] language: Language,
+        #[case] text: &str,
+    ) {
+        assert_lexer_contract(language, text);
     }
 
     fn multiline_js_comment_state() -> (&'static str, LineState) {
@@ -247,54 +243,77 @@ mod tests {
         (text, state)
     }
 
-    #[test]
-    fn highlight_line_on_mid_char_range_returns_one_plain_span_and_keeps_state() {
-        let (text, state) = multiline_js_comment_state();
-        for range in [4..5, 3..4, 1..4] {
+    mod highlight_line {
+        use super::*;
+
+        #[rstest]
+        #[case::last_byte_of_char(4..5)]
+        #[case::inside_char(3..4)]
+        #[case::ending_mid_char(1..4)]
+        fn returns_one_plain_span_keeping_state_on_mid_char_range(#[case] range: Range<usize>) {
+            let (text, state) = multiline_js_comment_state();
+
             let (spans, next) = highlight_line(text, range.clone(), &state);
+
             assert_eq!(
-                spans,
-                vec![HighlightSpan {
-                    len: range.len(),
-                    class: TokenClass::Plain
-                }],
-                "{range:?}"
+                (spans, next),
+                (
+                    vec![HighlightSpan {
+                        len: range.len(),
+                        class: TokenClass::Plain
+                    }],
+                    state
+                )
             );
-            assert_eq!(next, state, "{range:?}");
+        }
+
+        #[rstest]
+        #[case::reversed(5, 2)]
+        #[case::reversed_inside_char(4, 3)]
+        #[case::past_text(50, 90)]
+        #[case::empty_at_end(9, 9)]
+        #[case::reversed_past_text(90, 9)]
+        fn returns_nothing_keeping_state_on_empty_range(#[case] start: usize, #[case] end: usize) {
+            let (text, state) = multiline_js_comment_state();
+
+            let (spans, next) = highlight_line(text, Range { start, end }, &state);
+
+            assert_eq!((spans, next), (Vec::new(), state));
+        }
+
+        #[test]
+        fn clamps_end_past_text_to_text_end() {
+            let (text, state) = multiline_js_comment_state();
+
+            let (spans, next) = highlight_line(text, 5..400, &state);
+
+            assert_eq!(
+                (spans, next),
+                (
+                    vec![HighlightSpan {
+                        len: text.len() - 5,
+                        class: TokenClass::Comment
+                    }],
+                    LineState::new(Language::JavaScript)
+                )
+            );
         }
     }
 
-    #[test]
-    fn highlight_line_on_empty_reversed_or_out_of_range_returns_nothing_and_keeps_state() {
-        let (text, state) = multiline_js_comment_state();
-        let ranges =
-            [(5, 2), (4, 3), (50, 90), (9, 9), (90, 9)].map(|(start, end)| Range { start, end });
-        for range in ranges {
-            let (spans, next) = highlight_line(text, range.clone(), &state);
-            assert!(spans.is_empty(), "{range:?}: {spans:?}");
-            assert_eq!(next, state, "{range:?}");
+    mod line_ranges {
+        use super::*;
+
+        #[test]
+        fn split_after_each_newline_keeping_trailing_partial_line() {
+            let ranges: Vec<_> = line_ranges("ab\n\ncd").collect();
+
+            assert_eq!(ranges, vec![0..3, 3..4, 4..6]);
         }
-    }
 
-    #[test]
-    fn highlight_line_clamps_end_past_text_to_the_text_end() {
-        let (text, state) = multiline_js_comment_state();
-        let (spans, next) = highlight_line(text, 5..400, &state);
-        assert_eq!(
-            spans,
-            vec![HighlightSpan {
-                len: text.len() - 5,
-                class: TokenClass::Comment
-            }]
-        );
-        assert_eq!(next, LineState::new(Language::JavaScript));
-    }
-
-    #[test]
-    fn line_ranges_split_after_each_newline_and_keep_a_trailing_partial_line() {
-        let ranges: Vec<_> = line_ranges("ab\n\ncd").collect();
-        assert_eq!(ranges, vec![0..3, 3..4, 4..6]);
-        assert_eq!(line_ranges("").count(), 0);
+        #[test]
+        fn empty_text_has_no_lines() {
+            assert_eq!(line_ranges("").count(), 0);
+        }
     }
 
     struct XorShift(u64);
@@ -399,18 +418,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn generated_inputs_hold_coverage_and_incremental_contract_in_every_language() {
+    #[rstest]
+    fn generated_inputs_hold_coverage_with_incremental_contract(
+        #[values(HTML, CSS, JAVASCRIPT, JSON, RHAI)] language: Language,
+    ) {
         let mut rng = XorShift(0x9E37_79B9_7F4A_7C15);
-        for language in LANGUAGES {
-            let alphabet = fragments(language);
-            for _ in 0..300 {
-                let count = rng.next() % 40;
-                let text: String = (0..count)
-                    .map(|_| alphabet[rng.next() % alphabet.len()])
-                    .collect();
-                assert_lexer_contract(language, &text);
-            }
+        let alphabet = fragments(language);
+        for _ in 0..300 {
+            let count = rng.next() % 40;
+            let text: String = (0..count)
+                .map(|_| alphabet[rng.next() % alphabet.len()])
+                .collect();
+            assert_lexer_contract(language, &text);
         }
     }
 }

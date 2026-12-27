@@ -71,8 +71,10 @@ pub fn contains_folded(hay: &str, folded_query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, VisualTestContext};
+    use rstest::rstest;
 
     use super::*;
+    use crate::test_support::in_test_app;
 
     struct Host {
         search: SearchState,
@@ -98,43 +100,70 @@ mod tests {
         InputEvent::Changed(SharedString::from(text.to_owned()))
     }
 
+    fn after_typing<R>(
+        cx: &mut TestAppContext,
+        text: &str,
+        read: impl FnOnce(&mut SearchState) -> R,
+    ) -> R {
+        let (host, vcx) = mount(cx);
+        host.update(vcx, |host, _cx| {
+            host.search.on_changed(&typed(text));
+            read(&mut host.search)
+        })
+    }
+
     #[gpui::test]
-    fn a_typed_query_is_trimmed_and_folded_before_it_matches(cx: &mut TestAppContext) {
+    fn typed_query_reports_change(cx: &mut TestAppContext) {
         let (host, vcx) = mount(cx);
 
-        host.update(vcx, |host, _cx| {
-            assert!(host.search.on_changed(&typed("  ЗіРКа ")));
-            assert_eq!(host.search.query(), "зірка");
-            assert!(host.search.matches("Нова ЗІРКА сходить"));
-            assert!(!host.search.matches("місяць"));
+        let changed = host.update(vcx, |host, _cx| host.search.on_changed(&typed("  ЗіРКа ")));
+
+        assert!(changed);
+    }
+
+    #[gpui::test]
+    fn typed_query_is_trimmed_then_folded(cx: &mut TestAppContext) {
+        let query = after_typing(cx, "  ЗіРКа ", |search| search.query().to_owned());
+
+        assert_eq!(query, "зірка");
+    }
+
+    #[rstest]
+    #[case::containing_query_in_other_case("Нова ЗІРКА сходить", true)]
+    #[case::without_query("місяць", false)]
+    fn folded_query_matches_text_containing_it(#[case] text: &'static str, #[case] expected: bool) {
+        in_test_app(move |cx| {
+            let matched = after_typing(cx, "  ЗіРКа ", |search| search.matches(text));
+
+            assert_eq!(matched, expected);
         });
     }
 
     #[gpui::test]
-    fn a_query_of_only_spaces_is_empty_and_matches_everything(cx: &mut TestAppContext) {
-        let (host, vcx) = mount(cx);
+    fn blank_query_is_empty(cx: &mut TestAppContext) {
+        let empty = after_typing(cx, "   ", |search| search.is_empty());
 
-        host.update(vcx, |host, _cx| {
-            host.search.on_changed(&typed("   "));
-            assert!(host.search.is_empty());
-            assert!(host.search.matches("anything"));
-        });
+        assert!(empty);
     }
 
     #[gpui::test]
-    fn an_event_that_is_not_a_change_leaves_the_query_alone(cx: &mut TestAppContext) {
-        let (host, vcx) = mount(cx);
+    fn blank_query_matches_everything(cx: &mut TestAppContext) {
+        let matched = after_typing(cx, "   ", |search| search.matches("anything"));
 
-        host.update(vcx, |host, _cx| {
-            host.search.on_changed(&typed("kept"));
-            for event in [
-                InputEvent::Submitted("other".into()),
-                InputEvent::Blurred("other".into()),
-                InputEvent::Cancelled,
-            ] {
-                assert!(!host.search.on_changed(&event));
-            }
-            assert_eq!(host.search.query(), "kept");
+        assert!(matched);
+    }
+
+    #[rstest]
+    #[case::submitted(InputEvent::Submitted("other".into()))]
+    #[case::blurred(InputEvent::Blurred("other".into()))]
+    #[case::cancelled(InputEvent::Cancelled)]
+    fn non_change_event_keeps_query_reporting_no_change(#[case] event: InputEvent) {
+        in_test_app(move |cx| {
+            let outcome = after_typing(cx, "kept", |search| {
+                (search.on_changed(&event), search.query().to_owned())
+            });
+
+            assert_eq!(outcome, (false, "kept".to_owned()));
         });
     }
 }

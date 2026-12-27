@@ -589,10 +589,13 @@ impl TextBuffer {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     type DeleteOp = fn(&mut TextBuffer) -> bool;
     type BufferOp = fn(&mut TextBuffer);
+    type BufferSetup = fn() -> TextBuffer;
 
     fn type_chars(buffer: &mut TextBuffer, text: &str) {
         for ch in text.chars() {
@@ -612,6 +615,18 @@ mod tests {
         buffer
     }
 
+    fn selecting(text: &str, range: Range<usize>, reversed: bool) -> TextBuffer {
+        let mut buffer = loaded(text);
+        if reversed {
+            buffer.move_to(range.end);
+            buffer.select_to(range.start);
+        } else {
+            buffer.move_to(range.start);
+            buffer.select_to(range.end);
+        }
+        buffer
+    }
+
     fn undo_trail(buffer: &mut TextBuffer) -> Vec<String> {
         let mut trail = Vec::new();
         while buffer.undo() {
@@ -620,284 +635,13 @@ mod tests {
         trail
     }
 
-    #[test]
-    fn typed_text_undoes_in_steps_that_break_at_a_space_following_a_word() {
-        for (input, expected) in [
-            ("hello", vec![""]),
-            ("hi there", vec!["hi", ""]),
-            ("a b c", vec!["a b", "a", ""]),
-            ("hi   x", vec!["hi", ""]),
-            ("  hi", vec![""]),
-        ] {
-            let mut buffer = typed(input);
-            assert_eq!(undo_trail(&mut buffer), expected, "input {input:?}");
-        }
+    fn shape(buffer: &TextBuffer) -> (&str, Range<usize>, bool) {
+        (
+            buffer.as_str(),
+            buffer.selected_range().clone(),
+            buffer.is_reversed(),
+        )
     }
-
-    #[test]
-    fn a_caret_aimed_past_the_text_or_inside_a_character_lands_on_a_boundary() {
-        for (text, target, expected) in [
-            ("ab", 2, 2),
-            ("ab", 3, 2),
-            ("ab", usize::MAX, 2),
-            ("", 1, 0),
-            ("a\u{e9}", 2, 1),
-            ("\u{1f600}", 3, 0),
-        ] {
-            let mut moved = loaded(text);
-            moved.move_to(target);
-            assert_eq!(moved.selection.range, expected..expected, "move {text:?}");
-
-            let mut extended = loaded(text);
-            extended.move_to(0);
-            extended.select_to(target);
-            assert_eq!(extended.selection.range, 0..expected, "extend {text:?}");
-        }
-    }
-
-    #[test]
-    fn typing_after_a_stale_caret_from_longer_text_appends_to_the_shortened_text() {
-        let mut buffer = loaded("a longer line");
-        let stale = buffer.cursor();
-        buffer.reset(Arc::from("hi"));
-
-        buffer.move_to(stale);
-        buffer.replace_in_utf16_range(None, "!");
-
-        assert_eq!(buffer.as_str(), "hi!");
-    }
-
-    #[test]
-    fn caret_navigation_closes_the_typing_group() {
-        let navigations: [BufferOp; 2] = [|b| b.move_to(2), |b| b.select_to(2)];
-        for navigate in navigations {
-            let mut buffer = typed("ab");
-            navigate(&mut buffer);
-            type_chars(&mut buffer, "c");
-            assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
-        }
-    }
-
-    #[test]
-    fn typing_after_an_undo_starts_a_new_step() {
-        let mut buffer = typed("ab cd");
-        buffer.undo();
-        type_chars(&mut buffer, "x");
-        assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
-    }
-
-    #[test]
-    fn consecutive_deletes_in_one_direction_undo_as_one_step() {
-        let deletes: [(DeleteOp, usize, &str); 2] = [
-            (TextBuffer::delete_backward, 5, "he"),
-            (TextBuffer::delete_forward, 0, "lo"),
-        ];
-        for (delete, caret, after_deletes) in deletes {
-            let mut buffer = loaded("hello");
-            buffer.move_to(caret);
-            for _ in 0..3 {
-                delete(&mut buffer);
-            }
-            assert_eq!(buffer.as_str(), after_deletes);
-            assert_eq!(undo_trail(&mut buffer), vec!["hello"]);
-        }
-    }
-
-    #[test]
-    fn switching_delete_direction_starts_a_new_step() {
-        let mut buffer = loaded("abcd");
-        buffer.move_to(2);
-        buffer.delete_backward();
-        buffer.delete_forward();
-        assert_eq!(undo_trail(&mut buffer), vec!["acd", "abcd"]);
-    }
-
-    #[test]
-    fn backspace_after_typing_starts_a_new_step() {
-        let mut buffer = typed("abc");
-        buffer.delete_backward();
-        assert_eq!(undo_trail(&mut buffer), vec!["abc", ""]);
-    }
-
-    #[test]
-    fn deleting_a_selection_is_its_own_step() {
-        let mut buffer = loaded("abcdef");
-        buffer.move_to(4);
-        buffer.select_to(2);
-        buffer.delete_backward();
-        buffer.delete_backward();
-        assert_eq!(undo_trail(&mut buffer), vec!["abef", "abcdef"]);
-    }
-
-    #[test]
-    fn undo_of_a_cut_restores_the_reversed_selection_that_was_cut() {
-        let mut buffer = loaded("abcdef");
-        buffer.move_to(4);
-        buffer.select_to(1);
-        buffer.insert("", EditKind::Standalone);
-        buffer.undo();
-        assert_eq!(
-            (
-                buffer.as_str(),
-                buffer.selected_range().clone(),
-                buffer.is_reversed()
-            ),
-            ("abcdef", 1..4, true)
-        );
-    }
-
-    #[test]
-    fn redo_restores_the_caret_from_after_the_edit() {
-        let mut buffer = loaded("xyz");
-        buffer.move_to(1);
-        type_chars(&mut buffer, "ab");
-        buffer.move_to(0);
-        buffer.undo();
-        assert_eq!(buffer.selected_range(), &(1..1));
-        buffer.redo();
-        assert_eq!(
-            (buffer.as_str(), buffer.selected_range().clone()),
-            ("xabyz", 3..3)
-        );
-    }
-
-    #[test]
-    fn a_new_edit_after_undo_discards_the_redo_history() {
-        let mut buffer = typed("ab");
-        buffer.undo();
-        type_chars(&mut buffer, "c");
-        assert!(!buffer.redo());
-        assert_eq!(buffer.as_str(), "c");
-    }
-
-    #[test]
-    fn reset_drops_history_and_puts_the_caret_at_the_end() {
-        let mut buffer = typed("ab cd");
-        buffer.undo();
-        buffer.reset(Arc::from("привіт"));
-        assert_eq!(
-            (
-                buffer.undo(),
-                buffer.redo(),
-                buffer.selected_range().clone()
-            ),
-            (false, false, 12..12)
-        );
-    }
-
-    #[test]
-    fn history_keeps_only_the_newest_edits_up_to_the_limit() {
-        for (edits, expected_undos) in [
-            (HISTORY_LIMIT - 1, HISTORY_LIMIT - 1),
-            (HISTORY_LIMIT, HISTORY_LIMIT),
-            (HISTORY_LIMIT + 1, HISTORY_LIMIT),
-        ] {
-            const LETTERS: [&str; 7] = ["a", "b", "c", "d", "e", "f", "g"];
-            let mut buffer = TextBuffer::default();
-            for i in 0..edits {
-                buffer.insert(LETTERS[i % LETTERS.len()], EditKind::Standalone);
-            }
-            let first_letter = buffer.as_str()[..1].to_string();
-            let undos = undo_trail(&mut buffer).len();
-            let survivor = if edits > HISTORY_LIMIT {
-                first_letter
-            } else {
-                String::new()
-            };
-            assert_eq!(
-                (undos, buffer.as_str()),
-                (expected_undos, survivor.as_str())
-            );
-        }
-    }
-
-    #[test]
-    fn an_edit_that_changes_nothing_writes_no_history_step() {
-        let mut buffer = typed("ab");
-        buffer.insert("", EditKind::Standalone);
-        assert_eq!(undo_trail(&mut buffer), vec![""]);
-    }
-
-    #[test]
-    fn an_empty_composition_keeps_the_previous_step_redo_caret() {
-        let mut buffer = typed("ab");
-        buffer.move_to(0);
-        buffer.replace_and_mark_in_utf16_range(None, "", Some(0..0));
-        buffer.undo();
-        buffer.redo();
-        assert_eq!(buffer.selected_range(), &(2..2));
-    }
-
-    #[test]
-    fn composition_selection_maps_utf16_offsets_into_non_ascii_text() {
-        let mut buffer = loaded("x");
-        buffer.replace_and_mark_in_utf16_range(None, "привіт", Some(2..3));
-        assert_eq!(
-            (
-                buffer.marked_range().cloned(),
-                buffer.selected_range().clone()
-            ),
-            (Some(1..13), 5..7)
-        );
-    }
-
-    #[test]
-    fn composition_updates_and_commit_undo_as_one_step() {
-        let mut buffer = TextBuffer::default();
-        buffer.replace_and_mark_in_utf16_range(None, "н", Some(1..1));
-        buffer.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
-        buffer.replace_in_utf16_range(None, "ніч");
-        assert_eq!(undo_trail(&mut buffer), vec![""]);
-    }
-
-    #[test]
-    fn commit_replaces_the_marked_range_and_clears_the_mark() {
-        let mut buffer = loaded("ab");
-        buffer.move_to(1);
-        buffer.replace_and_mark_in_utf16_range(None, "x", None);
-        buffer.replace_in_utf16_range(None, "yz");
-        assert_eq!(
-            (buffer.as_str(), buffer.marked_range(), buffer.cursor()),
-            ("ayzb", None, 3)
-        );
-    }
-
-    #[test]
-    fn discarding_removes_only_a_live_composition_and_reports_whether_there_was_one() {
-        let untouched: BufferOp = |_| {};
-        let empty_composition: BufferOp = |b| b.replace_and_mark_in_utf16_range(None, "", None);
-        let live_composition: BufferOp =
-            |b| b.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
-        let committed_composition: BufferOp = |b| {
-            b.replace_and_mark_in_utf16_range(None, "ні", None);
-            b.replace_in_utf16_range(None, "ніч");
-        };
-        for (label, prepare, expected) in [
-            ("nothing composed", untouched, (false, "ab", 1)),
-            ("empty composition", empty_composition, (false, "ab", 1)),
-            ("live composition", live_composition, (true, "ab", 1)),
-            (
-                "committed composition",
-                committed_composition,
-                (false, "aнічb", 7),
-            ),
-        ] {
-            let mut buffer = loaded("ab");
-            buffer.move_to(1);
-            prepare(&mut buffer);
-
-            let discarded = buffer.discard_marked();
-
-            assert_eq!(
-                (discarded, buffer.as_str(), buffer.cursor()),
-                expected,
-                "{label}"
-            );
-            assert_eq!(buffer.marked_range(), None, "{label}");
-        }
-    }
-
-    type BufferSetup = fn() -> TextBuffer;
 
     fn history_signature(
         buffer: &mut TextBuffer,
@@ -913,365 +657,703 @@ mod tests {
         (text, selection, reversed, undone, redone)
     }
 
+    mod undo_grouping {
+        use super::*;
+
+        #[rstest]
+        #[case::single_word("hello", &[""])]
+        #[case::two_words("hi there", &["hi", ""])]
+        #[case::three_words("a b c", &["a b", "a", ""])]
+        #[case::run_of_spaces("hi   x", &["hi", ""])]
+        #[case::leading_spaces("  hi", &[""])]
+        fn typing_breaks_at_space_after_word(#[case] input: &str, #[case] expected: &[&str]) {
+            let mut buffer = typed(input);
+
+            assert_eq!(undo_trail(&mut buffer), expected);
+        }
+
+        #[rstest]
+        #[case::move_to(|b: &mut TextBuffer| b.move_to(2))]
+        #[case::select_to(|b: &mut TextBuffer| b.select_to(2))]
+        fn caret_navigation_closes_typing_group(#[case] navigate: BufferOp) {
+            let mut buffer = typed("ab");
+            navigate(&mut buffer);
+            type_chars(&mut buffer, "c");
+
+            assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
+        }
+
+        #[test]
+        fn typing_after_undo_starts_new_step() {
+            let mut buffer = typed("ab cd");
+            buffer.undo();
+            type_chars(&mut buffer, "x");
+
+            assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
+        }
+
+        #[rstest]
+        #[case::backward(TextBuffer::delete_backward, 5, "he")]
+        #[case::forward(TextBuffer::delete_forward, 0, "lo")]
+        fn consecutive_deletes_undo_as_one_step(
+            #[case] delete: DeleteOp,
+            #[case] caret: usize,
+            #[case] after_deletes: &str,
+        ) {
+            let mut buffer = loaded("hello");
+            buffer.move_to(caret);
+            for _ in 0..3 {
+                delete(&mut buffer);
+            }
+
+            assert_eq!(
+                (buffer.as_str().to_string(), undo_trail(&mut buffer)),
+                (after_deletes.to_string(), vec!["hello".to_string()])
+            );
+        }
+
+        #[test]
+        fn switching_delete_direction_starts_new_step() {
+            let mut buffer = loaded("abcd");
+            buffer.move_to(2);
+            buffer.delete_backward();
+            buffer.delete_forward();
+
+            assert_eq!(undo_trail(&mut buffer), vec!["acd", "abcd"]);
+        }
+
+        #[test]
+        fn backspace_after_typing_starts_new_step() {
+            let mut buffer = typed("abc");
+            buffer.delete_backward();
+
+            assert_eq!(undo_trail(&mut buffer), vec!["abc", ""]);
+        }
+
+        #[test]
+        fn deleting_selection_is_own_step() {
+            let mut buffer = loaded("abcdef");
+            buffer.move_to(4);
+            buffer.select_to(2);
+            buffer.delete_backward();
+            buffer.delete_backward();
+
+            assert_eq!(undo_trail(&mut buffer), vec!["abef", "abcdef"]);
+        }
+
+        #[test]
+        fn edit_changing_nothing_writes_no_step() {
+            let mut buffer = typed("ab");
+            buffer.insert("", EditKind::Standalone);
+
+            assert_eq!(undo_trail(&mut buffer), vec![""]);
+        }
+
+        #[test]
+        fn composition_updates_undo_as_one_step_with_their_commit() {
+            let mut buffer = TextBuffer::default();
+            buffer.replace_and_mark_in_utf16_range(None, "н", Some(1..1));
+            buffer.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
+            buffer.replace_in_utf16_range(None, "ніч");
+
+            assert_eq!(undo_trail(&mut buffer), vec![""]);
+        }
+    }
+
+    mod caret_placement {
+        use super::*;
+
+        #[rstest]
+        #[case::at_end("ab", 2, 2)]
+        #[case::one_past_end("ab", 3, 2)]
+        #[case::far_past_end("ab", usize::MAX, 2)]
+        #[case::past_empty_text("", 1, 0)]
+        #[case::inside_two_byte_char("a\u{e9}", 2, 1)]
+        #[case::inside_four_byte_char("\u{1f600}", 3, 0)]
+        fn move_to_lands_on_char_boundary(
+            #[case] text: &str,
+            #[case] target: usize,
+            #[case] expected: usize,
+        ) {
+            let mut buffer = loaded(text);
+            buffer.move_to(target);
+
+            assert_eq!(buffer.selection.range, expected..expected);
+        }
+
+        #[rstest]
+        #[case::at_end("ab", 2, 2)]
+        #[case::one_past_end("ab", 3, 2)]
+        #[case::far_past_end("ab", usize::MAX, 2)]
+        #[case::past_empty_text("", 1, 0)]
+        #[case::inside_two_byte_char("a\u{e9}", 2, 1)]
+        #[case::inside_four_byte_char("\u{1f600}", 3, 0)]
+        fn select_to_lands_on_char_boundary(
+            #[case] text: &str,
+            #[case] target: usize,
+            #[case] expected: usize,
+        ) {
+            let mut buffer = loaded(text);
+            buffer.move_to(0);
+            buffer.select_to(target);
+
+            assert_eq!(buffer.selection.range, 0..expected);
+        }
+
+        #[test]
+        fn typing_at_stale_caret_appends_to_shortened_text() {
+            let mut buffer = loaded("a longer line");
+            let stale = buffer.cursor();
+            buffer.reset(Arc::from("hi"));
+
+            buffer.move_to(stale);
+            buffer.replace_in_utf16_range(None, "!");
+
+            assert_eq!(buffer.as_str(), "hi!");
+        }
+    }
+
+    mod undo {
+        use super::*;
+
+        #[test]
+        fn cut_restores_reversed_selection() {
+            let mut buffer = loaded("abcdef");
+            buffer.move_to(4);
+            buffer.select_to(1);
+            buffer.insert("", EditKind::Standalone);
+
+            buffer.undo();
+
+            assert_eq!(shape(&buffer), ("abcdef", 1..4, true));
+        }
+
+        #[test]
+        fn restores_caret_from_before_edit() {
+            let mut buffer = loaded("xyz");
+            buffer.move_to(1);
+            type_chars(&mut buffer, "ab");
+            buffer.move_to(0);
+
+            buffer.undo();
+
+            assert_eq!(buffer.selected_range(), &(1..1));
+        }
+    }
+
+    mod redo {
+        use super::*;
+
+        #[test]
+        fn restores_caret_from_after_edit() {
+            let mut buffer = loaded("xyz");
+            buffer.move_to(1);
+            type_chars(&mut buffer, "ab");
+            buffer.move_to(0);
+            buffer.undo();
+
+            buffer.redo();
+
+            assert_eq!(
+                (buffer.as_str(), buffer.selected_range().clone()),
+                ("xabyz", 3..3)
+            );
+        }
+
+        #[test]
+        fn new_edit_after_undo_discards_redo_history() {
+            let mut buffer = typed("ab");
+            buffer.undo();
+            type_chars(&mut buffer, "c");
+
+            assert_eq!((buffer.redo(), buffer.as_str()), (false, "c"));
+        }
+
+        #[test]
+        fn empty_composition_keeps_previous_step_caret() {
+            let mut buffer = typed("ab");
+            buffer.move_to(0);
+            buffer.replace_and_mark_in_utf16_range(None, "", Some(0..0));
+            buffer.undo();
+
+            buffer.redo();
+
+            assert_eq!(buffer.selected_range(), &(2..2));
+        }
+    }
+
     #[test]
-    fn discarding_a_composition_restores_text_selection_and_history_exactly() {
-        let fresh: BufferSetup = || {
+    fn reset_drops_history_with_caret_at_end() {
+        let mut buffer = typed("ab cd");
+        buffer.undo();
+
+        buffer.reset(Arc::from("привіт"));
+
+        assert_eq!(
+            (
+                buffer.undo(),
+                buffer.redo(),
+                buffer.selected_range().clone()
+            ),
+            (false, false, 12..12)
+        );
+    }
+
+    #[rstest]
+    #[case::one_under_limit(HISTORY_LIMIT - 1, HISTORY_LIMIT - 1, "")]
+    #[case::at_limit(HISTORY_LIMIT, HISTORY_LIMIT, "")]
+    #[case::one_over_limit(HISTORY_LIMIT + 1, HISTORY_LIMIT, "a")]
+    fn history_keeps_newest_edits_up_to_limit(
+        #[case] edits: usize,
+        #[case] expected_undos: usize,
+        #[case] survivor: &str,
+    ) {
+        const LETTERS: [&str; 7] = ["a", "b", "c", "d", "e", "f", "g"];
+        let mut buffer = TextBuffer::default();
+        for i in 0..edits {
+            buffer.insert(LETTERS[i % LETTERS.len()], EditKind::Standalone);
+        }
+
+        let undos = undo_trail(&mut buffer).len();
+
+        assert_eq!((undos, buffer.as_str()), (expected_undos, survivor));
+    }
+
+    mod composition {
+        use super::*;
+
+        #[test]
+        fn selection_maps_utf16_offsets_into_non_ascii_text() {
+            let mut buffer = loaded("x");
+
+            buffer.replace_and_mark_in_utf16_range(None, "привіт", Some(2..3));
+
+            assert_eq!(
+                (
+                    buffer.marked_range().cloned(),
+                    buffer.selected_range().clone()
+                ),
+                (Some(1..13), 5..7)
+            );
+        }
+
+        #[test]
+        fn commit_replaces_marked_range_clearing_mark() {
+            let mut buffer = loaded("ab");
+            buffer.move_to(1);
+            buffer.replace_and_mark_in_utf16_range(None, "x", None);
+
+            buffer.replace_in_utf16_range(None, "yz");
+
+            assert_eq!(
+                (buffer.as_str(), buffer.marked_range(), buffer.cursor()),
+                ("ayzb", None, 3)
+            );
+        }
+    }
+
+    mod discard_marked {
+        use super::*;
+
+        fn fresh() -> TextBuffer {
             let mut b = loaded("ab");
             b.move_to(1);
             b
-        };
-        let fresh_after_history: BufferSetup = || {
+        }
+
+        fn fresh_after_history() -> TextBuffer {
             let mut b = typed("ab");
             b.move_to(1);
             b
-        };
-        let merged_into_open_group: BufferSetup = || typed("ab");
-        let with_redo_pending: BufferSetup = || {
+        }
+
+        fn open_typing_group() -> TextBuffer {
+            typed("ab")
+        }
+
+        fn pending_redo() -> TextBuffer {
             let mut b = typed("ab cd");
             b.undo();
             b
-        };
-        let compose_once: BufferOp = |b| b.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
-        let compose_in_steps: BufferOp = |b| {
+        }
+
+        fn compose_once(b: &mut TextBuffer) {
+            b.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
+        }
+
+        fn compose_in_steps(b: &mut TextBuffer) {
             b.replace_and_mark_in_utf16_range(None, "н", Some(1..1));
             b.replace_and_mark_in_utf16_range(None, "ні", Some(2..2));
             b.replace_and_mark_in_utf16_range(None, "ніч", Some(3..3));
-        };
-        let no_composition: BufferOp = |_| {};
-        for (label, setup, compose, expected_discard) in [
-            ("fresh", fresh, compose_once, true),
-            ("after history", fresh_after_history, compose_once, true),
-            (
-                "open typing group",
-                merged_into_open_group,
-                compose_once,
-                true,
-            ),
-            ("pending redo", with_redo_pending, compose_once, true),
-            ("several updates", fresh, compose_in_steps, true),
-            (
-                "several updates in group",
-                merged_into_open_group,
-                compose_in_steps,
-                true,
-            ),
-            ("no composition", fresh_after_history, no_composition, false),
-        ] {
+        }
+
+        #[rstest]
+        #[case::nothing_composed(|_: &mut TextBuffer| {}, (false, "ab", 1))]
+        #[case::empty_composition(
+            |b: &mut TextBuffer| b.replace_and_mark_in_utf16_range(None, "", None),
+            (false, "ab", 1)
+        )]
+        #[case::live_composition(compose_once, (true, "ab", 1))]
+        #[case::committed_composition(
+            |b: &mut TextBuffer| {
+                b.replace_and_mark_in_utf16_range(None, "ні", None);
+                b.replace_in_utf16_range(None, "ніч");
+            },
+            (false, "aнічb", 7)
+        )]
+        fn removes_only_live_composition(
+            #[case] prepare: BufferOp,
+            #[case] expected: (bool, &str, usize),
+        ) {
+            let mut buffer = fresh();
+            prepare(&mut buffer);
+
+            let discarded = buffer.discard_marked();
+
+            assert_eq!(
+                (
+                    discarded,
+                    buffer.as_str(),
+                    buffer.cursor(),
+                    buffer.marked_range()
+                ),
+                (expected.0, expected.1, expected.2, None)
+            );
+        }
+
+        #[rstest]
+        #[case::fresh(fresh, compose_once, true)]
+        #[case::after_history(fresh_after_history, compose_once, true)]
+        #[case::open_typing_group(open_typing_group, compose_once, true)]
+        #[case::pending_redo(pending_redo, compose_once, true)]
+        #[case::several_updates(fresh, compose_in_steps, true)]
+        #[case::several_updates_in_group(open_typing_group, compose_in_steps, true)]
+        #[case::no_composition(fresh_after_history, |_: &mut TextBuffer| {}, false)]
+        fn restores_text_selection_history_exactly(
+            #[case] setup: BufferSetup,
+            #[case] compose: BufferOp,
+            #[case] expected_discard: bool,
+        ) {
             let expected = history_signature(&mut setup());
             let mut buffer = setup();
             compose(&mut buffer);
 
             let discarded = buffer.discard_marked();
 
-            assert_eq!(discarded, expected_discard, "{label}");
-            assert_eq!(history_signature(&mut buffer), expected, "{label}");
+            assert_eq!(
+                (discarded, history_signature(&mut buffer)),
+                (expected_discard, expected)
+            );
         }
     }
 
-    #[test]
-    fn out_of_bounds_utf16_ranges_are_clamped_to_the_text() {
-        for (range, expected) in [
-            (1..99, "aZ"),
-            (5..9, "abcZ"),
-            (Range { start: 3, end: 1 }, "aZbc"),
-        ] {
-            let mut buffer = loaded("abc");
-            buffer.replace_in_utf16_range(Some(range.clone()), "Z");
-            assert_eq!(buffer.as_str(), expected, "range {range:?}");
-        }
+    #[rstest]
+    #[case::end_past_text(1..99, "aZ")]
+    #[case::start_past_text(5..9, "abcZ")]
+    #[case::reversed(Range { start: 3, end: 1 }, "aZbc")]
+    fn out_of_bounds_utf16_range_clamps_to_text(
+        #[case] range: Range<usize>,
+        #[case] expected: &str,
+    ) {
+        let mut buffer = loaded("abc");
+
+        buffer.replace_in_utf16_range(Some(range), "Z");
+
+        assert_eq!(buffer.as_str(), expected);
     }
 
-    #[test]
-    fn newline_copies_the_space_and_tab_indent_before_the_caret() {
-        for (text, caret, expected, cursor) in [
-            ("  ab", 4, "  ab\n  ", 7),
-            ("  ab", 1, " \n  ab", 3),
-            ("  ab", 0, "\n  ab", 1),
-            ("ab", 2, "ab\n", 3),
-            ("\t\tx", 3, "\t\tx\n\t\t", 6),
-            (" \tx", 3, " \tx\n \t", 6),
-            ("a\n    b", 7, "a\n    b\n    ", 12),
-            ("  ab", 3, "  a\n  b", 6),
-            ("    ", 4, "    \n    ", 9),
-            (
-                "  \u{43f}\u{440}\u{438}",
-                8,
-                "  \u{43f}\u{440}\u{438}\n  ",
-                11,
-            ),
-            ("\u{3000}x", 4, "\u{3000}x\n", 5),
-        ] {
+    mod insert_newline_keeping_indent {
+        use super::*;
+
+        #[rstest]
+        #[case::after_indented_line("  ab", 4, "  ab\n  ", 7)]
+        #[case::inside_indent("  ab", 1, " \n  ab", 3)]
+        #[case::at_line_start("  ab", 0, "\n  ab", 1)]
+        #[case::unindented_line("ab", 2, "ab\n", 3)]
+        #[case::tab_indent("\t\tx", 3, "\t\tx\n\t\t", 6)]
+        #[case::mixed_space_tab_indent(" \tx", 3, " \tx\n \t", 6)]
+        #[case::second_line("a\n    b", 7, "a\n    b\n    ", 12)]
+        #[case::mid_line("  ab", 3, "  a\n  b", 6)]
+        #[case::whitespace_only_line("    ", 4, "    \n    ", 9)]
+        #[case::cyrillic_line("  \u{43f}\u{440}\u{438}", 8, "  \u{43f}\u{440}\u{438}\n  ", 11)]
+        #[case::ideographic_space_is_not_indent("\u{3000}x", 4, "\u{3000}x\n", 5)]
+        fn copies_space_tab_indent_before_caret(
+            #[case] text: &str,
+            #[case] caret: usize,
+            #[case] expected: &str,
+            #[case] cursor: usize,
+        ) {
             let mut buffer = loaded(text);
             buffer.move_to(caret);
+
             buffer.insert_newline_keeping_indent();
-            assert_eq!(
-                (buffer.as_str(), buffer.cursor()),
-                (expected, cursor),
-                "{text:?} at {caret}"
-            );
-        }
-    }
 
-    #[test]
-    fn newline_replaces_the_selection_and_takes_the_indent_from_its_start_line() {
-        for (text, select, reversed, expected) in [
-            ("  ab cd", 4..7, false, "  ab\n  "),
-            ("  ab cd", 4..7, true, "  ab\n  "),
-            ("  a\n    b", 2..8, false, "  \n  b"),
-            ("\tx\n  y", 5..6, false, "\tx\n  \n  "),
-        ] {
-            let mut buffer = loaded(text);
-            if reversed {
-                buffer.move_to(select.end);
-                buffer.select_to(select.start);
-            } else {
-                buffer.move_to(select.start);
-                buffer.select_to(select.end);
-            }
+            assert_eq!((buffer.as_str(), buffer.cursor()), (expected, cursor));
+        }
+
+        #[rstest]
+        #[case::forward_selection("  ab cd", 4..7, false, "  ab\n  ")]
+        #[case::reversed_selection("  ab cd", 4..7, true, "  ab\n  ")]
+        #[case::selection_across_lines("  a\n    b", 2..8, false, "  \n  b")]
+        #[case::selection_on_second_line("\tx\n  y", 5..6, false, "\tx\n  \n  ")]
+        fn replaces_selection_taking_indent_from_its_start_line(
+            #[case] text: &str,
+            #[case] select: Range<usize>,
+            #[case] reversed: bool,
+            #[case] expected: &str,
+        ) {
+            let mut buffer = selecting(text, select, reversed);
+
             buffer.insert_newline_keeping_indent();
-            assert_eq!(buffer.as_str(), expected, "{text:?} {select:?}");
+
+            assert_eq!(buffer.as_str(), expected);
+        }
+
+        #[test]
+        fn undoes_as_own_step() {
+            let mut buffer = typed("  ab");
+            buffer.insert_newline_keeping_indent();
+            type_chars(&mut buffer, "cd");
+
+            assert_eq!(undo_trail(&mut buffer), vec!["  ab\n  ", "  ab", ""]);
         }
     }
 
-    #[test]
-    fn newline_with_indent_undoes_as_its_own_single_step() {
-        let mut buffer = typed("  ab");
-        buffer.insert_newline_keeping_indent();
-        type_chars(&mut buffer, "cd");
-        assert_eq!(undo_trail(&mut buffer), vec!["  ab\n  ", "  ab", ""]);
-    }
+    mod indent {
+        use super::*;
 
-    fn selecting(text: &str, range: Range<usize>, reversed: bool) -> TextBuffer {
-        let mut buffer = loaded(text);
-        if reversed {
-            buffer.move_to(range.end);
-            buffer.select_to(range.start);
-        } else {
-            buffer.move_to(range.start);
-            buffer.select_to(range.end);
-        }
-        buffer
-    }
+        #[rstest]
+        #[case::two_lines("ab\ncd", 1..4, false, "  ab\n  cd", 3..8)]
+        #[case::two_lines_reversed("ab\ncd", 1..4, true, "  ab\n  cd", 3..8)]
+        #[case::whole_text("ab\ncd", 0..5, false, "  ab\n  cd", 0..9)]
+        #[case::ends_at_next_line_start("ab\ncd\nef", 0..6, false, "  ab\n  cd\nef", 0..10)]
+        #[case::only_newline_selected("ab\ncd", 2..3, false, "  ab\ncd", 4..5)]
+        #[case::inside_one_line("abc", 1..2, false, "  abc", 3..4)]
+        #[case::inside_one_line_reversed("abc", 1..2, true, "  abc", 3..4)]
+        #[case::ends_at_second_line_start("ab\ncd", 0..3, false, "  ab\ncd", 0..5)]
+        #[case::skips_empty_line("ab\n\ncd", 0..6, false, "  ab\n\n  cd", 0..10)]
+        #[case::cyrillic_lines(
+            "\u{43f}\u{440}\n\u{432}\u{456}",
+            2..7,
+            false,
+            "  \u{43f}\u{440}\n  \u{432}\u{456}",
+            4..11
+        )]
+        fn prefixes_touched_non_empty_lines_shifting_selection(
+            #[case] text: &str,
+            #[case] select: Range<usize>,
+            #[case] reversed: bool,
+            #[case] expected: &str,
+            #[case] remapped: Range<usize>,
+        ) {
+            let mut buffer = selecting(text, select, reversed);
 
-    fn shape(buffer: &TextBuffer) -> (&str, Range<usize>, bool) {
-        (
-            buffer.as_str(),
-            buffer.selected_range().clone(),
-            buffer.is_reversed(),
-        )
-    }
-
-    #[test]
-    fn indent_prefixes_each_non_empty_touched_line_and_moves_the_selection_with_it() {
-        for (text, select, reversed, expected, remapped) in [
-            ("ab\ncd", 1..4, false, "  ab\n  cd", 3..8),
-            ("ab\ncd", 1..4, true, "  ab\n  cd", 3..8),
-            ("ab\ncd", 0..5, false, "  ab\n  cd", 0..9),
-            ("ab\ncd\nef", 0..6, false, "  ab\n  cd\nef", 0..10),
-            ("ab\ncd", 2..3, false, "  ab\ncd", 4..5),
-            ("abc", 1..2, false, "  abc", 3..4),
-            ("abc", 1..2, true, "  abc", 3..4),
-            ("ab\ncd", 0..3, false, "  ab\ncd", 0..5),
-            ("ab\n\ncd", 0..6, false, "  ab\n\n  cd", 0..10),
-            (
-                "\u{43f}\u{440}\n\u{432}\u{456}",
-                2..7,
-                false,
-                "  \u{43f}\u{440}\n  \u{432}\u{456}",
-                4..11,
-            ),
-        ] {
-            let mut buffer = selecting(text, select.clone(), reversed);
             buffer.indent("  ");
-            assert_eq!(
-                shape(&buffer),
-                (expected, remapped, reversed),
-                "{text:?} {select:?}"
-            );
-        }
-    }
 
-    #[test]
-    fn outdent_removes_at_most_one_unit_or_one_leading_tab_from_each_touched_line() {
-        for (text, select, reversed, expected, remapped) in [
-            ("    a\n  b\n c\nd", 0..14, false, "  a\nb\nc\nd", 0..9),
-            ("  a\n  b", 1..7, true, "a\nb", 0..3),
-            ("\t\tx\n\ty", 0..6, false, "\tx\ny", 0..4),
-            ("  a\n  b", 0..4, false, "a\n  b", 0..2),
-            ("    ab", 6..6, false, "  ab", 4..4),
-            ("    ab", 1..1, false, "  ab", 0..0),
-            (" \tx", 3..3, false, "\tx", 2..2),
-            (
-                "  \u{43f}\u{440}\n  \u{432}\u{456}",
-                2..13,
-                false,
-                "\u{43f}\u{440}\n\u{432}\u{456}",
-                0..9,
-            ),
-        ] {
-            let mut buffer = selecting(text, select.clone(), reversed);
-            buffer.outdent("  ");
-            assert_eq!(
-                shape(&buffer),
-                (expected, remapped, reversed),
-                "{text:?} {select:?}"
-            );
+            assert_eq!(shape(&buffer), (expected, remapped, reversed));
         }
-    }
 
-    #[test]
-    fn reshaping_lines_that_need_no_change_leaves_the_text_and_history_untouched() {
-        let reshapes: [(BufferOp, &str, Range<usize>); 3] = [
-            (|b| b.outdent("  "), "ab\ncd", 0..5),
-            (|b| b.outdent("  "), "ab", 1..1),
-            (|b| b.indent("  "), "\n\n", 0..2),
-        ];
-        for (reshape, text, select) in reshapes {
-            let mut buffer = selecting(text, select.clone(), false);
-            reshape(&mut buffer);
-            let after = (buffer.as_str().to_string(), buffer.selected_range().clone());
-            assert_eq!(
-                (after, buffer.undo()),
-                ((text.to_string(), select), false),
-                "{text:?}"
-            );
+        #[rstest]
+        #[case::first_line("ab", 1..1, "a  b", 3)]
+        #[case::second_line("ab\ncd", 4..4, "ab\nc  d", 6)]
+        fn empty_selection_inserts_unit_at_caret(
+            #[case] text: &str,
+            #[case] select: Range<usize>,
+            #[case] expected: &str,
+            #[case] cursor: usize,
+        ) {
+            let mut buffer = selecting(text, select, false);
+
+            buffer.indent("  ");
+
+            assert_eq!((buffer.as_str(), buffer.cursor()), (expected, cursor));
         }
-    }
 
-    #[test]
-    fn block_indent_and_outdent_each_undo_as_one_step() {
-        let reshapes: [(BufferOp, &str); 2] = [
-            (|b| b.indent("  "), "ab\ncd\nef"),
-            (|b| b.outdent("  "), "  ab\n  cd\n  ef"),
-        ];
-        for (reshape, text) in reshapes {
+        #[test]
+        fn block_undoes_as_one_step() {
             let mut buffer = typed("x");
-            buffer.reset(Arc::from(text));
+            buffer.reset(Arc::from("ab\ncd\nef"));
             buffer.select_all();
-            reshape(&mut buffer);
-            assert_eq!(undo_trail(&mut buffer), vec![text], "{text:?}");
-        }
-    }
 
-    #[test]
-    fn undo_of_a_block_indent_restores_the_selection_and_redo_restores_the_shifted_one() {
-        let mut buffer = selecting("ab\ncd", 1..4, true);
-        buffer.indent("  ");
-        buffer.undo();
-        let undone = (
-            buffer.as_str().to_string(),
-            buffer.selected_range().clone(),
-            buffer.is_reversed(),
-        );
-        buffer.redo();
-        assert_eq!(
-            (undone, shape(&buffer)),
-            (
-                ("ab\ncd".to_string(), 1..4, true),
-                ("  ab\n  cd", 3..8, true)
-            )
-        );
-    }
-
-    #[test]
-    fn tab_with_an_empty_selection_inserts_the_unit_at_the_caret() {
-        for (text, select, expected, cursor) in
-            [("ab", 1..1, "a  b", 3), ("ab\ncd", 4..4, "ab\nc  d", 6)]
-        {
-            let mut buffer = selecting(text, select.clone(), false);
             buffer.indent("  ");
-            assert_eq!(
-                (buffer.as_str(), buffer.cursor()),
-                (expected, cursor),
-                "{text:?} {select:?}"
-            );
+
+            assert_eq!(undo_trail(&mut buffer), vec!["ab\ncd\nef"]);
+        }
+
+        #[test]
+        fn undo_restores_selection() {
+            let mut buffer = selecting("ab\ncd", 1..4, true);
+            buffer.indent("  ");
+
+            buffer.undo();
+
+            assert_eq!(shape(&buffer), ("ab\ncd", 1..4, true));
+        }
+
+        #[test]
+        fn redo_restores_shifted_selection() {
+            let mut buffer = selecting("ab\ncd", 1..4, true);
+            buffer.indent("  ");
+            buffer.undo();
+
+            buffer.redo();
+
+            assert_eq!(shape(&buffer), ("  ab\n  cd", 3..8, true));
         }
     }
 
-    #[test]
-    fn replacing_all_text_keeps_the_caret_line_number_and_byte_column_clamped_to_the_new_text() {
-        for (text, caret, replacement, expected) in [
-            ("ab\ncd\nef", 4, "x\nyyyy\nz", 3),
-            ("ab\ncdef", 5, "ab\ncd", 5),
-            ("ab\ncdef", 6, "ab\ncd", 5),
-            ("ab\ncdef", 7, "AB\nC", 4),
-            ("ab\ncd", 4, "\n\nab\ncd", 1),
-            ("a\nb\nc", 5, "xyz", 1),
-            ("a\nb\nc", 5, "x\nyz", 3),
-            ("abc", 2, "", 0),
-            ("", 0, "abc", 0),
-            ("x", 1, "  x\n  y", 1),
-            ("при\nвіт", 9, "x\nвіт!", 4),
-        ] {
+    mod outdent {
+        use super::*;
+
+        #[rstest]
+        #[case::uneven_indents("    a\n  b\n c\nd", 0..14, false, "  a\nb\nc\nd", 0..9)]
+        #[case::reversed_selection("  a\n  b", 1..7, true, "a\nb", 0..3)]
+        #[case::one_tab_per_line("\t\tx\n\ty", 0..6, false, "\tx\ny", 0..4)]
+        #[case::ends_at_second_line_start("  a\n  b", 0..4, false, "a\n  b", 0..2)]
+        #[case::caret_at_line_end("    ab", 6..6, false, "  ab", 4..4)]
+        #[case::caret_inside_removed_unit("    ab", 1..1, false, "  ab", 0..0)]
+        #[case::space_before_tab(" \tx", 3..3, false, "\tx", 2..2)]
+        #[case::cyrillic_lines(
+            "  \u{43f}\u{440}\n  \u{432}\u{456}",
+            2..13,
+            false,
+            "\u{43f}\u{440}\n\u{432}\u{456}",
+            0..9
+        )]
+        fn removes_at_most_one_unit_or_tab_per_touched_line(
+            #[case] text: &str,
+            #[case] select: Range<usize>,
+            #[case] reversed: bool,
+            #[case] expected: &str,
+            #[case] remapped: Range<usize>,
+        ) {
+            let mut buffer = selecting(text, select, reversed);
+
+            buffer.outdent("  ");
+
+            assert_eq!(shape(&buffer), (expected, remapped, reversed));
+        }
+
+        #[test]
+        fn block_undoes_as_one_step() {
+            let mut buffer = typed("x");
+            buffer.reset(Arc::from("  ab\n  cd\n  ef"));
+            buffer.select_all();
+
+            buffer.outdent("  ");
+
+            assert_eq!(undo_trail(&mut buffer), vec!["  ab\n  cd\n  ef"]);
+        }
+    }
+
+    #[rstest]
+    #[case::outdent_unindented_lines(|b: &mut TextBuffer| b.outdent("  "), "ab\ncd", 0..5)]
+    #[case::outdent_unindented_caret(|b: &mut TextBuffer| b.outdent("  "), "ab", 1..1)]
+    #[case::indent_empty_lines(|b: &mut TextBuffer| b.indent("  "), "\n\n", 0..2)]
+    fn reshape_needing_no_change_leaves_text_history_untouched(
+        #[case] reshape: BufferOp,
+        #[case] text: &str,
+        #[case] select: Range<usize>,
+    ) {
+        let mut buffer = selecting(text, select.clone(), false);
+
+        reshape(&mut buffer);
+
+        let after = (buffer.as_str().to_string(), buffer.selected_range().clone());
+        assert_eq!((after, buffer.undo()), ((text.to_string(), select), false));
+    }
+
+    mod replace_all_keeping_caret_line {
+        use super::*;
+
+        #[rstest]
+        #[case::same_line_count("ab\ncd\nef", 4, "x\nyyyy\nz", 3)]
+        #[case::column_at_new_line_end("ab\ncdef", 5, "ab\ncd", 5)]
+        #[case::column_one_past_new_line_end("ab\ncdef", 6, "ab\ncd", 5)]
+        #[case::column_far_past_new_line_end("ab\ncdef", 7, "AB\nC", 4)]
+        #[case::lines_added_above("ab\ncd", 4, "\n\nab\ncd", 1)]
+        #[case::caret_line_gone("a\nb\nc", 5, "xyz", 1)]
+        #[case::caret_line_past_new_last_line("a\nb\nc", 5, "x\nyz", 3)]
+        #[case::replaced_with_empty("abc", 2, "", 0)]
+        #[case::replacing_empty("", 0, "abc", 0)]
+        #[case::indented_replacement("x", 1, "  x\n  y", 1)]
+        #[case::cyrillic_columns("при\nвіт", 9, "x\nвіт!", 4)]
+        fn keeps_caret_line_with_column_clamped(
+            #[case] text: &str,
+            #[case] caret: usize,
+            #[case] replacement: &str,
+            #[case] expected: usize,
+        ) {
             let mut buffer = loaded(text);
             buffer.move_to(caret);
+
             buffer.replace_all_keeping_caret_line(replacement);
+
             assert_eq!(
                 (buffer.as_str(), buffer.selected_range().clone()),
-                (replacement, expected..expected),
-                "{text:?} at {caret} -> {replacement:?}"
+                (replacement, expected..expected)
             );
         }
-    }
 
-    #[test]
-    fn a_caret_column_inside_a_multibyte_char_of_the_new_text_snaps_back_to_its_start() {
-        for (caret, replacement, expected) in [
-            (1, "привіт", 0),
-            (2, "привіт", 2),
-            (3, "привіт", 2),
-            (2, "€x", 0),
-            (3, "€x", 3),
-            (4, "a🚀", 1),
-        ] {
+        #[rstest]
+        #[case::inside_first_cyrillic_char(1, "привіт", 0)]
+        #[case::on_second_cyrillic_char(2, "привіт", 2)]
+        #[case::inside_second_cyrillic_char(3, "привіт", 2)]
+        #[case::inside_euro_sign(2, "€x", 0)]
+        #[case::after_euro_sign(3, "€x", 3)]
+        #[case::inside_emoji(4, "a🚀", 1)]
+        fn column_inside_multibyte_char_snaps_to_its_start(
+            #[case] caret: usize,
+            #[case] replacement: &str,
+            #[case] expected: usize,
+        ) {
             let mut buffer = loaded("abcdef");
             buffer.move_to(caret);
+
             buffer.replace_all_keeping_caret_line(replacement);
-            assert_eq!(
-                buffer.cursor(),
-                expected,
-                "column {caret} into {replacement:?}"
-            );
-        }
-    }
 
-    #[test]
-    fn replacing_all_text_collapses_a_selection_to_the_line_and_column_of_its_caret_end() {
-        for (reversed, expected) in [(false, 6), (true, 1)] {
+            assert_eq!(buffer.cursor(), expected);
+        }
+
+        #[rstest]
+        #[case::forward(false, 6)]
+        #[case::reversed(true, 1)]
+        fn collapses_selection_to_its_caret_end(#[case] reversed: bool, #[case] expected: usize) {
             let mut buffer = selecting("ab\ncdef", 1..6, reversed);
+
             buffer.replace_all_keeping_caret_line("AB\nCDEF");
-            assert_eq!(
-                shape(&buffer),
-                ("AB\nCDEF", expected..expected, false),
-                "reversed {reversed}"
-            );
+
+            assert_eq!(shape(&buffer), ("AB\nCDEF", expected..expected, false));
         }
-    }
 
-    #[test]
-    fn replacing_all_text_after_typing_undoes_as_its_own_single_step() {
-        let mut buffer = typed("ab");
-        buffer.replace_all_keeping_caret_line("a b");
-        assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
-    }
+        #[test]
+        fn undoes_as_own_step_after_typing() {
+            let mut buffer = typed("ab");
 
-    #[test]
-    fn undo_of_a_full_replace_restores_the_selection_and_redo_restores_the_kept_caret() {
-        let mut buffer = selecting("ab\ncdef", 4..7, true);
-        buffer.replace_all_keeping_caret_line("ab\nCD");
-        buffer.undo();
-        let undone = (
-            buffer.as_str().to_string(),
-            buffer.selected_range().clone(),
-            buffer.is_reversed(),
-        );
-        buffer.redo();
-        assert_eq!(
-            (undone, shape(&buffer)),
-            (
-                ("ab\ncdef".to_string(), 4..7, true),
-                ("ab\nCD", 4..4, false)
-            )
-        );
+            buffer.replace_all_keeping_caret_line("a b");
+
+            assert_eq!(undo_trail(&mut buffer), vec!["ab", ""]);
+        }
+
+        #[test]
+        fn undo_restores_selection() {
+            let mut buffer = selecting("ab\ncdef", 4..7, true);
+            buffer.replace_all_keeping_caret_line("ab\nCD");
+
+            buffer.undo();
+
+            assert_eq!(shape(&buffer), ("ab\ncdef", 4..7, true));
+        }
+
+        #[test]
+        fn redo_restores_kept_caret() {
+            let mut buffer = selecting("ab\ncdef", 4..7, true);
+            buffer.replace_all_keeping_caret_line("ab\nCD");
+            buffer.undo();
+
+            buffer.redo();
+
+            assert_eq!(shape(&buffer), ("ab\nCD", 4..4, false));
+        }
     }
 }

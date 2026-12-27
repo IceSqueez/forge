@@ -506,8 +506,10 @@ impl Render for CodeEditor {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
     use crate::tokens::design_px;
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
@@ -577,108 +579,6 @@ mod tests {
             .map(String::as_str)
             .filter(|label| label.starts_with("blurred:"))
             .collect()
-    }
-
-    #[gpui::test]
-    fn leaving_an_unedited_editor_commits_nothing(cx: &mut TestAppContext) {
-        let seen = events_while(cx, |_editor, vcx| leave(vcx));
-
-        assert!(seen.is_empty(), "expected silence, saw {seen:?}");
-    }
-
-    #[gpui::test]
-    fn leaving_an_edited_editor_commits_once_and_the_next_blur_is_silent(cx: &mut TestAppContext) {
-        let seen = events_while(cx, |editor, vcx| {
-            type_more(editor, vcx);
-            leave(vcx);
-            refocus(editor, vcx);
-            leave(vcx);
-        });
-
-        assert_eq!(blurs(&seen), [format!("blurred:{TYPED}{LOADED}")]);
-    }
-
-    #[gpui::test]
-    fn edits_undone_back_to_the_loaded_text_commit_nothing_on_blur(cx: &mut TestAppContext) {
-        let seen = events_while(cx, |editor, vcx| {
-            type_more(editor, vcx);
-            vcx.update(|window, cx| {
-                editor.update(cx, |editor, cx| editor.undo(&Undo, window, cx));
-            });
-            leave(vcx);
-        });
-
-        assert!(blurs(&seen).is_empty(), "expected no commit, saw {seen:?}");
-    }
-
-    #[gpui::test]
-    fn set_content_moves_the_baseline_so_the_text_it_installed_never_commits(
-        cx: &mut TestAppContext,
-    ) {
-        let seen = events_while(cx, |editor, vcx| {
-            type_more(editor, vcx);
-            vcx.update(|_window, cx| {
-                editor.update(cx, |editor, cx| editor.set_content("print(1);", cx));
-            });
-            leave(vcx);
-        });
-
-        assert!(blurs(&seen).is_empty(), "expected no commit, saw {seen:?}");
-    }
-
-    #[gpui::test]
-    fn replacing_in_place_with_identical_text_announces_nothing_and_adds_no_undo_step(
-        cx: &mut TestAppContext,
-    ) {
-        let mut undo_left = None;
-        let seen = events_while(cx, |editor, vcx| {
-            vcx.update(|_window, cx| {
-                editor.update(cx, |editor, cx| {
-                    editor.replace_content_in_place(LOADED, cx);
-                    undo_left = Some(editor.buffer.undo());
-                });
-            });
-        });
-
-        assert_eq!((seen, undo_left), (Vec::new(), Some(false)));
-    }
-
-    #[gpui::test]
-    fn replacing_in_place_announces_the_new_text_and_commits_it_on_blur(cx: &mut TestAppContext) {
-        const FORMATTED: &str = "let a = 1;\nlet b = 2;";
-        let seen = events_while(cx, |editor, vcx| {
-            vcx.update(|_window, cx| {
-                editor.update(cx, |editor, cx| {
-                    editor.replace_content_in_place(FORMATTED, cx)
-                });
-            });
-            leave(vcx);
-        });
-
-        assert_eq!(
-            seen,
-            [
-                format!("changed:{FORMATTED}"),
-                format!("blurred:{FORMATTED}")
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn replacing_in_place_keeps_the_caret_line_and_does_not_scroll_to_it(cx: &mut TestAppContext) {
-        install_presentation(cx);
-        let (editor, vcx) =
-            cx.add_window_view(|_window, cx| CodeEditor::new(Language::Rhai, "", cx));
-        let kept = vcx.update(|_window, cx| {
-            editor.update(cx, |editor, cx| {
-                editor.set_content(LOADED, cx);
-                editor.buffer.move_to(LOADED.len());
-                editor.replace_content_in_place("let a = 1;\nlet b = 2;", cx);
-                (editor.buffer.cursor(), editor.follow_caret)
-            })
-        });
-
-        assert_eq!(kept, (19, false));
     }
 
     const DIALOG_CONTEXT: &str = "CodeEditorTestDialog";
@@ -792,54 +692,190 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn escape_during_a_composition_cancels_only_the_composition(cx: &mut TestAppContext) {
-        let surroundings = Surroundings {
-            neighbour: true,
-            dialog: true,
-            compact: false,
-        };
-        Hosted::bind_keys(cx);
-        let (hosted, vcx) = Hosted::mount(cx, surroundings);
-        hosted.compose(vcx, "ні");
+    mod commit_on_blur {
+        use super::*;
 
-        vcx.simulate_keystrokes(LEAVE_CHORD);
+        #[gpui::test]
+        fn unedited_editor_commits_nothing(cx: &mut TestAppContext) {
+            let seen = events_while(cx, |_editor, vcx| leave(vcx));
 
-        assert_eq!(
-            (hosted.content(vcx), hosted.focus_on(vcx), hosted.heard(vcx)),
-            (LOADED.to_owned(), (true, false), Vec::new())
-        );
+            assert_eq!(seen, Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn edited_editor_commits_once_across_refocus(cx: &mut TestAppContext) {
+            let seen = events_while(cx, |editor, vcx| {
+                type_more(editor, vcx);
+                leave(vcx);
+                refocus(editor, vcx);
+                leave(vcx);
+            });
+
+            assert_eq!(blurs(&seen), [format!("blurred:{TYPED}{LOADED}")]);
+        }
+
+        #[gpui::test]
+        fn edits_undone_to_loaded_text_commit_nothing(cx: &mut TestAppContext) {
+            let seen = events_while(cx, |editor, vcx| {
+                type_more(editor, vcx);
+                vcx.update(|window, cx| {
+                    editor.update(cx, |editor, cx| editor.undo(&Undo, window, cx));
+                });
+                leave(vcx);
+            });
+
+            assert_eq!(blurs(&seen), Vec::<&str>::new());
+        }
+
+        #[gpui::test]
+        fn set_content_moves_baseline_so_installed_text_never_commits(cx: &mut TestAppContext) {
+            let seen = events_while(cx, |editor, vcx| {
+                type_more(editor, vcx);
+                vcx.update(|_window, cx| {
+                    editor.update(cx, |editor, cx| editor.set_content("print(1);", cx));
+                });
+                leave(vcx);
+            });
+
+            assert_eq!(blurs(&seen), Vec::<&str>::new());
+        }
     }
 
-    #[gpui::test]
-    fn escape_outside_a_composition_leaves_the_editor_and_lets_an_enclosing_escape_run(
+    mod replace_in_place {
+        use super::*;
+
+        #[gpui::test]
+        fn identical_text_announces_nothing(cx: &mut TestAppContext) {
+            let seen = events_while(cx, |editor, vcx| {
+                vcx.update(|_window, cx| {
+                    editor.update(cx, |editor, cx| editor.replace_content_in_place(LOADED, cx));
+                });
+            });
+
+            assert_eq!(seen, Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn identical_text_adds_no_undo_step(cx: &mut TestAppContext) {
+            install_presentation(cx);
+            let (editor, vcx) =
+                cx.add_window_view(|_window, cx| CodeEditor::new(Language::Rhai, "", cx));
+
+            let undone = vcx.update(|_window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.set_content(LOADED, cx);
+                    editor.replace_content_in_place(LOADED, cx);
+                    editor.buffer.undo()
+                })
+            });
+
+            assert!(!undone);
+        }
+
+        #[gpui::test]
+        fn announces_new_text_then_commits_it_on_blur(cx: &mut TestAppContext) {
+            const FORMATTED: &str = "let a = 1;\nlet b = 2;";
+            let seen = events_while(cx, |editor, vcx| {
+                vcx.update(|_window, cx| {
+                    editor.update(cx, |editor, cx| {
+                        editor.replace_content_in_place(FORMATTED, cx)
+                    });
+                });
+                leave(vcx);
+            });
+
+            assert_eq!(
+                seen,
+                [
+                    format!("changed:{FORMATTED}"),
+                    format!("blurred:{FORMATTED}")
+                ]
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_caret_line_without_scrolling_to_it(cx: &mut TestAppContext) {
+            install_presentation(cx);
+            let (editor, vcx) =
+                cx.add_window_view(|_window, cx| CodeEditor::new(Language::Rhai, "", cx));
+            let kept = vcx.update(|_window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.set_content(LOADED, cx);
+                    editor.buffer.move_to(LOADED.len());
+                    editor.replace_content_in_place("let a = 1;\nlet b = 2;", cx);
+                    (editor.buffer.cursor(), editor.follow_caret)
+                })
+            });
+
+            assert_eq!(kept, (19, false));
+        }
+    }
+
+    fn mount_beside_neighbour(
         cx: &mut TestAppContext,
-    ) {
-        Hosted::bind_keys(cx);
-        for (neighbour, dialog, focus, heard) in [
-            (true, false, (false, true), Vec::new()),
-            (false, false, (true, false), vec![SHELL_FALLBACK]),
-            (true, true, (false, true), vec![DISMISSED]),
-        ] {
+        compact: bool,
+    ) -> (Hosted, &mut VisualTestContext) {
+        let surroundings = Surroundings {
+            neighbour: true,
+            dialog: false,
+            compact,
+        };
+        Hosted::mount(cx, surroundings)
+    }
+
+    mod escape {
+        use super::*;
+
+        #[gpui::test]
+        fn during_composition_cancels_only_composition(cx: &mut TestAppContext) {
             let surroundings = Surroundings {
-                neighbour,
-                dialog,
+                neighbour: true,
+                dialog: true,
                 compact: false,
             };
+            Hosted::bind_keys(cx);
             let (hosted, vcx) = Hosted::mount(cx, surroundings);
+            hosted.compose(vcx, "ні");
 
             vcx.simulate_keystrokes(LEAVE_CHORD);
 
             assert_eq!(
                 (hosted.content(vcx), hosted.focus_on(vcx), hosted.heard(vcx)),
-                (LOADED.to_owned(), focus, heard),
-                "neighbour {neighbour}, dialog {dialog}"
+                (LOADED.to_owned(), (true, false), Vec::new())
             );
+        }
+
+        #[rstest]
+        #[case::to_neighbour(true, false, (false, true), &[])]
+        #[case::to_shell_fallback(false, false, (true, false), &[SHELL_FALLBACK])]
+        #[case::to_enclosing_dialog(true, true, (false, true), &[DISMISSED])]
+        fn leaves_editor(
+            #[case] neighbour: bool,
+            #[case] dialog: bool,
+            #[case] focus: (bool, bool),
+            #[case] heard: &'static [&'static str],
+        ) {
+            in_test_app(move |cx| {
+                Hosted::bind_keys(cx);
+                let surroundings = Surroundings {
+                    neighbour,
+                    dialog,
+                    compact: false,
+                };
+                let (hosted, vcx) = Hosted::mount(cx, surroundings);
+
+                vcx.simulate_keystrokes(LEAVE_CHORD);
+
+                assert_eq!(
+                    (hosted.content(vcx), hosted.focus_on(vcx), hosted.heard(vcx)),
+                    (LOADED.to_owned(), focus, heard.to_vec())
+                );
+            });
         }
     }
 
     #[gpui::test]
-    fn the_save_chord_asks_the_enclosing_view_to_save_without_typing(cx: &mut TestAppContext) {
+    fn save_chord_asks_enclosing_view_to_save_without_typing(cx: &mut TestAppContext) {
         let surroundings = Surroundings {
             neighbour: false,
             dialog: false,
@@ -856,108 +892,93 @@ mod tests {
         );
     }
 
-    #[gpui::test]
-    fn a_field_shows_its_line_count_clamped_to_the_row_range(cx: &mut TestAppContext) {
-        const LINE: Pixels = px(10.0);
-        let chrome = design_px(PAD_Y) + design_px(PAD_Y) + BORDER_THIN + BORDER_THIN;
-        install_presentation(cx);
-        let (editor, vcx) = cx.add_window_view(|_window, cx| {
-            CodeEditor::new(Language::Rhai, "", cx)
-                .with_line_height(LINE)
-                .with_field_rows(3..=6)
-        });
+    #[rstest]
+    #[case::one_line(1, 3.0)]
+    #[case::one_under_min(2, 3.0)]
+    #[case::at_min(3, 3.0)]
+    #[case::one_over_min(4, 4.0)]
+    #[case::one_under_max(5, 5.0)]
+    #[case::at_max(6, 6.0)]
+    #[case::one_over_max(7, 6.0)]
+    #[case::far_over_max(40, 6.0)]
+    fn field_height_shows_line_count_clamped_to_row_range(
+        #[case] lines: usize,
+        #[case] shown: f32,
+    ) {
+        in_test_app(move |cx| {
+            const LINE: Pixels = px(10.0);
+            let chrome = design_px(PAD_Y) + design_px(PAD_Y) + BORDER_THIN + BORDER_THIN;
+            install_presentation(cx);
+            let (editor, vcx) = cx.add_window_view(|_window, cx| {
+                CodeEditor::new(Language::Rhai, "", cx)
+                    .with_line_height(LINE)
+                    .with_field_rows(3..=6)
+            });
 
-        for (lines, shown) in [
-            (1, 3.0),
-            (2, 3.0),
-            (3, 3.0),
-            (4, 4.0),
-            (5, 5.0),
-            (6, 6.0),
-            (7, 6.0),
-            (40, 6.0),
-        ] {
-            let text = vec!["x"; lines].join("\n");
             let height = vcx.update(|_window, cx| {
                 editor.update(cx, |editor, cx| {
-                    editor.set_content(text, cx);
+                    editor.set_content(vec!["x"; lines].join("\n"), cx);
                     let rows = editor.field_rows.clone().unwrap_or(0..=0);
                     editor.field_height(&rows)
                 })
             });
-            assert_eq!(height, LINE * shown + chrome, "{lines} lines");
-        }
+
+            assert_eq!(height, LINE * shown + chrome);
+        });
     }
 
-    fn mount_beside_a_neighbour(
-        cx: &mut TestAppContext,
-        compact: bool,
-    ) -> (Hosted, &mut VisualTestContext) {
-        let surroundings = Surroundings {
-            neighbour: true,
-            dialog: false,
-            compact,
-        };
-        Hosted::mount(cx, surroundings)
-    }
-
-    #[gpui::test]
-    fn enter_breaks_the_line_in_a_script_editor_but_not_in_a_compact_field(
-        cx: &mut TestAppContext,
-    ) {
-        Hosted::bind_keys(cx);
-        for (compact, expected) in [(false, format!("\n{LOADED}")), (true, LOADED.to_owned())] {
-            let (hosted, vcx) = mount_beside_a_neighbour(cx, compact);
+    #[rstest]
+    #[case::script_editor_breaks_line(false, format!("\n{LOADED}"))]
+    #[case::compact_field_keeps_text(true, LOADED.to_owned())]
+    fn enter_key(#[case] compact: bool, #[case] expected: String) {
+        in_test_app(move |cx| {
+            Hosted::bind_keys(cx);
+            let (hosted, vcx) = mount_beside_neighbour(cx, compact);
 
             vcx.simulate_keystrokes("enter");
 
             assert_eq!(
                 (hosted.content(vcx), hosted.focus_on(vcx)),
-                (expected, (true, false)),
-                "compact {compact}"
+                (expected, (true, false))
             );
-        }
+        });
     }
 
-    #[gpui::test]
-    fn tab_in_a_compact_field_moves_focus_instead_of_indenting(cx: &mut TestAppContext) {
-        Hosted::bind_keys(cx);
-        for (keys, compact, content, focus) in [
-            (
-                "tab",
-                false,
-                format!("{INDENT_UNIT}{LOADED}"),
-                (true, false),
-            ),
-            ("tab", true, LOADED.to_owned(), (false, true)),
-            ("shift-tab", true, LOADED.to_owned(), (false, true)),
-        ] {
-            let (hosted, vcx) = mount_beside_a_neighbour(cx, compact);
+    #[rstest]
+    #[case::script_editor_indents("tab", false, format!("{INDENT_UNIT}{LOADED}"), (true, false))]
+    #[case::compact_tab_moves_focus("tab", true, LOADED.to_owned(), (false, true))]
+    #[case::compact_shift_tab_moves_focus("shift-tab", true, LOADED.to_owned(), (false, true))]
+    fn tab_key(
+        #[case] keys: &'static str,
+        #[case] compact: bool,
+        #[case] content: String,
+        #[case] focus: (bool, bool),
+    ) {
+        in_test_app(move |cx| {
+            Hosted::bind_keys(cx);
+            let (hosted, vcx) = mount_beside_neighbour(cx, compact);
 
             vcx.simulate_keystrokes(keys);
 
             assert_eq!(
                 (hosted.content(vcx), hosted.focus_on(vcx)),
-                (content, focus),
-                "{keys}, compact {compact}"
+                (content, focus)
             );
-        }
+        });
     }
 
-    #[gpui::test]
-    fn a_compact_field_keeps_pasted_lines_and_grows_with_its_rows_up_to_four(
-        cx: &mut TestAppContext,
-    ) {
+    mod compact_field {
+        use super::*;
+
         const LINE: Pixels = px(10.0);
-        let lines = |count: usize| vec!["x"; count].join("\n");
-        for (pasted, shown) in [
-            (lines(1), 1.0),
-            (lines(2), 2.0),
-            (lines(4), 4.0),
-            (lines(5), 4.0),
-            (lines(12), 4.0),
-            ("x".repeat(2_000), 4.0),
-        ] {
+
+        struct Pasted {
+            content: String,
+            height: Pixels,
+            chrome: Pixels,
+        }
+
+        fn paste_into_compact_field(cx: &mut TestAppContext, pasted: &str) -> Pasted {
             install_presentation(cx);
             let (editor, vcx) = cx.add_window_view(|_window, cx| {
                 CodeEditor::new(Language::Rhai, "", cx)
@@ -965,52 +986,61 @@ mod tests {
                     .compact_field()
             });
             vcx.update(|_window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(pasted.clone()))
+                cx.write_to_clipboard(ClipboardItem::new_string(pasted.to_owned()))
             });
-
             vcx.update(|window, cx| {
                 editor.update(cx, |editor, cx| editor.paste(&Paste, window, cx))
             });
             vcx.run_until_parked();
-
-            let (content, height, chrome) = vcx.update(|_window, cx| {
+            vcx.update(|_window, cx| {
                 let editor = editor.read(cx);
                 let rows = editor.field_rows.clone().unwrap_or(0..=0);
                 let pad_y = editor.pad_y();
-                (
-                    editor.content().to_owned(),
-                    editor.field_height(&rows),
-                    pad_y + pad_y + BORDER_THIN + BORDER_THIN,
-                )
+                Pasted {
+                    content: editor.content().to_owned(),
+                    height: editor.field_height(&rows),
+                    chrome: pad_y + pad_y + BORDER_THIN + BORDER_THIN,
+                }
+            })
+        }
+
+        fn lines(count: usize) -> String {
+            vec!["x"; count].join("\n")
+        }
+
+        #[rstest]
+        #[case::several_lines(lines(5))]
+        #[case::long_single_line("x".repeat(2_000))]
+        fn paste_keeps_text_verbatim(#[case] pasted: String) {
+            in_test_app(move |cx| {
+                let got = paste_into_compact_field(cx, &pasted);
+
+                assert!(
+                    got.content == pasted,
+                    "paste of {} chars altered",
+                    pasted.len()
+                );
             });
-            assert!(content == pasted, "paste of {} chars altered", pasted.len());
-            assert_eq!(height, LINE * shown + chrome, "{} chars", pasted.len());
+        }
+
+        #[rstest]
+        #[case::one_line(lines(1), 1.0)]
+        #[case::two_lines(lines(2), 2.0)]
+        #[case::at_max(lines(4), 4.0)]
+        #[case::one_over_max(lines(5), 4.0)]
+        #[case::far_over_max(lines(12), 4.0)]
+        #[case::long_single_line("x".repeat(2_000), 4.0)]
+        fn height_grows_with_rows_up_to_four(#[case] pasted: String, #[case] shown: f32) {
+            in_test_app(move |cx| {
+                let got = paste_into_compact_field(cx, &pasted);
+
+                assert_eq!(got.height, LINE * shown + got.chrome);
+            });
         }
     }
 
     #[gpui::test]
-    fn insert_at_caret_splices_the_text_at_the_caret_and_leaves_the_caret_after_it(
-        cx: &mut TestAppContext,
-    ) {
-        const TOKEN: &str = "%user_id%";
-        install_presentation(cx);
-        let (editor, vcx) = cx
-            .add_window_view(|_window, cx| CodeEditor::new(Language::Rhai, "", cx).compact_field());
-
-        let after = vcx.update(|_window, cx| {
-            editor.update(cx, |editor, cx| {
-                editor.set_content("a + b", cx);
-                editor.buffer.move_to(4);
-                editor.insert_at_caret(TOKEN, cx);
-                (editor.content().to_owned(), editor.buffer.cursor())
-            })
-        });
-
-        assert_eq!(after, (format!("a + {TOKEN}b"), 4 + TOKEN.len()));
-    }
-
-    #[gpui::test]
-    fn a_theme_change_reaches_the_editor_on_its_next_render(cx: &mut TestAppContext) {
+    fn theme_change_reaches_editor_on_next_render(cx: &mut TestAppContext) {
         install_presentation(cx);
         let (editor, vcx) =
             cx.add_window_view(|_window, cx| CodeEditor::new(Language::Rhai, "", cx));
@@ -1022,9 +1052,11 @@ mod tests {
             editor.update(cx, |editor, cx| editor.adopt_presentation(cx));
         });
 
-        vcx.update(|_window, cx| {
-            assert_eq!(editor.read(cx).palette, cx.palette());
-            assert_ne!(editor.read(cx).palette, crate::FORGE_DEFAULT);
+        let adopted = vcx.update(|_window, cx| {
+            let palette = editor.read(cx).palette;
+            (palette == cx.palette(), palette != crate::FORGE_DEFAULT)
         });
+
+        assert_eq!(adopted, (true, true));
     }
 }

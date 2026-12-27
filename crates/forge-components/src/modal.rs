@@ -464,49 +464,57 @@ mod tests {
         vcx.run_until_parked();
     }
 
-    #[gpui::test]
-    fn a_self_scrolling_body_leaves_the_wheel_to_its_one_inner_scroller(cx: &mut TestAppContext) {
-        let (inner, vcx) = mount(cx, Body::OneInnerScroller);
-        let before = painted(vcx, SCROLLER);
+    mod self_scrolling_body {
+        use super::*;
 
-        wheel_down_over(vcx, SCROLLER);
+        #[gpui::test]
+        fn leaves_wheel_to_its_inner_scroller(cx: &mut TestAppContext) {
+            let (inner, vcx) = mount(cx, Body::OneInnerScroller);
+            let before = painted(vcx, SCROLLER);
 
-        assert_eq!(inner.offset().y, WHEEL_STEP);
-        assert_eq!(painted(vcx, SCROLLER), before);
+            wheel_down_over(vcx, SCROLLER);
+
+            assert_eq!(inner.offset().y, WHEEL_STEP);
+            assert_eq!(painted(vcx, SCROLLER), before);
+        }
+
+        #[gpui::test]
+        fn fits_scroller_above_footer(cx: &mut TestAppContext) {
+            let (_, vcx) = mount(cx, Body::OneInnerScroller);
+
+            let scroller = painted(vcx, SCROLLER);
+            let footer = painted(vcx, FOOTER);
+            let window_height = vcx.update(|window, _| window.viewport_size().height);
+
+            assert!(
+                scroller.bottom() <= footer.top(),
+                "{scroller:?} / {footer:?}"
+            );
+            assert!(footer.bottom() <= window_height, "{footer:?}");
+        }
+
+        #[gpui::test]
+        fn never_scrolls_rigid_content(cx: &mut TestAppContext) {
+            let (_, vcx) = mount(cx, Body::RigidInSelfScrolling);
+            let before = painted(vcx, CONTENT);
+
+            wheel_down_over(vcx, CONTENT);
+
+            assert_eq!(painted(vcx, CONTENT), before);
+        }
     }
 
-    #[gpui::test]
-    fn a_self_scrolling_body_fits_its_scroller_above_the_footer(cx: &mut TestAppContext) {
-        let (_, vcx) = mount(cx, Body::OneInnerScroller);
+    mod ordinary_body {
+        use super::*;
 
-        let scroller = painted(vcx, SCROLLER);
-        let footer = painted(vcx, FOOTER);
-        let window_height = vcx.update(|window, _| window.viewport_size().height);
+        #[gpui::test]
+        fn scrolls_content_taller_than_window(cx: &mut TestAppContext) {
+            let (_, vcx) = mount(cx, Body::RigidInOrdinary);
+            let before = painted(vcx, CONTENT);
 
-        assert!(
-            scroller.bottom() <= footer.top(),
-            "{scroller:?} / {footer:?}"
-        );
-        assert!(footer.bottom() <= window_height, "{footer:?}");
-    }
+            wheel_down_over(vcx, CONTENT);
 
-    #[gpui::test]
-    fn a_self_scrolling_body_is_never_a_second_scroller(cx: &mut TestAppContext) {
-        let (_, vcx) = mount(cx, Body::RigidInSelfScrolling);
-        let before = painted(vcx, CONTENT);
-
-        wheel_down_over(vcx, CONTENT);
-
-        assert_eq!(painted(vcx, CONTENT), before);
-    }
-
-    #[gpui::test]
-    fn an_ordinary_body_scrolls_content_taller_than_the_window(cx: &mut TestAppContext) {
-        let (_, vcx) = mount(cx, Body::RigidInOrdinary);
-        let before = painted(vcx, CONTENT);
-
-        wheel_down_over(vcx, CONTENT);
-
-        assert_eq!(painted(vcx, CONTENT).top(), before.top() + WHEEL_STEP);
+            assert_eq!(painted(vcx, CONTENT).top(), before.top() + WHEEL_STEP);
+        }
     }
 }

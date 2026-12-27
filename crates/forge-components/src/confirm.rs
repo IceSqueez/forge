@@ -327,21 +327,30 @@ impl RenderOnce for ConfirmModal {
 mod tests {
     use std::cell::Cell;
 
+    use rstest::rstest;
+
     use gpui::{
         Bounds, Context, Entity, Keystroke, Render, TestAppContext, VisualTestContext, actions,
     };
 
     use super::*;
+
     use crate::overlay::overlay;
+
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
     use crate::tokens::design_px;
 
     actions!(confirm_tests, [Activate]);
 
     const LIST_CONTEXT: &str = "ConfirmTestList";
+
     const CARD_SLOT: &str = "confirm-test-card";
+
     const TALL_HINT_LINE: &str = "esc to cancel\n";
+
     const TALL_HINT_LINES: usize = 12;
 
     fn assert_same_hue(got: Rgba, want: Rgba) {
@@ -351,15 +360,11 @@ mod tests {
         assert_eq!(got.a, want.a, "alpha channel");
     }
 
-    #[test]
-    fn tone_resolves_to_its_severity_palette_field() {
-        let p = &FORGE_DEFAULT;
-        for (tone, want) in [
-            (ConfirmTone::Destructive, p.danger),
-            (ConfirmTone::Warning, p.warning),
-        ] {
-            assert_same_hue(tone.accent(p), want);
-        }
+    #[rstest]
+    #[case::destructive(ConfirmTone::Destructive, FORGE_DEFAULT.danger)]
+    #[case::warning(ConfirmTone::Warning, FORGE_DEFAULT.warning)]
+    fn tone_accent_matches_severity_palette_field(#[case] tone: ConfirmTone, #[case] want: Rgba) {
+        assert_same_hue(tone.accent(&FORGE_DEFAULT), want);
     }
 
     #[derive(Default)]
@@ -491,100 +496,98 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn enter_inside_a_list_confirms_once_and_never_activates_the_list(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
+    mod enter {
+        use super::*;
 
-        rig.press("enter");
+        #[gpui::test]
+        fn confirms_once_without_activating_list(cx: &mut TestAppContext) {
+            let mut rig = open(cx, CONFIRMING);
 
-        assert_eq!(rig.counts(), (1, 0));
-    }
+            rig.press("enter");
 
-    #[gpui::test]
-    fn enter_on_the_tabbed_cancel_button_does_not_confirm(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
-        rig.vcx
-            .update(|_, cx| crate::key_activation::bind_key_activation(cx));
-        rig.vcx.update(|window, cx| window.focus_next(cx));
-        rig.vcx.run_until_parked();
-
-        rig.press("enter");
-
-        assert_eq!(rig.counts(), (0, 0));
-    }
-
-    #[gpui::test]
-    fn the_list_binding_is_back_once_the_card_has_closed(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
-        rig.press("enter");
-        rig.set_open(false);
-        rig.vcx.update(|_, _| {});
-        rig.vcx.run_until_parked();
-
-        rig.press("enter");
-
-        assert_eq!(rig.counts(), (1, 1));
-    }
-
-    #[gpui::test]
-    fn a_reopened_card_takes_the_keyboard_again(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
-        rig.press("enter");
-        rig.set_open(false);
-        rig.set_open(true);
-
-        rig.press("enter");
-
-        assert_eq!(rig.counts(), (2, 0));
-    }
-
-    #[gpui::test]
-    fn a_card_without_a_confirm_action_leaves_enter_to_the_list(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CANCEL_ONLY);
-
-        rig.press("enter");
-
-        assert_eq!(rig.counts(), (0, 1));
-    }
-
-    #[gpui::test]
-    fn enter_with_any_modifier_does_not_confirm(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
-
-        for chord in ["shift-enter", "ctrl-enter", "alt-enter", "cmd-enter"] {
-            rig.press(chord);
+            assert_eq!(rig.counts(), (1, 0));
         }
 
-        assert_eq!(rig.presses.confirmed.get(), 0);
+        #[gpui::test]
+        fn on_tabbed_cancel_button_does_not_confirm(cx: &mut TestAppContext) {
+            let mut rig = open(cx, CONFIRMING);
+            rig.vcx
+                .update(|_, cx| crate::key_activation::bind_key_activation(cx));
+            rig.vcx.update(|window, cx| window.focus_next(cx));
+            rig.vcx.run_until_parked();
+
+            rig.press("enter");
+
+            assert_eq!(rig.counts(), (0, 0));
+        }
+
+        #[gpui::test]
+        fn reaches_list_again_once_card_closed(cx: &mut TestAppContext) {
+            let mut rig = open(cx, CONFIRMING);
+            rig.press("enter");
+            rig.set_open(false);
+            rig.vcx.update(|_, _| {});
+            rig.vcx.run_until_parked();
+
+            rig.press("enter");
+
+            assert_eq!(rig.counts(), (1, 1));
+        }
+
+        #[gpui::test]
+        fn confirms_again_in_reopened_card(cx: &mut TestAppContext) {
+            let mut rig = open(cx, CONFIRMING);
+            rig.press("enter");
+            rig.set_open(false);
+            rig.set_open(true);
+
+            rig.press("enter");
+
+            assert_eq!(rig.counts(), (2, 0));
+        }
+
+        #[gpui::test]
+        fn reaches_list_when_card_has_no_confirm_action(cx: &mut TestAppContext) {
+            let mut rig = open(cx, CANCEL_ONLY);
+
+            rig.press("enter");
+
+            assert_eq!(rig.counts(), (0, 1));
+        }
+
+        #[gpui::test]
+        fn held_from_before_card_opened_does_not_confirm(cx: &mut TestAppContext) {
+            let rig = open(cx, CONFIRMING);
+
+            rig.vcx.simulate_event(KeyDownEvent {
+                keystroke: Keystroke::parse(ENTER_KEY).unwrap(),
+                is_held: true,
+                prefer_character_input: false,
+            });
+            rig.vcx.run_until_parked();
+
+            assert_eq!(rig.counts(), (0, 0));
+        }
     }
 
-    #[gpui::test]
-    fn an_enter_still_held_from_before_the_card_opened_does_not_confirm(cx: &mut TestAppContext) {
-        let rig = open(cx, CONFIRMING);
+    #[rstest]
+    #[case::shift_enter("shift-enter")]
+    #[case::ctrl_enter("ctrl-enter")]
+    #[case::alt_enter("alt-enter")]
+    #[case::cmd_enter("cmd-enter")]
+    #[case::space("space")]
+    fn other_key_does_not_confirm(#[case] keys: &'static str) {
+        in_test_app(move |cx| {
+            let mut rig = open(cx, CONFIRMING);
 
-        rig.vcx.simulate_event(KeyDownEvent {
-            keystroke: Keystroke::parse(ENTER_KEY).unwrap(),
-            is_held: true,
-            prefer_character_input: false,
+            rig.press(keys);
+
+            assert_eq!(rig.presses.confirmed.get(), 0);
         });
-        rig.vcx.run_until_parked();
-
-        assert_eq!(rig.counts(), (0, 0));
     }
 
     #[gpui::test]
-    fn another_key_does_not_confirm(cx: &mut TestAppContext) {
-        let mut rig = open(cx, CONFIRMING);
-
-        rig.press("space");
-
-        assert_eq!(rig.counts(), (0, 0));
-    }
-
-    #[gpui::test]
-    fn escape_dismisses_the_overlay_around_a_focused_card_without_confirming(
-        cx: &mut TestAppContext,
-    ) {
+    fn escape_dismisses_overlay_without_confirming(cx: &mut TestAppContext) {
         let mut rig = open(cx, CONFIRMING);
 
         rig.press("escape");
@@ -627,34 +630,50 @@ mod tests {
         bare_card().on_confirm("confirm", "Delete", |_, _, _| {})
     }
 
-    #[gpui::test]
-    fn the_esc_hint_takes_room_in_the_footer(cx: &mut TestAppContext) {
-        let plain = rendered_height(cx, footed_card);
-        let hinted = rendered_height(cx, || footed_card().esc_hint(tall_hint()));
+    mod esc_hint {
+        use super::*;
 
-        assert!(hinted > plain, "{hinted:?} <= {plain:?}");
-    }
+        #[gpui::test]
+        fn takes_room_in_footer(cx: &mut TestAppContext) {
+            let plain = rendered_height(cx, footed_card);
+            let hinted = rendered_height(cx, || footed_card().esc_hint(tall_hint()));
 
-    #[gpui::test]
-    fn the_esc_hint_alone_does_not_add_a_footer_to_a_card_without_actions(cx: &mut TestAppContext) {
-        let plain = rendered_height(cx, bare_card);
-        let hinted = rendered_height(cx, || bare_card().esc_hint(tall_hint()));
+            assert!(hinted > plain, "{hinted:?} <= {plain:?}");
+        }
 
-        assert_eq!(plain, hinted);
+        #[gpui::test]
+        fn adds_no_footer_to_card_without_actions(cx: &mut TestAppContext) {
+            let plain = rendered_height(cx, bare_card);
+            let hinted = rendered_height(cx, || bare_card().esc_hint(tall_hint()));
+
+            assert_eq!(plain, hinted);
+        }
     }
 
     const FOOTER_CARD: &str = "confirm-test-footer-card";
+
     const FIRST: &str = "confirm-test-first-button";
+
     const SECOND: &str = "confirm-test-second-button";
+
     const FOOTER_CARD_WIDTH: Pixels = px(420.0);
+
     const WIDE_BUTTON: Pixels = px(260.0);
+
     const SHORT_BUTTON: Pixels = px(80.0);
+
     const NEARLY_FULL_BUTTON: Pixels = px(360.0);
+
     const BUTTON_HEIGHT: Pixels = px(30.0);
+
     const LAST_WIDTH_ON_ONE_LINE: f32 = 182.0;
+
     const FOOTER_HINT: &str = "esc to keep everything as it is";
+
     const LONG_LABEL: &str = "Delete this action and its triggers too ";
+
     const WRAPPING_LABEL_REPEATS: usize = 3;
+
     const ACTIONS_ROW: &str = "confirm-test-actions-row";
 
     struct FooterCard {
@@ -707,142 +726,149 @@ mod tests {
         );
     }
 
-    #[gpui::test]
-    fn two_wide_buttons_stack_whole_inside_the_card(cx: &mut TestAppContext) {
-        let vcx = mount_footer(cx, None, vec![(FIRST, WIDE_BUTTON), (SECOND, WIDE_BUTTON)]);
+    mod footer_layout {
+        use super::*;
 
-        let card = painted(vcx, FOOTER_CARD);
-        let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
+        #[gpui::test]
+        fn two_wide_buttons_stack_inside_card(cx: &mut TestAppContext) {
+            let vcx = mount_footer(cx, None, vec![(FIRST, WIDE_BUTTON), (SECOND, WIDE_BUTTON)]);
 
-        assert_inside(first, card);
-        assert_inside(second, card);
-        assert_eq!(
-            (first.size.width, second.size.width),
-            (WIDE_BUTTON, WIDE_BUTTON)
-        );
-        assert!(second.top() >= first.bottom(), "{first:?} / {second:?}");
-    }
-
-    #[gpui::test]
-    fn short_buttons_share_a_line_against_the_right_padding(cx: &mut TestAppContext) {
-        let vcx = mount_footer(
-            cx,
-            None,
-            vec![(FIRST, SHORT_BUTTON), (SECOND, SHORT_BUTTON)],
-        );
-
-        let card = painted(vcx, FOOTER_CARD);
-        let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
-
-        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
-        assert_eq!(first.top(), second.top());
-        assert_eq!(second.right(), card.right() - padding);
-        assert_eq!(
-            second.left() - first.right(),
-            design_px(scaled(ACTIONS_GAP, Density::Cozy))
-        );
-    }
-
-    #[gpui::test]
-    fn a_pair_of_buttons_stacks_only_once_it_no_longer_fits_one_line(cx: &mut TestAppContext) {
-        for (width, stacks) in [
-            (LAST_WIDTH_ON_ONE_LINE, false),
-            (LAST_WIDTH_ON_ONE_LINE + 1.0, true),
-        ] {
-            let vcx = mount_footer(cx, None, vec![(FIRST, px(width)), (SECOND, px(width))]);
-
+            let card = painted(vcx, FOOTER_CARD);
             let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
 
-            assert_eq!(second.top() > first.top(), stacks, "{width}");
+            assert_inside(first, card);
+            assert_inside(second, card);
+            assert_eq!(
+                (first.size.width, second.size.width),
+                (WIDE_BUTTON, WIDE_BUTTON)
+            );
+            assert!(second.top() >= first.bottom(), "{first:?} / {second:?}");
+        }
+
+        #[gpui::test]
+        fn short_buttons_share_line_against_right_padding(cx: &mut TestAppContext) {
+            let vcx = mount_footer(
+                cx,
+                None,
+                vec![(FIRST, SHORT_BUTTON), (SECOND, SHORT_BUTTON)],
+            );
+
+            let card = painted(vcx, FOOTER_CARD);
+            let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
+
+            let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
+            assert_eq!(first.top(), second.top());
+            assert_eq!(second.right(), card.right() - padding);
+            assert_eq!(
+                second.left() - first.right(),
+                design_px(scaled(ACTIONS_GAP, Density::Cozy))
+            );
+        }
+
+        #[rstest]
+        #[case::at_one_line_limit(LAST_WIDTH_ON_ONE_LINE, false)]
+        #[case::one_past_limit(LAST_WIDTH_ON_ONE_LINE + 1.0, true)]
+        fn button_pair_stacks_only_past_one_line(#[case] width: f32, #[case] stacks: bool) {
+            in_test_app(move |cx| {
+                let vcx = mount_footer(cx, None, vec![(FIRST, px(width)), (SECOND, px(width))]);
+
+                let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
+
+                assert_eq!(second.top() > first.top(), stacks);
+            });
+        }
+
+        #[gpui::test]
+        fn button_as_wide_as_footer_stays_within_padding(cx: &mut TestAppContext) {
+            let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
+            let footer_width = FOOTER_CARD_WIDTH - padding * 2.0;
+            let vcx = mount_footer(
+                cx,
+                None,
+                vec![(FIRST, footer_width), (SECOND, SHORT_BUTTON)],
+            );
+
+            let card = painted(vcx, FOOTER_CARD);
+            let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
+
+            assert_eq!(first.right(), card.right() - padding);
+            assert_eq!(second.right(), card.right() - padding);
+        }
+
+        #[gpui::test]
+        fn button_without_room_beside_hint_drops_to_own_line(cx: &mut TestAppContext) {
+            let plain = mount_footer(cx, None, vec![(FIRST, NEARLY_FULL_BUTTON)]);
+            let plain_top = painted(plain, FIRST).top();
+
+            let hinted = mount_footer(cx, Some(FOOTER_HINT), vec![(FIRST, NEARLY_FULL_BUTTON)]);
+            let card = painted(hinted, FOOTER_CARD);
+            let button = painted(hinted, FIRST);
+
+            assert_inside(button, card);
+            assert_eq!(button.size.width, NEARLY_FULL_BUTTON);
+            assert!(button.top() > plain_top, "{button:?} above {plain_top:?}");
+        }
+
+        #[gpui::test]
+        fn button_wider_than_footer_keeps_row_within_padding(cx: &mut TestAppContext) {
+            let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
+            let vcx = mount_footer(cx, None, vec![(FIRST, FOOTER_CARD_WIDTH * 2.0)]);
+
+            let card = painted(vcx, FOOTER_CARD);
+            let rows = painted(vcx, ACTIONS_ROW);
+
+            assert_eq!(rows.right(), card.right() - padding);
+            assert_eq!(rows.left(), card.left() + padding);
         }
     }
 
-    #[gpui::test]
-    fn a_button_as_wide_as_the_footer_stays_within_its_padding(cx: &mut TestAppContext) {
-        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
-        let footer_width = FOOTER_CARD_WIDTH - padding * 2.0;
-        let vcx = mount_footer(
-            cx,
-            None,
-            vec![(FIRST, footer_width), (SECOND, SHORT_BUTTON)],
-        );
+    mod long_label {
+        use super::*;
 
-        let card = painted(vcx, FOOTER_CARD);
-        let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
+        #[gpui::test]
+        fn wraps_inside_card_padding(cx: &mut TestAppContext) {
+            install_presentation(cx);
+            let (_, vcx) = cx.add_window_view(|_, _| Slot {
+                card: || {
+                    let label = LONG_LABEL.repeat(WRAPPING_LABEL_REPEATS);
+                    footed_card()
+                        .on_cancel("wide-cancel", label.clone(), |_, _, _| {})
+                        .on_alternate("wide-alternate", label, |_, _, _| {})
+                },
+            });
+            vcx.run_until_parked();
 
-        assert_eq!(first.right(), card.right() - padding);
-        assert_eq!(second.right(), card.right() - padding);
-    }
-
-    #[gpui::test]
-    fn a_button_with_no_room_beside_the_hint_drops_to_its_own_line(cx: &mut TestAppContext) {
-        let plain = mount_footer(cx, None, vec![(FIRST, NEARLY_FULL_BUTTON)]);
-        let plain_top = painted(plain, FIRST).top();
-
-        let hinted = mount_footer(cx, Some(FOOTER_HINT), vec![(FIRST, NEARLY_FULL_BUTTON)]);
-        let card = painted(hinted, FOOTER_CARD);
-        let button = painted(hinted, FIRST);
-
-        assert_inside(button, card);
-        assert_eq!(button.size.width, NEARLY_FULL_BUTTON);
-        assert!(button.top() > plain_top, "{button:?} above {plain_top:?}");
-    }
-
-    #[gpui::test]
-    fn a_button_wider_than_the_footer_stays_within_its_padding(cx: &mut TestAppContext) {
-        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
-        let vcx = mount_footer(cx, None, vec![(FIRST, FOOTER_CARD_WIDTH * 2.0)]);
-
-        let card = painted(vcx, FOOTER_CARD);
-        let rows = painted(vcx, ACTIONS_ROW);
-
-        assert_eq!(rows.right(), card.right() - padding);
-        assert_eq!(rows.left(), card.left() + padding);
-    }
-
-    #[gpui::test]
-    fn a_label_wider_than_the_card_wraps_inside_it(cx: &mut TestAppContext) {
-        install_presentation(cx);
-        let (_, vcx) = cx.add_window_view(|_, _| Slot {
-            card: || {
-                let label = LONG_LABEL.repeat(WRAPPING_LABEL_REPEATS);
-                footed_card()
-                    .on_cancel("wide-cancel", label.clone(), |_, _, _| {})
-                    .on_alternate("wide-alternate", label, |_, _, _| {})
-            },
-        });
-        vcx.run_until_parked();
-
-        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
-        let card = painted(vcx, CARD_SLOT);
-        for id in ["wide-cancel", "wide-alternate"] {
-            let button = painted(vcx, id);
-            assert!(button.left() >= card.left() + padding, "{button:?}");
-            assert!(button.right() <= card.right() - padding, "{button:?}");
+            let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
+            let card = painted(vcx, CARD_SLOT);
+            for id in ["wide-cancel", "wide-alternate"] {
+                let button = painted(vcx, id);
+                assert!(button.left() >= card.left() + padding, "{button:?}");
+                assert!(button.right() <= card.right() - padding, "{button:?}");
+            }
         }
-    }
 
-    #[gpui::test]
-    fn long_real_labels_stay_inside_a_confirm_card(cx: &mut TestAppContext) {
-        install_presentation(cx);
-        let (_, vcx) = cx.add_window_view(|_, _| Slot {
-            card: || {
-                footed_card()
-                    .esc_hint(FOOTER_HINT)
-                    .on_cancel("long-cancel", LONG_LABEL, |_, _, _| {})
-                    .on_alternate("long-alternate", LONG_LABEL, |_, _, _| {})
-            },
-        });
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn stacks_inside_card_beside_esc_hint(cx: &mut TestAppContext) {
+            install_presentation(cx);
+            let (_, vcx) = cx.add_window_view(|_, _| Slot {
+                card: || {
+                    footed_card()
+                        .esc_hint(FOOTER_HINT)
+                        .on_cancel("long-cancel", LONG_LABEL, |_, _, _| {})
+                        .on_alternate("long-alternate", LONG_LABEL, |_, _, _| {})
+                },
+            });
+            vcx.run_until_parked();
 
-        let card = painted(vcx, CARD_SLOT);
-        let (cancel, alternate) = (painted(vcx, "long-cancel"), painted(vcx, "long-alternate"));
+            let card = painted(vcx, CARD_SLOT);
+            let (cancel, alternate) = (painted(vcx, "long-cancel"), painted(vcx, "long-alternate"));
 
-        assert_inside(cancel, card);
-        assert_inside(alternate, card);
-        assert!(
-            alternate.top() >= cancel.bottom(),
-            "{cancel:?} / {alternate:?}"
-        );
+            assert_inside(cancel, card);
+            assert_inside(alternate, card);
+            assert!(
+                alternate.top() >= cancel.bottom(),
+                "{cancel:?} / {alternate:?}"
+            );
+        }
     }
 }

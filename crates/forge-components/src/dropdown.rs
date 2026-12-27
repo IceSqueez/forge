@@ -386,53 +386,30 @@ mod tests {
         vcx.update(|_window, cx| host.read(cx).open)
     }
 
-    #[gpui::test]
-    fn a_click_outside_the_panel_dismisses_it(cx: &mut gpui::TestAppContext) {
-        let (host, vcx) = open_host(cx);
+    mod click {
+        use super::*;
 
-        vcx.simulate_click(point(px(400.0), px(300.0)), Modifiers::none());
+        #[gpui::test]
+        fn inside_panel_under_trigger_keeps_it_open(cx: &mut gpui::TestAppContext) {
+            let (host, vcx) = open_host(cx);
+            let inside_panel = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
-        assert!(!is_open(&host, vcx));
-    }
+            vcx.simulate_click(point(TRIGGER_WIDTH / 2.0, inside_panel), Modifiers::none());
 
-    #[gpui::test]
-    fn a_click_inside_the_panel_under_the_trigger_keeps_it_open(cx: &mut gpui::TestAppContext) {
-        let (host, vcx) = open_host(cx);
-        let inside_panel = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
+            assert!(is_open(&host, vcx));
+        }
 
-        vcx.simulate_click(point(TRIGGER_WIDTH / 2.0, inside_panel), Modifiers::none());
+        #[gpui::test]
+        fn right_of_trigger_at_panel_height_dismisses_it(cx: &mut gpui::TestAppContext) {
+            let (host, vcx) = open_host(cx);
+            let panel_row = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
-        assert!(is_open(&host, vcx));
-    }
+            vcx.simulate_click(
+                point(TRIGGER_WIDTH + px(20.0), panel_row),
+                Modifiers::none(),
+            );
 
-    #[gpui::test]
-    fn a_click_right_of_the_trigger_at_panel_height_dismisses_it(cx: &mut gpui::TestAppContext) {
-        let (host, vcx) = open_host(cx);
-        let panel_row = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
-
-        vcx.simulate_click(
-            point(TRIGGER_WIDTH + px(20.0), panel_row),
-            Modifiers::none(),
-        );
-
-        assert!(!is_open(&host, vcx));
-    }
-
-    #[gpui::test]
-    fn escape_dismisses_the_panel(cx: &mut gpui::TestAppContext) {
-        let (host, vcx) = open_host(cx);
-
-        vcx.simulate_keystrokes("escape");
-
-        assert!(!is_open(&host, vcx));
-    }
-
-    #[gpui::test]
-    fn keys_other_than_escape_leave_the_panel_open(cx: &mut gpui::TestAppContext) {
-        let (host, vcx) = open_host(cx);
-
-        vcx.simulate_keystrokes("a enter down");
-
-        assert!(is_open(&host, vcx));
+            assert!(!is_open(&host, vcx));
+        }
     }
 }

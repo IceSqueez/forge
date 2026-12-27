@@ -406,11 +406,16 @@ impl Render for VariablePicker {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::install_presentation;
     use gpui::{AppContext, VisualTestContext};
 
+    use rstest::rstest;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
     use super::*;
+
     use crate::picker::bind_picker_keys;
+
     use crate::text_input::bind_text_input_keys;
 
     struct Heard {
@@ -516,7 +521,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_search_keeps_only_groups_with_a_matching_entry(cx: &mut gpui::TestAppContext) {
+    fn search_keeps_only_groups_with_matching_entry(cx: &mut gpui::TestAppContext) {
         let (picker, _heard, vcx) = open(cx, groups());
 
         vcx.simulate_input("mad");
@@ -525,135 +530,140 @@ mod tests {
         assert_eq!(rows, vec![PickerRow::Header(1), PickerRow::Entry(1, 0)]);
     }
 
-    #[gpui::test]
-    fn arrows_walk_the_entries_skipping_headers_and_wrap_both_ways(cx: &mut gpui::TestAppContext) {
-        let (picker, _heard, vcx) = open(cx, groups());
-        let mut seen = vec![highlighted(&picker, vcx)];
+    mod list {
+        use super::*;
 
-        for key in ["down", "down", "down", "up"] {
-            vcx.simulate_keystrokes(key);
-            seen.push(highlighted(&picker, vcx));
+        #[gpui::test]
+        fn arrows_walk_entries_skipping_headers_wrapping_both_ways(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, groups());
+            let mut seen = vec![highlighted(&picker, vcx)];
+
+            for key in ["down", "down", "down", "up"] {
+                vcx.simulate_keystrokes(key);
+                seen.push(highlighted(&picker, vcx));
+            }
+
+            let expected = ["user", "stamp", "made", "user", "made"];
+            assert_eq!(seen, expected.map(|name| Some(name.to_owned())));
         }
 
-        let expected = ["user", "stamp", "made", "user", "made"];
-        assert_eq!(seen, expected.map(|name| Some(name.to_owned())));
-    }
-
-    #[gpui::test]
-    fn enter_on_a_plain_entry_picks_its_token(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open(cx, groups());
-
-        vcx.simulate_keystrokes("enter");
-
-        assert_eq!(events(&heard, vcx), vec![picked("%user%")]);
-    }
-
-    #[gpui::test]
-    fn enter_on_a_datetime_entry_opens_its_formats_without_picking(cx: &mut gpui::TestAppContext) {
-        let (picker, heard, vcx) = open(cx, groups());
-
-        vcx.simulate_keystrokes("down enter");
-
-        assert_eq!(
-            (submenu_open(&picker, vcx), events(&heard, vcx)),
-            (true, Vec::new())
-        );
-    }
-
-    #[gpui::test]
-    fn enter_in_the_formats_picks_the_highlighted_format_token(cx: &mut gpui::TestAppContext) {
-        for (keys, expected) in [
-            ("enter", "%stamp%"),
-            ("down enter", "%stamp:HH:mm%"),
-            ("up enter", "%stamp:d MMMM%"),
-            ("down down down enter", "%stamp%"),
-        ] {
+        #[gpui::test]
+        fn enter_on_plain_entry_picks_its_token(cx: &mut gpui::TestAppContext) {
             let (_picker, heard, vcx) = open(cx, groups());
+
+            vcx.simulate_keystrokes("enter");
+
+            assert_eq!(events(&heard, vcx), vec![picked("%user%")]);
+        }
+
+        #[gpui::test]
+        fn enter_on_datetime_entry_opens_formats_without_picking(cx: &mut gpui::TestAppContext) {
+            let (picker, heard, vcx) = open(cx, groups());
+
             vcx.simulate_keystrokes("down enter");
 
-            vcx.simulate_keystrokes(keys);
+            assert_eq!(
+                (submenu_open(&picker, vcx), events(&heard, vcx)),
+                (true, Vec::new())
+            );
+        }
 
-            assert_eq!(events(&heard, vcx), vec![picked(expected)], "{keys}");
+        #[gpui::test]
+        fn escape_cancels_once(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open(cx, groups());
+
+            vcx.simulate_keystrokes("escape");
+
+            assert_eq!(events(&heard, vcx), vec![VariablePickerEvent::Cancelled]);
+        }
+
+        #[rstest]
+        #[case::no_variables(Vec::new(), "")]
+        #[case::no_match(groups(), "zzz")]
+        fn keys_over_empty_list_pick_nothing(
+            #[case] groups: Vec<VariableGroup>,
+            #[case] typed: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let (picker, heard, vcx) = open(cx, groups);
+                vcx.simulate_input(typed);
+
+                vcx.simulate_keystrokes("down up enter");
+
+                assert_eq!(
+                    (highlighted(&picker, vcx), events(&heard, vcx)),
+                    (None, Vec::new())
+                );
+            });
         }
     }
 
-    #[gpui::test]
-    fn escape_or_left_in_the_formats_returns_to_the_list(cx: &mut gpui::TestAppContext) {
-        for key in ["escape", "left"] {
+    mod formats {
+        use super::*;
+
+        #[rstest]
+        #[case::first("enter", "%stamp%")]
+        #[case::second("down enter", "%stamp:HH:mm%")]
+        #[case::wraps_up("up enter", "%stamp:d MMMM%")]
+        #[case::wraps_down("down down down enter", "%stamp%")]
+        fn enter_picks_highlighted_format_token(
+            #[case] keys: &'static str,
+            #[case] expected: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let (_picker, heard, vcx) = open(cx, groups());
+                vcx.simulate_keystrokes("down enter");
+
+                vcx.simulate_keystrokes(keys);
+
+                assert_eq!(events(&heard, vcx), vec![picked(expected)]);
+            });
+        }
+
+        #[rstest]
+        #[case::escape("escape")]
+        #[case::left("left")]
+        fn step_back_returns_to_list(#[case] key: &'static str) {
+            in_test_app(move |cx| {
+                let (picker, heard, vcx) = open(cx, groups());
+                vcx.simulate_keystrokes("down enter");
+
+                vcx.simulate_keystrokes(key);
+
+                assert_eq!(
+                    (
+                        submenu_open(&picker, vcx),
+                        highlighted(&picker, vcx),
+                        events(&heard, vcx)
+                    ),
+                    (false, Some("stamp".to_owned()), Vec::new())
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn escape_returns_focus_to_search(cx: &mut gpui::TestAppContext) {
             let (picker, heard, vcx) = open(cx, groups());
             vcx.simulate_keystrokes("down enter");
 
-            vcx.simulate_keystrokes(key);
+            vcx.simulate_keystrokes("escape");
 
+            let search_focused = vcx.update(|window, cx| {
+                picker
+                    .read(cx)
+                    .search
+                    .field()
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window)
+            });
             assert_eq!(
                 (
                     submenu_open(&picker, vcx),
-                    highlighted(&picker, vcx),
+                    search_focused,
                     events(&heard, vcx)
                 ),
-                (false, Some("stamp".to_owned()), Vec::new()),
-                "{key}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn escape_steps_back_out_of_the_formats_and_a_second_escape_from_the_search_cancels(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, heard, vcx) = open(cx, groups());
-        vcx.simulate_keystrokes("down enter");
-
-        vcx.simulate_keystrokes("escape");
-        let search_focused = vcx.update(|window, cx| {
-            picker
-                .read(cx)
-                .search
-                .field()
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        });
-        let after_first = (
-            submenu_open(&picker, vcx),
-            search_focused,
-            events(&heard, vcx),
-        );
-        vcx.simulate_keystrokes("escape");
-
-        assert_eq!(
-            (after_first, events(&heard, vcx)),
-            (
-                (false, true, Vec::new()),
-                vec![VariablePickerEvent::Cancelled]
-            ),
-        );
-    }
-
-    #[gpui::test]
-    fn escape_in_the_list_cancels_once(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open(cx, groups());
-
-        vcx.simulate_keystrokes("escape");
-
-        assert_eq!(events(&heard, vcx), vec![VariablePickerEvent::Cancelled]);
-    }
-
-    #[gpui::test]
-    fn keys_over_an_empty_list_pick_nothing(cx: &mut gpui::TestAppContext) {
-        for (groups, typed, case) in [
-            (Vec::new(), "", "no variables in scope"),
-            (groups(), "zzz", "a search with no match"),
-        ] {
-            let (picker, heard, vcx) = open(cx, groups);
-            vcx.simulate_input(typed);
-
-            vcx.simulate_keystrokes("down up enter");
-
-            assert_eq!(
-                (highlighted(&picker, vcx), events(&heard, vcx)),
-                (None, Vec::new()),
-                "{case}"
+                (false, true, Vec::new())
             );
         }
     }

@@ -76,9 +76,13 @@ impl<E: StatefulInteractiveElement + Styled + ParentElement> KeyActivated for E 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+
     use std::rc::Rc;
 
     use gpui::prelude::FluentBuilder as _;
+
+    use rstest::rstest;
+
     use gpui::{
         AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, KeyUpEvent, Keystroke,
         Modifiers, MouseButton, ParentElement, Render, SharedString, TestAppContext,
@@ -86,18 +90,29 @@ mod tests {
     };
 
     use super::*;
+
     use crate::breadcrumb::{BreadcrumbCrumb, breadcrumb};
+
     use crate::buttons::{icon_button, primary_button};
+
     use crate::cards::{pad_tile, row_card};
+
     use crate::chip::{ChipGlyph, chip};
+
     use crate::icons::Icon;
+
     use crate::modal::modal;
+
     use crate::overlay::{focus_inside_modal, overlay};
+
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
     use crate::text_input::{
         FocusNextField, FocusPreviousField, InputEvent, TextInput, bind_text_input_keys,
     };
+
     use crate::toggle::toggle;
 
     actions!(key_activation_test, [Activated]);
@@ -207,6 +222,7 @@ mod tests {
     }
 
     const REVEAL_GROUP: &str = "reveal-host";
+
     const REVEALED_BUTTON: &str = "revealed";
 
     struct RevealHost {
@@ -269,79 +285,101 @@ mod tests {
         (behind, revealed, vcx)
     }
 
-    #[gpui::test]
-    fn a_click_on_a_revealed_control_never_reaches_what_it_overlaps(cx: &mut TestAppContext) {
-        let (behind, revealed, vcx) = mount_reveal(cx);
-        let bounds = vcx
-            .debug_bounds(REVEALED_BUTTON)
-            .expect("the hidden control still paints");
+    mod revealed_control {
+        use super::*;
 
-        vcx.simulate_click(bounds.center(), Modifiers::none());
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn click_never_reaches_overlapped_element(cx: &mut TestAppContext) {
+            let (behind, revealed, vcx) = mount_reveal(cx);
+            let bounds = vcx
+                .debug_bounds(REVEALED_BUTTON)
+                .expect("the hidden control still paints");
 
-        assert_eq!((revealed.get(), behind.get()), (1, 0));
-    }
+            vcx.simulate_click(bounds.center(), Modifiers::none());
+            vcx.run_until_parked();
 
-    #[gpui::test]
-    fn a_control_hidden_at_rest_is_still_a_tab_stop(cx: &mut TestAppContext) {
-        let (_, revealed, vcx) = mount_reveal(cx);
-
-        press(vcx, "tab enter");
-
-        assert_eq!(revealed.get(), 1);
-    }
-
-    #[gpui::test]
-    fn tab_reaches_each_clickable_and_enter_or_space_fires_only_that_one(cx: &mut TestAppContext) {
-        let (hits, _, vcx) = mount(cx, false, false);
-
-        press(vcx, "tab enter");
-        assert_eq!(hits.button.get(), 1);
-        press(vcx, "tab space");
-        assert_eq!(hits.chip.get(), 1);
-        press(vcx, "tab enter");
-        assert_eq!(hits.row.get(), 1);
-        press(vcx, "shift-tab shift-tab enter");
-
-        assert_eq!(
-            (hits.button.get(), hits.chip.get(), hits.row.get()),
-            (2, 1, 1)
-        );
-    }
-
-    #[gpui::test]
-    fn enter_on_a_clickable_inside_a_list_does_not_activate_the_list(cx: &mut TestAppContext) {
-        let (hits, _, vcx) = mount(cx, false, false);
-
-        press(vcx, "tab enter");
-
-        assert_eq!((hits.button.get(), hits.list.get()), (1, 0));
-    }
-
-    #[gpui::test]
-    fn a_disabled_button_is_skipped_by_tab(cx: &mut TestAppContext) {
-        let (hits, _, vcx) = mount(cx, true, false);
-
-        press(vcx, "tab enter");
-
-        assert_eq!((hits.button.get(), hits.chip.get()), (0, 1));
-    }
-
-    #[gpui::test]
-    fn tab_never_leaves_an_open_overlay(cx: &mut TestAppContext) {
-        let (hits, _, vcx) = mount(cx, false, true);
-        press(vcx, "tab");
-
-        for _ in 0..4 {
-            press(vcx, "tab");
+            assert_eq!((revealed.get(), behind.get()), (1, 0));
         }
-        press(vcx, "enter");
 
-        assert_eq!(hits.inside.get(), 1);
-        assert_eq!(
-            (hits.button.get(), hits.chip.get(), hits.row.get()),
-            (0, 0, 0)
-        );
+        #[gpui::test]
+        fn stays_tab_stop_while_hidden(cx: &mut TestAppContext) {
+            let (_, revealed, vcx) = mount_reveal(cx);
+
+            press(vcx, "tab enter");
+
+            assert_eq!(revealed.get(), 1);
+        }
+    }
+
+    mod keyboard_activation {
+        use super::*;
+
+        #[rstest]
+        #[case::button_enter("tab enter", (1, 0, 0))]
+        #[case::chip_space("tab tab space", (0, 1, 0))]
+        #[case::row_enter("tab tab tab enter", (0, 0, 1))]
+        #[case::shift_tab_back("tab tab tab shift-tab shift-tab enter", (1, 0, 0))]
+        fn fires_only_focused_clickable(
+            #[case] keys: &'static str,
+            #[case] expected: (usize, usize, usize),
+        ) {
+            in_test_app(move |cx| {
+                let (hits, _, vcx) = mount(cx, false, false);
+
+                press(vcx, keys);
+
+                assert_eq!(
+                    (hits.button.get(), hits.chip.get(), hits.row.get()),
+                    expected
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn enter_on_clickable_in_list_skips_list_action(cx: &mut TestAppContext) {
+            let (hits, _, vcx) = mount(cx, false, false);
+
+            press(vcx, "tab enter");
+
+            assert_eq!((hits.button.get(), hits.list.get()), (1, 0));
+        }
+
+        #[gpui::test]
+        fn tab_skips_disabled_button(cx: &mut TestAppContext) {
+            let (hits, _, vcx) = mount(cx, true, false);
+
+            press(vcx, "tab enter");
+
+            assert_eq!((hits.button.get(), hits.chip.get()), (0, 1));
+        }
+
+        #[gpui::test]
+        fn tab_enter_fires_kit_surfaces_in_paint_order(cx: &mut TestAppContext) {
+            cx.update(|cx| {
+                bind_key_activation(cx);
+                cx.bind_keys([KeyBinding::new("tab", FocusNextField, None)]);
+            });
+            install_presentation(cx);
+            let hits: Rc<[Cell<usize>; SURFACE_COUNT]> = Rc::default();
+            let seen = hits.clone();
+            let (_, vcx) = cx.add_window_view(move |window, cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                Surfaces { focus, hits: seen }
+            });
+            vcx.update(|window, _| window.activate_window());
+            vcx.run_until_parked();
+
+            for slot in 0..SURFACE_COUNT {
+                press(vcx, "tab enter");
+
+                let fired: Vec<usize> = hits.iter().map(Cell::get).collect();
+                let expected: Vec<usize> = (0..SURFACE_COUNT)
+                    .map(|at| usize::from(at <= slot))
+                    .collect();
+                assert_eq!(fired, expected);
+            }
+        }
     }
 
     const SURFACE_COUNT: usize = 4;
@@ -369,34 +407,6 @@ mod tests {
                 ))
                 .child(toggle(false, palette).on_click("switch", hit(2)))
                 .child(modal("Title", "Body", palette).on_close("close", hit(3)))
-        }
-    }
-
-    #[gpui::test]
-    fn tab_then_enter_fires_each_kit_surface_in_paint_order(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            bind_key_activation(cx);
-            cx.bind_keys([KeyBinding::new("tab", FocusNextField, None)]);
-        });
-        install_presentation(cx);
-        let hits: Rc<[Cell<usize>; SURFACE_COUNT]> = Rc::default();
-        let seen = hits.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            Surfaces { focus, hits: seen }
-        });
-        vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
-
-        for slot in 0..SURFACE_COUNT {
-            press(vcx, "tab enter");
-
-            let fired: Vec<usize> = hits.iter().map(Cell::get).collect();
-            let expected: Vec<usize> = (0..SURFACE_COUNT)
-                .map(|at| usize::from(at <= slot))
-                .collect();
-            assert_eq!(fired, expected);
         }
     }
 
@@ -439,7 +449,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn tab_stays_in_an_overlay_over_more_stops_than_the_walk_limit(cx: &mut TestAppContext) {
+    fn tab_stays_inside_overlay_past_walk_limit(cx: &mut TestAppContext) {
         cx.update(|cx| {
             bind_key_activation(cx);
             bind_text_input_keys(cx);
@@ -575,76 +585,80 @@ mod tests {
         vcx.update(|window, _| list.is_focused(window))
     }
 
-    #[gpui::test]
-    fn a_click_leaves_focus_on_the_list_and_arrows_still_reach_it(cx: &mut TestAppContext) {
-        let (host, vcx) = mount_toolbar(cx);
+    mod pointer_press {
+        use super::*;
 
-        click_new(vcx);
-        press(vcx, "escape");
-        press(vcx, "down");
+        #[gpui::test]
+        fn click_leaves_list_focused_for_arrows(cx: &mut TestAppContext) {
+            let (host, vcx) = mount_toolbar(cx);
 
-        assert!(list_focused(&host, vcx));
-        assert_eq!(
-            host.read_with(vcx, |host, _| (host.clicks, host.opened, host.steps)),
-            (1, false, 1)
-        );
-    }
+            click_new(vcx);
+            press(vcx, "escape");
+            press(vcx, "down");
 
-    #[gpui::test]
-    fn a_press_does_not_focus_the_button_even_before_the_click_lands(cx: &mut TestAppContext) {
-        let (host, vcx) = mount_toolbar(cx);
-        let center = vcx
-            .debug_bounds("toolbar-new")
-            .expect("the button is painted")
-            .center();
+            assert!(list_focused(&host, vcx));
+            assert_eq!(
+                host.read_with(vcx, |host, _| (host.clicks, host.opened, host.steps)),
+                (1, false, 1)
+            );
+        }
 
-        vcx.simulate_mouse_down(center, MouseButton::Left, Modifiers::none());
-        vcx.run_until_parked();
-        let list_kept_focus = list_focused(&host, vcx);
-        vcx.simulate_mouse_up(center, MouseButton::Left, Modifiers::none());
+        #[gpui::test]
+        fn mouse_down_leaves_button_unfocused(cx: &mut TestAppContext) {
+            let (host, vcx) = mount_toolbar(cx);
+            let center = vcx
+                .debug_bounds("toolbar-new")
+                .expect("the button is painted")
+                .center();
 
-        assert!(list_kept_focus);
-    }
+            vcx.simulate_mouse_down(center, MouseButton::Left, Modifiers::none());
+            vcx.run_until_parked();
+            let list_kept_focus = list_focused(&host, vcx);
+            vcx.simulate_mouse_up(center, MouseButton::Left, Modifiers::none());
 
-    #[gpui::test]
-    fn enter_after_a_click_does_not_repeat_it(cx: &mut TestAppContext) {
-        let (host, vcx) = mount_toolbar(cx);
+            assert!(list_kept_focus);
+        }
 
-        click_new(vcx);
-        press(vcx, "escape");
-        press(vcx, "enter space");
+        #[gpui::test]
+        fn enter_after_click_does_not_repeat_it(cx: &mut TestAppContext) {
+            let (host, vcx) = mount_toolbar(cx);
 
-        assert_eq!(host.read_with(vcx, |host, _| host.clicks), 1);
-    }
+            click_new(vcx);
+            press(vcx, "escape");
+            press(vcx, "enter space");
 
-    #[gpui::test]
-    fn a_press_commits_the_focused_field_without_taking_its_focus(cx: &mut TestAppContext) {
-        let (host, vcx) = mount_toolbar(cx);
-        let field = host.read_with(vcx, |host, _| host.field.clone());
-        vcx.update(|window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
-        vcx.run_until_parked();
-        let commits = Rc::new(Cell::new(0));
-        let seen = commits.clone();
-        vcx.update(|_, cx| {
-            cx.subscribe(&field, move |_, event: &InputEvent, _| {
-                if matches!(event, InputEvent::Blurred(_)) {
-                    bump(&seen);
-                }
-            })
-            .detach();
-        });
-        vcx.simulate_input("typed");
-        vcx.run_until_parked();
+            assert_eq!(host.read_with(vcx, |host, _| host.clicks), 1);
+        }
 
-        let center = vcx
-            .debug_bounds("toolbar-new")
-            .expect("the button is painted")
-            .center();
-        vcx.simulate_mouse_down(center, MouseButton::Left, Modifiers::none());
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn commits_focused_field_keeping_its_focus(cx: &mut TestAppContext) {
+            let (host, vcx) = mount_toolbar(cx);
+            let field = host.read_with(vcx, |host, _| host.field.clone());
+            vcx.update(|window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
+            vcx.run_until_parked();
+            let commits = Rc::new(Cell::new(0));
+            let seen = commits.clone();
+            vcx.update(|_, cx| {
+                cx.subscribe(&field, move |_, event: &InputEvent, _| {
+                    if matches!(event, InputEvent::Blurred(_)) {
+                        bump(&seen);
+                    }
+                })
+                .detach();
+            });
+            vcx.simulate_input("typed");
+            vcx.run_until_parked();
 
-        let field_focused =
-            vcx.update(|window, cx| field.read(cx).focus_handle(cx).is_focused(window));
-        assert_eq!((commits.get(), field_focused), (1, true));
+            let center = vcx
+                .debug_bounds("toolbar-new")
+                .expect("the button is painted")
+                .center();
+            vcx.simulate_mouse_down(center, MouseButton::Left, Modifiers::none());
+            vcx.run_until_parked();
+
+            let field_focused =
+                vcx.update(|window, cx| field.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!((commits.get(), field_focused), (1, true));
+        }
     }
 }

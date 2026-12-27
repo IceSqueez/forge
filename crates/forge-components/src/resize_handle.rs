@@ -111,30 +111,34 @@ pub fn install_resize<T: 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use gpui::px;
+    use rstest::rstest;
+
+    use super::*;
 
     const MIN: Pixels = px(200.0);
     const MAX: Pixels = px(400.0);
 
-    #[test]
-    fn clamp_extent_holds_the_drag_inside_the_range_at_each_edge() {
-        for (raw, expected) in [
-            (px(199.0), MIN),
-            (MIN, MIN),
-            (px(201.0), px(201.0)),
-            (px(399.0), px(399.0)),
-            (MAX, MAX),
-            (px(401.0), MAX),
-        ] {
-            assert_eq!(clamp_extent(raw, MIN, MAX), expected, "{raw:?}");
-        }
-    }
+    mod clamp_extent {
+        use super::*;
 
-    #[test]
-    fn clamp_extent_settles_on_the_minimum_when_the_range_is_inverted() {
-        for raw in [px(100.0), px(300.0), px(500.0)] {
-            assert_eq!(clamp_extent(raw, MAX, MIN), MAX, "{raw:?}");
+        #[rstest]
+        #[case::below_min(px(199.0), MIN)]
+        #[case::at_min(MIN, MIN)]
+        #[case::above_min(px(201.0), px(201.0))]
+        #[case::below_max(px(399.0), px(399.0))]
+        #[case::at_max(MAX, MAX)]
+        #[case::above_max(px(401.0), MAX)]
+        fn holds_drag_inside_range(#[case] raw: Pixels, #[case] expected: Pixels) {
+            assert_eq!(clamp_extent(raw, MIN, MAX), expected);
+        }
+
+        #[rstest]
+        #[case::below(px(100.0))]
+        #[case::between(px(300.0))]
+        #[case::above(px(500.0))]
+        fn settles_on_minimum_when_range_inverted(#[case] raw: Pixels) {
+            assert_eq!(clamp_extent(raw, MAX, MIN), MAX);
         }
     }
 }

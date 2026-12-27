@@ -224,106 +224,130 @@ impl RenderOnce for Slider {
 mod tests {
     use std::cell::RefCell;
 
+    use rstest::rstest;
+
     use gpui::{
         Entity, FocusHandle, KeyBinding, Modifiers, Render, TestAppContext, VisualTestContext,
         point,
     };
 
     use super::*;
+
     use super::{fraction, key_step, slider, stepped_value, value_at};
+
     use crate::key_activation::bind_key_activation;
+
     use crate::palette::FORGE_DEFAULT;
+
     use crate::test_support::install_presentation;
+
     use crate::text_input::FocusNextField;
 
     const EPS: f32 = 1e-5;
+
     const MIN: f32 = 20.0;
+
     const MAX: f32 = 100.0;
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < EPS
     }
 
-    #[test]
-    fn fraction_normalizes_and_clamps_across_the_span() {
-        for (value, expected) in [
-            (MIN, 0.0),
-            (MAX, 1.0),
-            (60.0, 0.5),
-            (MIN - 30.0, 0.0),
-            (MAX + 30.0, 1.0),
-        ] {
+    mod fraction {
+        use super::*;
+
+        #[rstest]
+        #[case::at_min(MIN, 0.0)]
+        #[case::at_max(MAX, 1.0)]
+        #[case::midpoint(60.0, 0.5)]
+        #[case::below_min(MIN - 30.0, 0.0)]
+        #[case::above_max(MAX + 30.0, 1.0)]
+        fn normalizes_clamping_to_span(#[case] value: f32, #[case] expected: f32) {
             let f = fraction(value, MIN, MAX);
-            assert!(
-                close(f, expected),
-                "fraction({value}) = {f}, want {expected}"
-            );
-        }
-    }
 
-    #[test]
-    fn fraction_returns_zero_when_span_is_not_positive() {
-        for (min, max) in [(50.0, 50.0), (100.0, 20.0)] {
+            assert!(close(f, expected), "{f}");
+        }
+
+        #[rstest]
+        #[case::empty_span(50.0, 50.0)]
+        #[case::inverted_span(100.0, 20.0)]
+        fn returns_zero_when_span_not_positive(#[case] min: f32, #[case] max: f32) {
             let f = fraction(75.0, min, max);
-            assert!(
-                f.is_finite(),
-                "fraction over span [{min},{max}] = {f}, not finite"
-            );
-            assert!(
-                close(f, 0.0),
-                "fraction over span [{min},{max}] = {f}, want 0.0"
-            );
+
+            assert!(f.is_finite() && close(f, 0.0), "{f}");
         }
     }
 
-    #[test]
-    fn value_at_maps_fraction_back_onto_the_range_and_clamps() {
-        for (frac, expected) in [(0.0, MIN), (1.0, MAX), (0.5, 60.0), (-0.5, MIN), (1.5, MAX)] {
+    mod value_at {
+        use super::*;
+
+        #[rstest]
+        #[case::start(0.0, MIN)]
+        #[case::end(1.0, MAX)]
+        #[case::midpoint(0.5, 60.0)]
+        #[case::below_start(-0.5, MIN)]
+        #[case::past_end(1.5, MAX)]
+        fn maps_fraction_onto_range_clamping(#[case] frac: f32, #[case] expected: f32) {
             let v = value_at(frac, MIN, MAX);
-            assert!(
-                close(v, expected),
-                "value_at({frac}) = {v}, want {expected}"
-            );
-        }
-    }
 
-    #[test]
-    fn value_at_is_the_inverse_of_fraction_over_the_valid_range() {
-        for v in [MIN, 35.0, 60.0, 99.9, MAX] {
+            assert!(close(v, expected), "{v}");
+        }
+
+        #[rstest]
+        #[case::at_min(MIN)]
+        #[case::inside(35.0)]
+        #[case::midpoint(60.0)]
+        #[case::near_max(99.9)]
+        #[case::at_max(MAX)]
+        fn inverts_fraction_over_valid_range(#[case] v: f32) {
             let round = value_at(fraction(v, MIN, MAX), MIN, MAX);
-            assert!(close(round, v), "round-trip of {v} = {round}");
+
+            assert!(close(round, v), "{round}");
         }
     }
 
-    #[test]
-    fn a_key_step_covers_a_twentieth_of_the_span_and_never_less_than_one_whole_number() {
-        for (min, max, whole, expected) in [
-            (0.0, 1.0, false, 0.05),
-            (0.0, 100.0, false, 5.0),
-            (0.0, 100.0, true, 5.0),
-            (1.0, 8.0, true, 1.0),
-            (0.0, 3600.0, true, 180.0),
-        ] {
-            let step = key_step(min, max, whole);
-            assert!(close(step, expected), "{min}..{max} {whole}: {step}");
-        }
+    #[rstest]
+    #[case::unit_span(0.0, 1.0, false, 0.05)]
+    #[case::percent_span(0.0, 100.0, false, 5.0)]
+    #[case::whole_percent_span(0.0, 100.0, true, 5.0)]
+    #[case::short_whole_span(1.0, 8.0, true, 1.0)]
+    #[case::hour_whole_span(0.0, 3600.0, true, 180.0)]
+    fn key_step_covers_twentieth_of_span_at_least_one_whole_number(
+        #[case] min: f32,
+        #[case] max: f32,
+        #[case] whole: bool,
+        #[case] expected: f32,
+    ) {
+        let step = key_step(min, max, whole);
+
+        assert!(close(step, expected), "{step}");
     }
 
-    #[test]
-    fn stepping_stops_at_the_ends_and_an_empty_span_keeps_the_value() {
-        for (value, by, min, max, expected) in [
-            (50.0, 5.0, 0.0, 100.0, 55.0),
-            (98.0, 5.0, 0.0, 100.0, 100.0),
-            (2.0, -5.0, 0.0, 100.0, 0.0),
-            (7.0, 1.0, 7.0, 7.0, 7.0),
-            (7.0, 1.0, 9.0, 3.0, 7.0),
-        ] {
-            let next = stepped_value(value, by, min, max);
-            assert!(close(next, expected), "{value}+{by}: {next}");
+    mod stepped_value {
+        use super::*;
+
+        #[rstest]
+        #[case::inside(50.0, 5.0, 55.0)]
+        #[case::past_top(98.0, 5.0, 100.0)]
+        #[case::past_bottom(2.0, -5.0, 0.0)]
+        fn clamps_at_range_ends(#[case] value: f32, #[case] by: f32, #[case] expected: f32) {
+            let next = stepped_value(value, by, 0.0, 100.0);
+
+            assert!(close(next, expected), "{next}");
+        }
+
+        #[rstest]
+        #[case::empty_span(7.0, 7.0)]
+        #[case::inverted_span(9.0, 3.0)]
+        fn keeps_value_when_span_empty(#[case] min: f32, #[case] max: f32) {
+            let next = stepped_value(7.0, 1.0, min, max);
+
+            assert!(close(next, 7.0), "{next}");
         }
     }
 
     const SLIDER_ID: &str = "slider-under-test";
+
     const SLIDER_WIDTH: f32 = 200.0;
 
     struct Host {
@@ -386,49 +410,62 @@ mod tests {
         (changes, host, vcx)
     }
 
-    #[gpui::test]
-    fn arrows_on_a_tabbed_slider_step_its_value(cx: &mut TestAppContext) {
-        let (changes, _, vcx) = mount(cx, 50.0);
+    mod keyboard {
+        use super::*;
 
-        vcx.simulate_keystrokes("tab right up left left down");
+        #[gpui::test]
+        fn arrows_step_value_of_tabbed_slider(cx: &mut TestAppContext) {
+            let (changes, _, vcx) = mount(cx, 50.0);
 
-        assert_eq!(*changes.borrow(), [55.0, 60.0, 55.0, 50.0, 45.0]);
+            vcx.simulate_keystrokes("tab right up left left down");
+
+            assert_eq!(*changes.borrow(), [55.0, 60.0, 55.0, 50.0, 45.0]);
+        }
+
+        #[gpui::test]
+        fn arrows_ignored_until_slider_focused(cx: &mut TestAppContext) {
+            let (changes, _, vcx) = mount(cx, 50.0);
+
+            vcx.simulate_keystrokes("right left");
+
+            assert!(changes.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn held_arrow_at_end_reports_no_change(cx: &mut TestAppContext) {
+            let (changes, _, vcx) = mount(cx, 100.0);
+
+            vcx.simulate_keystrokes("tab right up");
+
+            assert!(changes.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn whole_number_slider_steps_by_at_least_one(cx: &mut TestAppContext) {
+            let (changes, host, vcx) = mount(cx, 50.0);
+            host.update(vcx, |host, cx| {
+                host.whole_numbers = true;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+
+            vcx.simulate_keystrokes("tab right");
+
+            assert_eq!(*changes.borrow(), [55.0]);
+        }
+
+        #[gpui::test]
+        fn activation_keys_leave_focused_slider_alone(cx: &mut TestAppContext) {
+            let (changes, _, vcx) = mount(cx, 50.0);
+
+            vcx.simulate_keystrokes("tab enter space");
+
+            assert!(changes.borrow().is_empty());
+        }
     }
 
     #[gpui::test]
-    fn arrows_do_nothing_until_the_slider_has_focus(cx: &mut TestAppContext) {
-        let (changes, _, vcx) = mount(cx, 50.0);
-
-        vcx.simulate_keystrokes("right left");
-
-        assert!(changes.borrow().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_held_arrow_at_the_end_reports_no_change(cx: &mut TestAppContext) {
-        let (changes, _, vcx) = mount(cx, 100.0);
-
-        vcx.simulate_keystrokes("tab right up");
-
-        assert!(changes.borrow().is_empty());
-    }
-
-    #[gpui::test]
-    fn whole_number_sliders_step_by_at_least_one(cx: &mut TestAppContext) {
-        let (changes, host, vcx) = mount(cx, 50.0);
-        host.update(vcx, |host, cx| {
-            host.whole_numbers = true;
-            cx.notify();
-        });
-        vcx.run_until_parked();
-
-        vcx.simulate_keystrokes("tab right");
-
-        assert_eq!(*changes.borrow(), [55.0]);
-    }
-
-    #[gpui::test]
-    fn a_press_on_the_track_sets_the_value_without_taking_focus(cx: &mut TestAppContext) {
+    fn track_press_sets_value_without_taking_focus(cx: &mut TestAppContext) {
         let (changes, host, vcx) = mount(cx, 50.0);
         let track = vcx.debug_bounds(SLIDER_ID).expect("the slider paints");
         let at_a_quarter = point(
@@ -442,14 +479,5 @@ mod tests {
         assert_eq!(*changes.borrow(), [25.0]);
         let focus = host.read_with(vcx, |host, _| host.focus.clone());
         assert!(vcx.update(|window, _| focus.is_focused(window)));
-    }
-
-    #[gpui::test]
-    fn enter_and_space_leave_a_focused_slider_alone(cx: &mut TestAppContext) {
-        let (changes, _, vcx) = mount(cx, 50.0);
-
-        vcx.simulate_keystrokes("tab enter space");
-
-        assert!(changes.borrow().is_empty());
     }
 }

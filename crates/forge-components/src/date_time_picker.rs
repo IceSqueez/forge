@@ -667,83 +667,90 @@ fn capitalized(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::date_display::fmt_display;
     use crate::locale::{CatalogLanguage, set_thread_language};
+    use crate::test_support::in_test_app;
 
     const WEST_OF_UTC_PROBE: &str = "FORGE_DATE_PICKER_WEST_OF_UTC_PROBE";
     const FIVE_HOURS_WEST_OF_UTC: &str = "EST5";
     const WEST_OF_UTC_TEST: &str =
-        "date_time_picker::tests::month_title_keeps_its_month_in_a_zone_west_of_utc";
+        "date_time_picker::tests::month_title::keeps_month_in_zone_west_of_utc";
 
-    #[test]
-    fn month_title_is_the_capitalized_stand_alone_name_in_calendar_order() {
-        set_thread_language(CatalogLanguage::Uk);
-        let titles = [
-            Month::January,
-            Month::February,
-            Month::March,
-            Month::April,
-            Month::May,
-            Month::June,
-            Month::July,
-            Month::August,
-            Month::September,
-            Month::October,
-            Month::November,
-            Month::December,
-        ]
-        .map(|month| picker(2026, month, FirstWeekday::Monday).month_title());
+    mod month_title {
+        use super::*;
 
-        assert_eq!(
-            titles,
-            [
-                "Січень 2026",
-                "Лютий 2026",
-                "Березень 2026",
-                "Квітень 2026",
-                "Травень 2026",
-                "Червень 2026",
-                "Липень 2026",
-                "Серпень 2026",
-                "Вересень 2026",
-                "Жовтень 2026",
-                "Листопад 2026",
-                "Грудень 2026",
+        #[test]
+        fn is_capitalized_stand_alone_name_in_calendar_order() {
+            set_thread_language(CatalogLanguage::Uk);
+            let titles = [
+                Month::January,
+                Month::February,
+                Month::March,
+                Month::April,
+                Month::May,
+                Month::June,
+                Month::July,
+                Month::August,
+                Month::September,
+                Month::October,
+                Month::November,
+                Month::December,
             ]
-        );
-    }
+            .map(|month| picker(2026, month, FirstWeekday::Monday).month_title());
 
-    #[test]
-    fn month_title_keeps_its_month_in_a_zone_west_of_utc() {
-        if std::env::var_os(WEST_OF_UTC_PROBE).is_none() {
-            let probe = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", WEST_OF_UTC_TEST])
-                .env("TZ", FIVE_HOURS_WEST_OF_UTC)
-                .env(WEST_OF_UTC_PROBE, "1")
-                .output()
-                .unwrap();
-            assert!(
-                probe.status.success(),
-                "{}",
-                String::from_utf8_lossy(&probe.stdout)
+            assert_eq!(
+                titles,
+                [
+                    "Січень 2026",
+                    "Лютий 2026",
+                    "Березень 2026",
+                    "Квітень 2026",
+                    "Травень 2026",
+                    "Червень 2026",
+                    "Липень 2026",
+                    "Серпень 2026",
+                    "Вересень 2026",
+                    "Жовтень 2026",
+                    "Листопад 2026",
+                    "Грудень 2026",
+                ]
             );
-            return;
         }
 
-        set_thread_language(CatalogLanguage::En);
-        let first = Date::from_calendar_date(2026, Month::October, 1).unwrap();
-        assert_eq!(
-            (
-                fmt_display(DateShape::MonthYear, first.midnight().assume_utc()),
-                picker(2026, Month::October, FirstWeekday::Monday).month_title(),
-            ),
-            ("September 2026".to_owned(), "October 2026".to_owned())
-        );
+        #[test]
+        fn keeps_month_in_zone_west_of_utc() {
+            if std::env::var_os(WEST_OF_UTC_PROBE).is_none() {
+                let probe = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", WEST_OF_UTC_TEST])
+                    .env("TZ", FIVE_HOURS_WEST_OF_UTC)
+                    .env(WEST_OF_UTC_PROBE, "1")
+                    .output()
+                    .unwrap();
+                assert!(
+                    probe.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&probe.stdout)
+                );
+                return;
+            }
+
+            set_thread_language(CatalogLanguage::En);
+            let first = Date::from_calendar_date(2026, Month::October, 1).unwrap();
+            assert_eq!(
+                (
+                    fmt_display(DateShape::MonthYear, first.midnight().assume_utc()),
+                    picker(2026, Month::October, FirstWeekday::Monday).month_title(),
+                ),
+                ("September 2026".to_owned(), "October 2026".to_owned())
+            );
+        }
     }
 
     #[test]
-    fn a_year_outside_the_calendar_range_renders_empty_headers_instead_of_panicking() {
+    fn year_outside_calendar_range_renders_empty_headers_instead_of_panicking() {
         let beyond = picker(10_000, Month::January, FirstWeekday::Monday);
 
         assert_eq!(
@@ -817,307 +824,315 @@ mod tests {
         (p.hour, p.minute)
     }
 
-    #[test]
-    fn twelve_hour_clock_shows_midnight_and_noon_as_twelve_and_other_hours_as_one_to_eleven() {
-        let shown = [0, 1, 11, 12, 13, 23]
-            .map(|hour| at_time(ClockStyle::TwelveHour, hour, 0).displayed_hour());
-        assert_eq!(shown, [12, 1, 11, 12, 1, 11]);
-    }
+    mod displayed_hour {
+        use super::*;
 
-    #[test]
-    fn twenty_four_hour_clock_shows_the_stored_hour() {
-        let shown =
-            [0, 12, 23].map(|hour| at_time(ClockStyle::TwentyFourHour, hour, 0).displayed_hour());
-        assert_eq!(shown, [0, 12, 23]);
-    }
-
-    #[gpui::test]
-    fn twelve_hour_stepper_moves_one_wall_clock_hour_across_the_noon_and_midnight_boundaries(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (start, delta, expected) in [
-            (11, 1, 12),
-            (12, -1, 11),
-            (23, 1, 0),
-            (0, -1, 23),
-            (5, 1, 6),
-        ] {
-            let stepped = after(cx, at_time(ClockStyle::TwelveHour, start, 30), |p, cx| {
-                p.step_hour(delta, cx)
-            });
-            assert_eq!(hm(&stepped), (expected, 30), "start {start} delta {delta}");
-        }
-    }
-
-    #[gpui::test]
-    fn twenty_four_hour_stepper_wraps_between_twenty_three_and_zero(cx: &mut gpui::TestAppContext) {
-        for (start, delta, expected) in [(23, 1, 0), (0, -1, 23), (11, 1, 12)] {
-            let stepped = after(
-                cx,
-                at_time(ClockStyle::TwentyFourHour, start, 30),
-                |p, cx| p.step_hour(delta, cx),
-            );
-            assert_eq!(hm(&stepped), (expected, 30), "start {start} delta {delta}");
-        }
-    }
-
-    #[gpui::test]
-    fn day_period_toggle_moves_twelve_hours_and_keeps_the_minutes(cx: &mut gpui::TestAppContext) {
-        for (start, after_noon, expected) in
-            [(0, true, 12), (12, false, 0), (9, true, 21), (21, false, 9)]
-        {
-            let moved = after(cx, at_time(ClockStyle::TwelveHour, start, 47), |p, cx| {
-                p.set_day_period(after_noon, cx)
-            });
+        #[rstest]
+        #[case::midnight(0, 12)]
+        #[case::one_am(1, 1)]
+        #[case::eleven_am(11, 11)]
+        #[case::noon(12, 12)]
+        #[case::one_pm(13, 1)]
+        #[case::eleven_pm(23, 11)]
+        fn twelve_hour_clock_counts_one_to_twelve(#[case] hour: u8, #[case] shown: u8) {
             assert_eq!(
-                hm(&moved),
-                (expected, 47),
-                "start {start} after_noon {after_noon}"
+                at_time(ClockStyle::TwelveHour, hour, 0).displayed_hour(),
+                shown
             );
         }
-    }
 
-    #[gpui::test]
-    fn choosing_the_day_period_already_shown_leaves_the_time_unchanged(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (start, after_noon) in [(0, false), (11, false), (12, true), (23, true)] {
-            let kept = after(cx, at_time(ClockStyle::TwelveHour, start, 15), |p, cx| {
-                p.set_day_period(after_noon, cx)
-            });
+        #[rstest]
+        #[case::midnight(0)]
+        #[case::noon(12)]
+        #[case::last_hour(23)]
+        fn twenty_four_hour_clock_shows_stored_hour(#[case] hour: u8) {
             assert_eq!(
-                hm(&kept),
-                (start, 15),
-                "start {start} after_noon {after_noon}"
+                at_time(ClockStyle::TwentyFourHour, hour, 0).displayed_hour(),
+                hour
             );
         }
     }
 
-    #[test]
-    fn picked_text_reads_back_as_the_seeded_instant_in_every_zone() {
-        for (name, seed) in [
-            ("Europe/Kyiv", "2026-10-21T14:30:00+03:00"),
-            ("Europe/Kyiv", "2026-03-29T01:00:00Z"),
-            ("Europe/Kyiv", "2026-03-29T00:59:00Z"),
-            ("Europe/Kyiv", "2026-10-25T00:30:00Z"),
-            ("Europe/Kyiv", "2026-10-25T01:30:00Z"),
-            ("America/New_York", "2026-10-21T14:30:00-05:00"),
-            ("America/New_York", "2026-11-01T05:30:00Z"),
-            ("America/New_York", "2026-11-01T06:30:00Z"),
-            ("America/New_York", "2026-12-31T23:59:00-05:00"),
-            ("UTC", "2026-10-21T14:30:00+00:00"),
-        ] {
+    mod step_hour {
+        use super::*;
+
+        #[rstest]
+        #[case::twelve_hour_into_noon(ClockStyle::TwelveHour, 11, 1, 12)]
+        #[case::twelve_hour_out_of_noon(ClockStyle::TwelveHour, 12, -1, 11)]
+        #[case::twelve_hour_into_midnight(ClockStyle::TwelveHour, 23, 1, 0)]
+        #[case::twelve_hour_out_of_midnight(ClockStyle::TwelveHour, 0, -1, 23)]
+        #[case::twelve_hour_morning(ClockStyle::TwelveHour, 5, 1, 6)]
+        #[case::twenty_four_hour_wraps_up(ClockStyle::TwentyFourHour, 23, 1, 0)]
+        #[case::twenty_four_hour_wraps_down(ClockStyle::TwentyFourHour, 0, -1, 23)]
+        #[case::twenty_four_hour_into_noon(ClockStyle::TwentyFourHour, 11, 1, 12)]
+        fn moves_one_wall_clock_hour(
+            #[case] clock: ClockStyle,
+            #[case] start: u8,
+            #[case] delta: i32,
+            #[case] expected: u8,
+        ) {
+            in_test_app(move |cx| {
+                let stepped = after(cx, at_time(clock, start, 30), |p, cx| {
+                    p.step_hour(delta, cx)
+                });
+
+                assert_eq!(hm(&stepped), (expected, 30));
+            });
+        }
+    }
+
+    mod set_day_period {
+        use super::*;
+
+        #[rstest]
+        #[case::midnight_to_noon(0, true, 12)]
+        #[case::noon_to_midnight(12, false, 0)]
+        #[case::morning_to_evening(9, true, 21)]
+        #[case::evening_to_morning(21, false, 9)]
+        fn moves_twelve_hours_keeping_minutes(
+            #[case] start: u8,
+            #[case] after_noon: bool,
+            #[case] expected: u8,
+        ) {
+            in_test_app(move |cx| {
+                let moved = after(cx, at_time(ClockStyle::TwelveHour, start, 47), |p, cx| {
+                    p.set_day_period(after_noon, cx)
+                });
+
+                assert_eq!(hm(&moved), (expected, 47));
+            });
+        }
+
+        #[rstest]
+        #[case::midnight(0, false)]
+        #[case::before_noon(11, false)]
+        #[case::noon(12, true)]
+        #[case::before_midnight(23, true)]
+        fn keeps_time_when_period_already_shown(#[case] start: u8, #[case] after_noon: bool) {
+            in_test_app(move |cx| {
+                let kept = after(cx, at_time(ClockStyle::TwelveHour, start, 15), |p, cx| {
+                    p.set_day_period(after_noon, cx)
+                });
+
+                assert_eq!(hm(&kept), (start, 15));
+            });
+        }
+    }
+
+    mod picked_instant {
+        use super::*;
+
+        #[rstest]
+        #[case::kyiv_summer("Europe/Kyiv", "2026-10-21T14:30:00+03:00")]
+        #[case::kyiv_after_spring_gap("Europe/Kyiv", "2026-03-29T01:00:00Z")]
+        #[case::kyiv_before_spring_gap("Europe/Kyiv", "2026-03-29T00:59:00Z")]
+        #[case::kyiv_earlier_repeat("Europe/Kyiv", "2026-10-25T00:30:00Z")]
+        #[case::kyiv_later_repeat("Europe/Kyiv", "2026-10-25T01:30:00Z")]
+        #[case::new_york_autumn("America/New_York", "2026-10-21T14:30:00-05:00")]
+        #[case::new_york_earlier_repeat("America/New_York", "2026-11-01T05:30:00Z")]
+        #[case::new_york_later_repeat("America/New_York", "2026-11-01T06:30:00Z")]
+        #[case::new_york_year_end("America/New_York", "2026-12-31T23:59:00-05:00")]
+        #[case::utc("UTC", "2026-10-21T14:30:00+00:00")]
+        fn reads_back_as_seeded_instant(#[case] name: &str, #[case] seed: &str) {
             let picked = datetime_to_text(&showing(zone(name), seed).picked_instant().unwrap());
-            assert_eq!(
-                datetime_from_text(&picked),
-                Some(instant(seed)),
-                "{name} seed {seed} picked {picked}"
-            );
-        }
-    }
 
-    #[test]
-    fn picked_text_is_written_in_the_zone_offset_of_the_shown_wall_time() {
-        for (name, seed, expected) in [
-            (
-                "Europe/Kyiv",
-                "2026-10-21T11:30:00Z",
-                "2026-10-21T14:30:00+03:00",
-            ),
-            (
-                "Europe/Kyiv",
-                "2026-12-01T12:30:00Z",
-                "2026-12-01T14:30:00+02:00",
-            ),
-            (
-                "America/New_York",
-                "2026-10-21T19:30:00Z",
-                "2026-10-21T15:30:00-04:00",
-            ),
-            (
-                "America/New_York",
-                "2026-12-01T19:30:00Z",
-                "2026-12-01T14:30:00-05:00",
-            ),
-        ] {
+            assert_eq!(datetime_from_text(&picked), Some(instant(seed)), "{picked}");
+        }
+
+        #[rstest]
+        #[case::kyiv_summer("Europe/Kyiv", "2026-10-21T11:30:00Z", "2026-10-21T14:30:00+03:00")]
+        #[case::kyiv_winter("Europe/Kyiv", "2026-12-01T12:30:00Z", "2026-12-01T14:30:00+02:00")]
+        #[case::new_york_summer(
+            "America/New_York",
+            "2026-10-21T19:30:00Z",
+            "2026-10-21T15:30:00-04:00"
+        )]
+        #[case::new_york_winter(
+            "America/New_York",
+            "2026-12-01T19:30:00Z",
+            "2026-12-01T14:30:00-05:00"
+        )]
+        fn writes_zone_offset_of_shown_wall_time(
+            #[case] name: &str,
+            #[case] seed: &str,
+            #[case] expected: &str,
+        ) {
             let picked = showing(zone(name), seed).picked_instant().unwrap();
-            assert_eq!(datetime_to_text(&picked), expected, "{name} seed {seed}");
+
+            assert_eq!(datetime_to_text(&picked), expected);
         }
     }
 
-    #[test]
-    fn seeding_either_instant_of_a_repeated_hour_shows_the_same_wall_time_with_its_choice() {
-        for (seed, later) in [
-            ("2026-10-25T00:30:00Z", false),
-            ("2026-10-25T01:30:00Z", true),
-        ] {
+    mod repeated_hour {
+        use super::*;
+
+        #[rstest]
+        #[case::earlier("2026-10-25T00:30:00Z", false)]
+        #[case::later("2026-10-25T01:30:00Z", true)]
+        fn seeded_instant_shows_same_wall_time_with_its_choice(
+            #[case] seed: &str,
+            #[case] later: bool,
+        ) {
             let shown = showing(zone("Europe/Kyiv"), seed);
+
             assert_eq!(
                 (hm(&shown), shown.later_in_repeat, shown.repeated.is_some()),
-                ((3, 30), later, true),
-                "seed {seed}"
+                ((3, 30), later, true)
             );
         }
-    }
 
-    #[gpui::test]
-    fn both_repeated_hour_choices_emit_their_own_instant(cx: &mut gpui::TestAppContext) {
-        for (name, seed, earlier, later) in [
-            (
-                "Europe/Kyiv",
-                "2026-10-25T00:30:00Z",
-                "2026-10-25T03:30:00+03:00",
-                "2026-10-25T03:30:00+02:00",
-            ),
-            (
-                "America/New_York",
-                "2026-11-01T05:30:00Z",
-                "2026-11-01T01:30:00-04:00",
-                "2026-11-01T01:30:00-05:00",
-            ),
-        ] {
-            let picked = [false, true].map(|choice| {
-                let chosen = after(cx, showing(zone(name), seed), |p, cx| {
-                    p.choose_repeat(choice, cx)
+        #[rstest]
+        #[case::kyiv(
+            "Europe/Kyiv",
+            "2026-10-25T00:30:00Z",
+            "2026-10-25T03:30:00+03:00",
+            "2026-10-25T03:30:00+02:00"
+        )]
+        #[case::new_york(
+            "America/New_York",
+            "2026-11-01T05:30:00Z",
+            "2026-11-01T01:30:00-04:00",
+            "2026-11-01T01:30:00-05:00"
+        )]
+        fn each_choice_emits_its_own_instant(
+            #[case] name: &'static str,
+            #[case] seed: &'static str,
+            #[case] earlier: &'static str,
+            #[case] later: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let picked = [false, true].map(|choice| {
+                    let chosen = after(cx, showing(zone(name), seed), |p, cx| {
+                        p.choose_repeat(choice, cx)
+                    });
+                    datetime_to_text(&chosen.picked_instant().unwrap())
                 });
-                datetime_to_text(&chosen.picked_instant().unwrap())
+
+                assert_eq!(picked, [earlier, later]);
             });
-            assert_eq!(picked, [earlier, later], "{name}");
         }
-    }
 
-    #[test]
-    fn repeated_hour_choices_are_labelled_with_their_offsets() {
-        let shown = showing(zone("Europe/Kyiv"), "2026-10-25T00:30:00Z");
-        let repeated = shown.repeated.unwrap();
-        assert_eq!(
-            [
-                shown.repeat_choice_label(repeated.earlier),
-                shown.repeat_choice_label(repeated.later)
-            ],
-            ["03:30 (+03:00)", "03:30 (+02:00)"]
-        );
-    }
-
-    #[gpui::test]
-    fn stepping_out_of_a_repeated_hour_forgets_the_later_choice(cx: &mut gpui::TestAppContext) {
-        let left = after(
-            cx,
-            showing(zone("Europe/Kyiv"), "2026-10-25T01:30:00Z"),
-            |p, cx| p.step_hour(1, cx),
-        );
-        assert_eq!(
-            (hm(&left), left.repeated, left.later_in_repeat),
-            ((4, 30), None, false)
-        );
-    }
-
-    #[gpui::test]
-    fn stepping_the_hour_forward_into_a_skipped_spring_time_jumps_to_the_first_valid_minute(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (name, seed, expected) in [
-            (
-                "Europe/Kyiv",
-                "2026-03-29T00:30:00Z",
-                "2026-03-29T04:00:00+03:00",
-            ),
-            (
-                "America/New_York",
-                "2026-03-08T06:30:00Z",
-                "2026-03-08T03:00:00-04:00",
-            ),
-        ] {
-            let stepped = after(cx, showing(zone(name), seed), |p, cx| p.step_hour(1, cx));
+        #[test]
+        fn choices_are_labelled_with_their_offsets() {
+            let shown = showing(zone("Europe/Kyiv"), "2026-10-25T00:30:00Z");
+            let repeated = shown.repeated.unwrap();
             assert_eq!(
-                datetime_to_text(&stepped.picked_instant().unwrap()),
-                expected,
-                "{name} seed {seed}"
+                [
+                    shown.repeat_choice_label(repeated.earlier),
+                    shown.repeat_choice_label(repeated.later)
+                ],
+                ["03:30 (+03:00)", "03:30 (+02:00)"]
+            );
+        }
+
+        #[gpui::test]
+        fn stepping_out_forgets_later_choice(cx: &mut gpui::TestAppContext) {
+            let left = after(
+                cx,
+                showing(zone("Europe/Kyiv"), "2026-10-25T01:30:00Z"),
+                |p, cx| p.step_hour(1, cx),
+            );
+            assert_eq!(
+                (hm(&left), left.repeated, left.later_in_repeat),
+                ((4, 30), None, false)
             );
         }
     }
 
-    #[gpui::test]
-    fn stepping_the_hour_back_into_a_skipped_spring_time_lands_on_the_last_valid_minute(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (name, seed, expected) in [
-            (
-                "Europe/Kyiv",
-                "2026-03-29T01:30:00Z",
-                "2026-03-29T02:59:00+02:00",
-            ),
-            (
-                "America/New_York",
-                "2026-03-08T07:30:00Z",
-                "2026-03-08T01:59:00-05:00",
-            ),
-        ] {
-            let stepped = after(cx, showing(zone(name), seed), |p, cx| p.step_hour(-1, cx));
+    mod skipped_spring_time {
+        use super::*;
+
+        #[rstest]
+        #[case::kyiv("Europe/Kyiv", "2026-03-29T00:30:00Z", "2026-03-29T04:00:00+03:00")]
+        #[case::new_york(
+            "America/New_York",
+            "2026-03-08T06:30:00Z",
+            "2026-03-08T03:00:00-04:00"
+        )]
+        fn forward_step_jumps_to_first_valid_minute(
+            #[case] name: &'static str,
+            #[case] seed: &'static str,
+            #[case] expected: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let stepped = after(cx, showing(zone(name), seed), |p, cx| p.step_hour(1, cx));
+
+                assert_eq!(
+                    datetime_to_text(&stepped.picked_instant().unwrap()),
+                    expected
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::kyiv("Europe/Kyiv", "2026-03-29T01:30:00Z", "2026-03-29T02:59:00+02:00")]
+        #[case::new_york(
+            "America/New_York",
+            "2026-03-08T07:30:00Z",
+            "2026-03-08T01:59:00-05:00"
+        )]
+        fn back_step_lands_on_last_valid_minute(
+            #[case] name: &'static str,
+            #[case] seed: &'static str,
+            #[case] expected: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let stepped = after(cx, showing(zone(name), seed), |p, cx| p.step_hour(-1, cx));
+
+                assert_eq!(
+                    datetime_to_text(&stepped.picked_instant().unwrap()),
+                    expected
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn picked_day_moves_to_first_valid_minute(cx: &mut gpui::TestAppContext) {
+            let picked = after(
+                cx,
+                showing(zone("Europe/Kyiv"), "2026-03-28T01:30:00Z"),
+                |p, cx| p.pick_day(29, cx),
+            );
+
             assert_eq!(
-                datetime_to_text(&stepped.picked_instant().unwrap()),
-                expected,
-                "{name} seed {seed}"
+                datetime_to_text(&picked.picked_instant().unwrap()),
+                "2026-03-29T04:00:00+03:00"
             );
         }
     }
 
-    #[gpui::test]
-    fn picking_the_spring_forward_day_at_a_skipped_time_moves_to_the_first_valid_minute(
-        cx: &mut gpui::TestAppContext,
+    #[rstest]
+    #[case::monday(FirstWeekday::Monday, ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"])]
+    #[case::sunday(FirstWeekday::Sunday, ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"])]
+    #[case::saturday(FirstWeekday::Saturday, ["Сб", "Нд", "Пн", "Вт", "Ср", "Чт", "Пт"])]
+    fn weekday_headers_start_on_chosen_first_day_in_installed_language(
+        #[case] first_day: FirstWeekday,
+        #[case] expected: [&str; 7],
     ) {
-        let picked = after(
-            cx,
-            showing(zone("Europe/Kyiv"), "2026-03-28T01:30:00Z"),
-            |p, cx| p.pick_day(29, cx),
-        );
-        assert_eq!(
-            datetime_to_text(&picked.picked_instant().unwrap()),
-            "2026-03-29T04:00:00+03:00"
-        );
-    }
-
-    #[test]
-    fn weekday_headers_start_on_the_chosen_first_day_in_the_installed_language() {
         set_thread_language(CatalogLanguage::Uk);
-        for (first_day, expected) in [
-            (
-                FirstWeekday::Monday,
-                ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"],
-            ),
-            (
-                FirstWeekday::Sunday,
-                ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
-            ),
-            (
-                FirstWeekday::Saturday,
-                ["Сб", "Нд", "Пн", "Вт", "Ср", "Чт", "Пт"],
-            ),
-        ] {
-            let headers = picker(2026, Month::October, first_day).weekday_titles();
-            assert_eq!(headers, expected, "{first_day:?}");
-        }
+
+        assert_eq!(
+            picker(2026, Month::October, first_day).weekday_titles(),
+            expected
+        );
     }
 
-    #[test]
-    fn day_grid_offsets_the_first_of_the_month_from_the_chosen_first_day() {
-        for (year, month, monday_first, sunday_first, saturday_first) in [
-            (2026, Month::October, 3, 4, 5),
-            (2026, Month::June, 0, 1, 2),
-            (2026, Month::February, 6, 0, 1),
-            (2026, Month::August, 5, 6, 0),
-        ] {
-            let blanks = [
-                FirstWeekday::Monday,
-                FirstWeekday::Sunday,
-                FirstWeekday::Saturday,
-            ]
-            .map(|first_day| picker(year, month, first_day).leading_blanks());
-            assert_eq!(
-                blanks,
-                [monday_first, sunday_first, saturday_first],
-                "{year}-{month}"
-            );
-        }
+    #[rstest]
+    #[case::october(Month::October, [3, 4, 5])]
+    #[case::june(Month::June, [0, 1, 2])]
+    #[case::february(Month::February, [6, 0, 1])]
+    #[case::august(Month::August, [5, 6, 0])]
+    fn day_grid_offsets_first_of_month_from_chosen_first_day(
+        #[case] month: Month,
+        #[case] blanks: [u8; 3],
+    ) {
+        let shown = [
+            FirstWeekday::Monday,
+            FirstWeekday::Sunday,
+            FirstWeekday::Saturday,
+        ]
+        .map(|first_day| picker(2026, month, first_day).leading_blanks());
+
+        assert_eq!(shown, blanks);
     }
 }

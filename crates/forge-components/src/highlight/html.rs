@@ -375,96 +375,71 @@ fn find_end_tag(cur: &Cursor, name: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::highlight::Language::Html;
     use crate::highlight::TokenClass::{
-        Comment, Function, Keyword, Number, Plain, Punctuation, String, Variable,
+        self, Comment, Function, Keyword, Number, Plain, Punctuation, String, Variable,
     };
     use crate::highlight::tests::{assert_pieces, class_of, pieces};
 
-    #[test]
-    fn closed_markup_keeps_one_class_up_to_its_close() {
-        for (label, source, piece) in [
-            (
-                "comment_spans_lines_until_its_close",
-                "<!-- a\n<b> -->x",
-                ("<!-- a\n<b> -->", Comment),
-            ),
-            (
-                "comment_closes_at_bang_close_sequence",
-                "<!-- a --!>x",
-                ("<!-- a --!>", Comment),
-            ),
-            (
-                "empty_end_tag_is_punctuation_and_leaves_data_state",
-                "</>x",
-                ("</>", Punctuation),
-            ),
-        ] {
-            assert_eq!(pieces(Html, source), vec![piece, ("x", Plain)], "{label}");
-        }
+    #[rstest]
+    #[case::comment_spans_lines("<!-- a\n<b> -->x", "<!-- a\n<b> -->", Comment)]
+    #[case::comment_closes_at_bang_close("<!-- a --!>x", "<!-- a --!>", Comment)]
+    #[case::empty_end_tag_leaves_markup("</>x", "</>", Punctuation)]
+    fn closed_markup_keeps_one_class_up_to_its_close(
+        #[case] source: &str,
+        #[case] markup: &str,
+        #[case] class: TokenClass,
+    ) {
+        assert_eq!(pieces(Html, source), vec![(markup, class), ("x", Plain)]);
+    }
+
+    #[rstest]
+    #[case::empty_comment("<!-->x<b>")]
+    #[case::three_dash_comment("<!--->x<b>")]
+    fn abruptly_closed_comment_ends_immediately(#[case] text: &str) {
+        assert_eq!(
+            (class_of(Html, text, "x"), class_of(Html, text, "b")),
+            (Some(Plain), Some(Keyword))
+        );
+    }
+
+    #[rstest]
+    #[case::unterminated_comment("<!-- a\n<b>", Comment)]
+    #[case::less_than_without_letter("a < 1 <3", Plain)]
+    fn text_without_close_keeps_one_class_to_end(#[case] source: &str, #[case] class: TokenClass) {
+        assert_eq!(pieces(Html, source), vec![(source, class)]);
+    }
+
+    #[rstest]
+    #[case::upper_case("<!DOCTYPE html \"x\">t", "DOCTYPE")]
+    #[case::lower_case("<!doctype html \"x\">t", "doctype")]
+    fn doctype_returns_to_data_after_close_in_any_case(#[case] text: &str, #[case] keyword: &str) {
+        assert_eq!(
+            pieces(Html, text),
+            vec![
+                ("<!", Punctuation),
+                (keyword, Keyword),
+                (" html ", Plain),
+                ("\"x\"", String),
+                (">", Punctuation),
+                ("t", Plain),
+            ]
+        );
+    }
+
+    #[rstest]
+    #[case::bang_markup("<!x\ny>t")]
+    #[case::question_mark_markup("<?xml v?>t")]
+    fn odd_markup_is_bogus_comment(#[case] text: &str) {
+        let bogus = &text[..text.len() - 1];
+
+        assert_eq!(pieces(Html, text), vec![(bogus, Comment), ("t", Plain)]);
     }
 
     #[test]
-    fn abruptly_closed_comments_end_immediately() {
-        for text in ["<!-->x<b>", "<!--->x<b>"] {
-            assert_eq!(class_of(Html, text, "x"), Some(Plain), "{text:?}");
-            assert_eq!(class_of(Html, text, "b"), Some(Keyword), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn text_without_a_close_keeps_one_class_to_the_end() {
-        for (label, source, piece) in [
-            (
-                "unterminated_comment_colors_the_rest_of_the_document",
-                "<!-- a\n<b>",
-                ("<!-- a\n<b>", Comment),
-            ),
-            (
-                "less_than_not_followed_by_a_letter_is_text",
-                "a < 1 <3",
-                ("a < 1 <3", Plain),
-            ),
-        ] {
-            assert_eq!(pieces(Html, source), vec![piece], "{label}");
-        }
-    }
-
-    #[test]
-    fn doctype_is_case_insensitive_and_returns_to_data_after_close() {
-        for (text, keyword) in [
-            ("<!DOCTYPE html \"x\">t", "DOCTYPE"),
-            ("<!doctype html \"x\">t", "doctype"),
-        ] {
-            assert_eq!(
-                pieces(Html, text),
-                vec![
-                    ("<!", Punctuation),
-                    (keyword, Keyword),
-                    (" html ", Plain),
-                    ("\"x\"", String),
-                    (">", Punctuation),
-                    ("t", Plain),
-                ],
-                "{text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn bang_and_question_mark_markup_are_bogus_comments() {
-        for text in ["<!x\ny>t", "<?xml v?>t"] {
-            let bogus = &text[..text.len() - 1];
-            assert_eq!(
-                pieces(Html, text),
-                vec![(bogus, Comment), ("t", Plain)],
-                "{text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn tag_name_attribute_name_and_values_are_classified() {
+    fn tag_attribute_parts_are_classified() {
         assert_pieces(
             Html,
             "<a href=x title='y' data-k>t</a>",
@@ -490,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn character_references_are_variables_and_bare_ampersand_is_text() {
+    fn character_references_are_variables() {
         assert_pieces(
             Html,
             "a&amp;b&#x1F;c&#38;d & e",
@@ -500,6 +475,10 @@ mod tests {
                 ("&#38;", Variable),
             ],
         );
+    }
+
+    #[test]
+    fn bare_ampersand_is_text() {
         assert_eq!(class_of(Html, "x & y", "x & y"), Some(Plain));
     }
 
@@ -529,15 +508,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn script_end_tag_matches_in_any_case() {
-        for text in ["<script>a</SCRIPT>return", "<script>a</Script >return"] {
-            assert_eq!(class_of(Html, text, "return"), Some(Plain), "{text:?}");
-        }
+    #[rstest]
+    #[case::upper_case("<script>a</SCRIPT>return")]
+    #[case::mixed_case_with_space("<script>a</Script >return")]
+    fn script_end_tag_matches_in_any_case(#[case] text: &str) {
+        assert_eq!(class_of(Html, text, "return"), Some(Plain));
     }
 
     #[test]
-    fn longer_tag_name_does_not_close_the_script() {
+    fn longer_tag_name_keeps_script_open() {
         assert_eq!(
             class_of(Html, "<script>a</scriptx>return</script>", "return"),
             Some(Keyword)
@@ -554,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn unterminated_tag_at_end_of_document_keeps_coloring_attributes() {
+    fn unterminated_tag_at_document_end_keeps_coloring_attributes() {
         assert_eq!(
             pieces(Html, "<a b=\"x"),
             vec![
@@ -570,12 +549,17 @@ mod tests {
 
     #[test]
     fn self_closing_slash_is_punctuation() {
-        assert_eq!(class_of(Html, "<img a/>", "/>"), Some(Punctuation));
-        assert_eq!(class_of(Html, "<img a/>", "a/"), None);
+        assert_eq!(
+            (
+                class_of(Html, "<img a/>", "/>"),
+                class_of(Html, "<img a/>", "a/")
+            ),
+            (Some(Punctuation), None)
+        );
     }
 
     #[test]
-    fn comment_inside_tag_text_body_is_not_a_comment_token() {
+    fn comment_inside_text_tag_body_is_plain() {
         assert_eq!(
             class_of(Html, "<title><!-- x --></title>", "<!-- x -->"),
             Some(Plain)

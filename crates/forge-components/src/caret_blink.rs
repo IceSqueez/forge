@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_unfocused_caret_keeps_no_timer_and_stays_lit(cx: &mut gpui::TestAppContext) {
+    fn stays_lit_without_timer_when_unfocused(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
 
         one_blink(vcx);
@@ -176,9 +176,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn focusing_starts_a_timer_that_toggles_the_caret_every_interval(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn toggles_every_interval_when_focused(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         focus(&host, vcx);
 
@@ -192,7 +190,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn blurring_drops_the_timer_and_leaves_the_caret_lit(cx: &mut gpui::TestAppContext) {
+    fn blur_stops_ticking_leaving_caret_lit(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         focus(&host, vcx);
         one_blink(vcx);
@@ -204,7 +202,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn hiding_the_window_drops_the_timer_of_a_focused_caret(cx: &mut gpui::TestAppContext) {
+    fn stops_ticking_when_window_hidden(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         focus(&host, vcx);
 
@@ -214,9 +212,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn showing_the_window_again_restarts_the_timer_of_a_focused_caret(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn restarts_ticking_when_window_shown(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         focus(&host, vcx);
         set_visibility(vcx, WindowVisibility::Hidden);
@@ -227,9 +223,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn showing_the_window_does_not_start_a_timer_for_an_unfocused_caret(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn stays_idle_when_unfocused_window_shown(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         set_visibility(vcx, WindowVisibility::Hidden);
 
@@ -239,7 +233,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn focusing_while_the_window_is_hidden_starts_no_timer(cx: &mut gpui::TestAppContext) {
+    fn starts_no_timer_when_focused_while_hidden(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
         set_visibility(vcx, WindowVisibility::Hidden);
 
@@ -249,7 +243,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn asking_for_the_state_the_caret_already_has_reports_no_change(cx: &mut gpui::TestAppContext) {
+    fn reports_change_only_on_transition(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = mount(cx);
 
         let changes = vcx.update(|_window, cx| {

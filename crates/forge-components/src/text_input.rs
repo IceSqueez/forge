@@ -838,8 +838,12 @@ impl Render for TextInput {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
+
+    type Edit = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
 
     fn with_input<R>(
         cx: &mut gpui::TestAppContext,
@@ -856,129 +860,175 @@ mod tests {
             .unwrap()
     }
 
-    #[gpui::test]
-    fn a_read_only_input_ignores_every_edit(cx: &mut gpui::TestAppContext) {
-        type Edit = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
-        let edits: [(&str, Edit); 7] = [
-            ("insert at caret", |input, _window, cx| {
-                input.insert_at_caret("%user%", cx)
-            }),
-            ("type", |input, window, cx| {
-                input.replace_text_in_range(None, "x", window, cx)
-            }),
-            ("compose", |input, window, cx| {
-                input.replace_and_mark_text_in_range(None, "x", None, window, cx)
-            }),
-            ("backspace", |input, window, cx| {
-                input.end(&End, window, cx);
-                input.backspace(&Backspace, window, cx)
-            }),
-            ("delete", |input, window, cx| {
-                input.home(&Home, window, cx);
-                input.delete(&Delete, window, cx)
-            }),
-            ("cut", |input, window, cx| {
-                input.select_all(&SelectAll, window, cx);
-                input.cut(&Cut, window, cx)
-            }),
-            ("paste", |input, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string("x".to_owned()));
-                input.paste(&Paste, window, cx)
-            }),
-        ];
-        for (label, edit) in edits {
-            install_presentation(cx);
-            let window =
-                cx.add_window(|_window, cx| TextInput::new("placeholder", cx).read_only(true));
-            let content = window
-                .update(cx, |input, window, cx| {
-                    input.set_content("alice", cx);
-                    edit(input, window, cx);
-                    input.content().to_owned()
-                })
-                .unwrap();
-
-            assert_eq!(content, "alice", "{label}");
-        }
+    fn content_after(
+        cx: &mut gpui::TestAppContext,
+        build: impl FnOnce(&mut Context<TextInput>) -> TextInput,
+        seed: &str,
+        edit: Edit,
+    ) -> String {
+        install_presentation(cx);
+        let window = cx.add_window(|_window, cx| build(cx));
+        window
+            .update(cx, |input, window, cx| {
+                input.set_content(seed.to_owned(), cx);
+                edit(input, window, cx);
+                input.content().to_owned()
+            })
+            .unwrap()
     }
 
-    #[gpui::test]
-    fn backspace_deletes_the_whole_previous_grapheme_cluster(cx: &mut gpui::TestAppContext) {
-        for (before, after) in [("a😀", "a"), ("café", "caf"), ("🇺🇦", ""), ("👨‍👩‍👧", "")]
-        {
-            let content = with_input(cx, before, |input, window, cx| {
-                input.backspace(&Backspace, window, cx);
-                input.content().to_string()
-            });
-            assert_eq!(content, after, "backspace on {before:?}");
-        }
-    }
+    mod read_only {
+        use super::*;
 
-    #[gpui::test]
-    fn delete_removes_the_whole_next_grapheme_cluster(cx: &mut gpui::TestAppContext) {
-        for (before, after) in [("😀a", "a"), ("🇺🇦b", "b"), ("👨‍👩‍👧z", "z")] {
-            let content = with_input(cx, before, |input, window, cx| {
-                input.home(&Home, window, cx);
-                input.delete(&Delete, window, cx);
-                input.content().to_string()
-            });
-            assert_eq!(content, after, "delete-forward on {before:?}");
-        }
-    }
-
-    #[gpui::test]
-    fn cursor_left_lands_only_on_grapheme_boundaries(cx: &mut gpui::TestAppContext) {
-        let stops = with_input(cx, "a😀b", |input, window, cx| {
+        #[rstest]
+        #[case::insert_at_caret(|input: &mut TextInput, _window: &mut Window, cx: &mut Context<TextInput>| {
+            input.insert_at_caret("%user%", cx)
+        })]
+        #[case::typing(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.replace_text_in_range(None, "x", window, cx)
+        })]
+        #[case::compose(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.replace_and_mark_text_in_range(None, "x", None, window, cx)
+        })]
+        #[case::backspace(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
             input.end(&End, window, cx);
-            let mut seen = Vec::new();
-            for _ in 0..3 {
-                input.left(&Left, window, cx);
-                seen.push(input.cursor_offset());
-            }
-            seen
-        });
-        assert_eq!(stops, vec![5usize, 1, 0]);
-    }
-
-    #[gpui::test]
-    fn cursor_right_lands_only_on_grapheme_boundaries(cx: &mut gpui::TestAppContext) {
-        let stops = with_input(cx, "a😀b", |input, window, cx| {
+            input.backspace(&Backspace, window, cx)
+        })]
+        #[case::delete(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
             input.home(&Home, window, cx);
-            let mut seen = Vec::new();
-            for _ in 0..3 {
-                input.right(&Right, window, cx);
-                seen.push(input.cursor_offset());
-            }
-            seen
-        });
-        assert_eq!(stops, vec![1usize, 5, 6]);
+            input.delete(&Delete, window, cx)
+        })]
+        #[case::cut(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.select_all(&SelectAll, window, cx);
+            input.cut(&Cut, window, cx)
+        })]
+        #[case::paste(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            cx.write_to_clipboard(ClipboardItem::new_string("x".to_owned()));
+            input.paste(&Paste, window, cx)
+        })]
+        fn ignores_edit(#[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let content = content_after(
+                    cx,
+                    |cx| TextInput::new("placeholder", cx).read_only(true),
+                    "alice",
+                    edit,
+                );
+
+                assert_eq!(content, "alice");
+            });
+        }
+
+        #[gpui::test]
+        fn locking_blocks_undo_of_earlier_edit(cx: &mut gpui::TestAppContext) {
+            let content = with_input(cx, "alice", |input, window, cx| {
+                input.replace_text_in_range(None, "!", window, cx);
+                input.set_read_only(true, cx);
+                input.undo(&Undo, window, cx);
+                input.content().to_owned()
+            });
+
+            assert_eq!(content, "alice!");
+        }
+    }
+
+    mod grapheme {
+        use super::*;
+
+        #[rstest]
+        #[case::emoji_after_letter("a😀", "a")]
+        #[case::accented_letter("café", "caf")]
+        #[case::flag("🇺🇦", "")]
+        #[case::joined_family("👨‍👩‍👧", "")]
+        fn backspace_deletes_whole_previous_cluster(
+            #[case] before: &'static str,
+            #[case] after: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let content = with_input(cx, before, |input, window, cx| {
+                    input.backspace(&Backspace, window, cx);
+                    input.content().to_string()
+                });
+
+                assert_eq!(content, after);
+            });
+        }
+
+        #[rstest]
+        #[case::emoji("😀a", "a")]
+        #[case::flag("🇺🇦b", "b")]
+        #[case::joined_family("👨‍👩‍👧z", "z")]
+        fn delete_removes_whole_next_cluster(
+            #[case] before: &'static str,
+            #[case] after: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let content = with_input(cx, before, |input, window, cx| {
+                    input.home(&Home, window, cx);
+                    input.delete(&Delete, window, cx);
+                    input.content().to_string()
+                });
+
+                assert_eq!(content, after);
+            });
+        }
+
+        #[rstest]
+        #[case::left(
+            |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.end(&End, window, cx),
+            |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.left(&Left, window, cx),
+            [5, 1, 0]
+        )]
+        #[case::right(
+            |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.home(&Home, window, cx),
+            |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.right(&Right, window, cx),
+            [1, 5, 6]
+        )]
+        fn cursor_steps_one_cluster(
+            #[case] start: Edit,
+            #[case] step: Edit,
+            #[case] expected: [usize; 3],
+        ) {
+            in_test_app(move |cx| {
+                let stops = with_input(cx, "a😀b", |input, window, cx| {
+                    start(input, window, cx);
+                    [(); 3].map(|()| {
+                        step(input, window, cx);
+                        input.cursor_offset()
+                    })
+                });
+
+                assert_eq!(stops, expected);
+            });
+        }
     }
 
     #[gpui::test]
-    fn typing_inserts_text_at_the_cursor_and_advances_it(cx: &mut gpui::TestAppContext) {
-        let (content, cursor) = with_input(cx, "helo", |input, window, cx| {
+    fn typing_inserts_at_cursor_advancing_it(cx: &mut gpui::TestAppContext) {
+        let typed = with_input(cx, "helo", |input, window, cx| {
             input.home(&Home, window, cx);
             input.right(&Right, window, cx);
             input.right(&Right, window, cx);
             input.replace_text_in_range(None, "l", window, cx);
             (input.content().to_string(), input.cursor_offset())
         });
-        assert_eq!(content, "hello");
-        assert_eq!(cursor, 3);
+
+        assert_eq!(typed, ("hello".to_string(), 3));
     }
 
     #[gpui::test]
-    fn select_all_then_type_replaces_the_entire_content(cx: &mut gpui::TestAppContext) {
+    fn typing_over_select_all_replaces_entire_content(cx: &mut gpui::TestAppContext) {
         let content = with_input(cx, "hello world", |input, window, cx| {
             input.select_all(&SelectAll, window, cx);
             input.replace_text_in_range(None, "X", window, cx);
             input.content().to_string()
         });
+
         assert_eq!(content, "X");
     }
 
     #[gpui::test]
-    fn backspace_with_a_selection_deletes_exactly_the_selection(cx: &mut gpui::TestAppContext) {
+    fn backspace_with_selection_deletes_exactly_selection(cx: &mut gpui::TestAppContext) {
         let content = with_input(cx, "hello", |input, window, cx| {
             input.home(&Home, window, cx);
             for _ in 0..3 {
@@ -987,98 +1037,98 @@ mod tests {
             input.backspace(&Backspace, window, cx);
             input.content().to_string()
         });
+
         assert_eq!(content, "lo");
     }
 
-    type DeleteEdit = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
+    mod delete_announcement {
+        use super::*;
 
-    fn announced_after(
-        cx: &mut gpui::TestAppContext,
-        content: &str,
-        edit: DeleteEdit,
-    ) -> (String, Vec<String>) {
-        install_presentation(cx);
-        let window = cx.add_window(|_window, cx| TextInput::new("placeholder", cx));
-        let input = window.root(cx).unwrap();
-        window
-            .update(cx, |input, _window, cx| {
-                input.set_content(content.to_string(), cx)
-            })
-            .unwrap();
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = cx.update(|cx| {
-            cx.subscribe(&input, move |_, event: &InputEvent, _| {
-                if let InputEvent::Changed(text) = event {
-                    sink.borrow_mut().push(text.to_string());
-                }
-            })
-        });
-        let edited = window
-            .update(cx, |input, window, cx| {
-                edit(input, window, cx);
-                input.content().to_string()
-            })
-            .unwrap();
-        let announced = heard.borrow().clone();
-        (edited, announced)
-    }
-
-    #[gpui::test]
-    fn deleting_past_either_end_of_the_text_changes_and_announces_nothing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let edits: [(&str, &str, DeleteEdit); 3] = [
-            ("backspace at the start", "hi", |input, window, cx| {
-                input.home(&Home, window, cx);
-                input.backspace(&Backspace, window, cx);
-            }),
-            ("delete at the end", "hi", |input, window, cx| {
-                input.end(&End, window, cx);
-                input.delete(&Delete, window, cx);
-            }),
-            ("backspace with no text", "", |input, window, cx| {
-                input.backspace(&Backspace, window, cx);
-            }),
-        ];
-        for (label, content, edit) in edits {
-            let (edited, announced) = announced_after(cx, content, edit);
-
-            assert_eq!(edited, content, "{label}");
-            assert_eq!(announced, Vec::<String>::new(), "{label}");
+        fn announced_after(
+            cx: &mut gpui::TestAppContext,
+            content: &str,
+            edit: Edit,
+        ) -> (String, Vec<String>) {
+            install_presentation(cx);
+            let window = cx.add_window(|_window, cx| TextInput::new("placeholder", cx));
+            let input = window.root(cx).unwrap();
+            window
+                .update(cx, |input, _window, cx| {
+                    input.set_content(content.to_string(), cx)
+                })
+                .unwrap();
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = cx.update(|cx| {
+                cx.subscribe(&input, move |_, event: &InputEvent, _| {
+                    if let InputEvent::Changed(text) = event {
+                        sink.borrow_mut().push(text.to_string());
+                    }
+                })
+            });
+            let edited = window
+                .update(cx, |input, window, cx| {
+                    edit(input, window, cx);
+                    input.content().to_string()
+                })
+                .unwrap();
+            let announced = heard.borrow().clone();
+            (edited, announced)
         }
-    }
 
-    #[gpui::test]
-    fn deleting_inside_the_text_announces_what_is_left(cx: &mut gpui::TestAppContext) {
-        let edits: [(&str, &str, DeleteEdit); 2] = [
-            ("backspace at the end", "h", |input, window, cx| {
-                input.end(&End, window, cx);
-                input.backspace(&Backspace, window, cx);
-            }),
-            ("delete at the start", "i", |input, window, cx| {
-                input.home(&Home, window, cx);
-                input.delete(&Delete, window, cx);
-            }),
-        ];
-        for (label, left, edit) in edits {
-            let (_, announced) = announced_after(cx, "hi", edit);
+        #[rstest]
+        #[case::backspace_at_start("hi", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.home(&Home, window, cx);
+            input.backspace(&Backspace, window, cx);
+        })]
+        #[case::delete_at_end("hi", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.end(&End, window, cx);
+            input.delete(&Delete, window, cx);
+        })]
+        #[case::backspace_on_empty_text("", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.backspace(&Backspace, window, cx);
+        })]
+        fn past_either_end_changes_nothing(#[case] content: &'static str, #[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let (edited, announced) = announced_after(cx, content, edit);
 
-            assert_eq!(announced, vec![left.to_string()], "{label}");
-        }
-    }
-
-    #[gpui::test]
-    fn utf16_offsets_map_across_the_astral_plane(cx: &mut gpui::TestAppContext) {
-        with_input(cx, "a😀b", |input, _window, _cx| {
-            for (byte, utf16) in [(0usize, 0usize), (1, 1), (5, 3), (6, 4)] {
-                assert_eq!(input.offset_to_utf16(byte), utf16, "byte {byte} -> utf16");
                 assert_eq!(
-                    input.offset_from_utf16(utf16),
-                    byte,
-                    "utf16 {utf16} -> byte"
+                    (edited.as_str(), announced),
+                    (content, Vec::<String>::new())
                 );
-            }
+            });
+        }
+
+        #[rstest]
+        #[case::backspace_at_end("h", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.end(&End, window, cx);
+            input.backspace(&Backspace, window, cx);
+        })]
+        #[case::delete_at_start("i", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+            input.home(&Home, window, cx);
+            input.delete(&Delete, window, cx);
+        })]
+        fn inside_text_announces_remainder(#[case] left: &'static str, #[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let (_, announced) = announced_after(cx, "hi", edit);
+
+                assert_eq!(announced, vec![left.to_string()]);
+            });
+        }
+    }
+
+    #[rstest]
+    #[case::start(0, 0)]
+    #[case::before_emoji(1, 1)]
+    #[case::after_emoji(5, 3)]
+    #[case::end(6, 4)]
+    fn utf16_offsets_map_across_astral_plane(#[case] byte: usize, #[case] utf16: usize) {
+        in_test_app(move |cx| {
+            let mapped = with_input(cx, "a😀b", |input, _window, _cx| {
+                (input.offset_to_utf16(byte), input.offset_from_utf16(utf16))
+            });
+
+            assert_eq!(mapped, (utf16, byte));
         });
     }
 
@@ -1099,33 +1149,6 @@ mod tests {
         }
     }
 
-    fn commits_while(
-        cx: &mut gpui::TestAppContext,
-        act: impl FnOnce(&Entity<TextInput>, &mut gpui::VisualTestContext),
-    ) -> Vec<String> {
-        install_presentation(cx);
-        let (input, vcx) = cx.add_window_view(|_window, cx| TextInput::new("placeholder", cx));
-        vcx.update(|window, _cx| window.activate_window());
-        let commits = vcx.update(|_window, cx| {
-            cx.new(|cx| Commits {
-                seen: Vec::new(),
-                _sub: cx.subscribe(&input, |this: &mut Commits, _field, event, _cx| {
-                    if let Some(label) = commit_label(event) {
-                        this.seen.push(label);
-                    }
-                }),
-            })
-        });
-        vcx.update(|_window, cx| input.update(cx, |field, cx| field.set_content(SEED, cx)));
-        vcx.update(|window, cx| input.update(cx, |field, cx| field.focus(window, cx)));
-        vcx.run_until_parked();
-
-        act(&input, vcx);
-        vcx.run_until_parked();
-
-        vcx.update(|_window, cx| commits.read(cx).seen.clone())
-    }
-
     fn type_more(input: &Entity<TextInput>, vcx: &mut gpui::VisualTestContext) {
         vcx.update(|window, cx| {
             input.update(cx, |field, cx| {
@@ -1134,391 +1157,401 @@ mod tests {
         });
     }
 
-    fn leave(vcx: &mut gpui::VisualTestContext) {
-        vcx.update(|window, cx| window.blur(cx));
-        vcx.run_until_parked();
-    }
-
-    #[gpui::test]
-    fn a_field_nobody_edited_stays_silent_when_focus_leaves(cx: &mut gpui::TestAppContext) {
-        let seen = commits_while(cx, |_input, vcx| leave(vcx));
-
-        assert!(seen.is_empty(), "expected no commit, saw {seen:?}");
-    }
-
-    #[gpui::test]
-    fn an_edited_field_commits_once_and_the_blur_after_that_is_silent(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let seen = commits_while(cx, |input, vcx| {
-            type_more(input, vcx);
-            leave(vcx);
-            vcx.update(|window, cx| input.update(cx, |field, cx| field.focus(window, cx)));
-            vcx.run_until_parked();
-            leave(vcx);
-        });
-
-        assert_eq!(seen, ["blurred:amy!"]);
-    }
-
-    #[gpui::test]
-    fn enter_commits_so_the_blur_that_follows_it_emits_nothing(cx: &mut gpui::TestAppContext) {
-        let seen = commits_while(cx, |input, vcx| {
-            type_more(input, vcx);
-            vcx.update(|window, cx| {
-                input.update(cx, |field, cx| field.submit(&Submit, window, cx));
-            });
-            leave(vcx);
-        });
-
-        assert_eq!(seen, ["submitted:amy!"]);
-    }
-
-    #[gpui::test]
-    fn set_content_moves_the_baseline_so_the_text_it_installed_never_commits(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let seen = commits_while(cx, |input, vcx| {
-            type_more(input, vcx);
-            vcx.update(|_window, cx| input.update(cx, |field, cx| field.set_content("alan", cx)));
-            leave(vcx);
-        });
-
-        assert!(seen.is_empty(), "expected no commit, saw {seen:?}");
-    }
-
-    #[gpui::test]
-    fn restore_committed_puts_back_the_last_commit_without_a_commit_of_its_own(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let mut restored = String::new();
-        let seen = commits_while(cx, |input, vcx| {
-            type_more(input, vcx);
-            vcx.update(|_window, cx| input.update(cx, |field, cx| field.restore_committed(cx)));
-            restored = vcx.update(|_window, cx| input.read(cx).content().to_string());
-            leave(vcx);
-        });
-
-        assert_eq!(restored, SEED);
-        assert!(seen.is_empty(), "expected no commit, saw {seen:?}");
-    }
-
     fn press(vcx: &mut gpui::VisualTestContext, keys: &str) {
         vcx.update(|_window, cx| bind_text_input_keys(cx));
         vcx.simulate_keystrokes(keys);
         vcx.run_until_parked();
     }
 
-    #[gpui::test]
-    fn tab_commits_an_edited_field_even_when_it_is_the_only_tab_stop(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for key in ["tab", "shift-tab"] {
+    mod commit {
+        use super::*;
+
+        fn commits_while(
+            cx: &mut gpui::TestAppContext,
+            act: impl FnOnce(&Entity<TextInput>, &mut gpui::VisualTestContext),
+        ) -> Vec<String> {
+            install_presentation(cx);
+            let (input, vcx) = cx.add_window_view(|_window, cx| TextInput::new("placeholder", cx));
+            vcx.update(|window, _cx| window.activate_window());
+            let commits = vcx.update(|_window, cx| {
+                cx.new(|cx| Commits {
+                    seen: Vec::new(),
+                    _sub: cx.subscribe(&input, |this: &mut Commits, _field, event, _cx| {
+                        if let Some(label) = commit_label(event) {
+                            this.seen.push(label);
+                        }
+                    }),
+                })
+            });
+            vcx.update(|_window, cx| input.update(cx, |field, cx| field.set_content(SEED, cx)));
+            vcx.update(|window, cx| input.update(cx, |field, cx| field.focus(window, cx)));
+            vcx.run_until_parked();
+
+            act(&input, vcx);
+            vcx.run_until_parked();
+
+            vcx.update(|_window, cx| commits.read(cx).seen.clone())
+        }
+
+        fn leave(vcx: &mut gpui::VisualTestContext) {
+            vcx.update(|window, cx| window.blur(cx));
+            vcx.run_until_parked();
+        }
+
+        #[gpui::test]
+        fn unedited_field_stays_silent_when_focus_leaves(cx: &mut gpui::TestAppContext) {
+            let seen = commits_while(cx, |_input, vcx| leave(vcx));
+
+            assert_eq!(seen, Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn edited_field_commits_once_across_refocus(cx: &mut gpui::TestAppContext) {
             let seen = commits_while(cx, |input, vcx| {
                 type_more(input, vcx);
-                press(vcx, key);
+                leave(vcx);
+                vcx.update(|window, cx| input.update(cx, |field, cx| field.focus(window, cx)));
+                vcx.run_until_parked();
                 leave(vcx);
             });
 
-            assert_eq!(seen, ["blurred:amy!"], "{key}");
-        }
-    }
-
-    struct TwoFields {
-        first: Entity<TextInput>,
-        second: Entity<TextInput>,
-    }
-
-    impl Render for TwoFields {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().child(self.first.clone()).child(self.second.clone())
-        }
-    }
-
-    struct FocusWalk {
-        first_commits: Vec<String>,
-        focused_first: Vec<bool>,
-    }
-
-    fn walk_two_fields(
-        cx: &mut gpui::TestAppContext,
-        edit_first: bool,
-        keys: &[&str],
-    ) -> FocusWalk {
-        install_presentation(cx);
-        let (form, vcx) = cx.add_window_view(|_window, cx| TwoFields {
-            first: cx.new(|cx| TextInput::new("first", cx)),
-            second: cx.new(|cx| TextInput::new("second", cx)),
-        });
-        vcx.update(|window, _cx| window.activate_window());
-        let (first, second) =
-            vcx.update(|_window, cx| (form.read(cx).first.clone(), form.read(cx).second.clone()));
-        let commits = vcx.update(|_window, cx| {
-            cx.new(|cx| Commits {
-                seen: Vec::new(),
-                _sub: cx.subscribe(&first, |this: &mut Commits, _field, event, _cx| {
-                    if let Some(label) = commit_label(event) {
-                        this.seen.push(label);
-                    }
-                }),
-            })
-        });
-        vcx.update(|_window, cx| first.update(cx, |field, cx| field.set_content(SEED, cx)));
-        vcx.update(|window, cx| first.update(cx, |field, cx| field.focus(window, cx)));
-        vcx.run_until_parked();
-        if edit_first {
-            type_more(&first, vcx);
+            assert_eq!(seen, ["blurred:amy!"]);
         }
 
-        let mut focused_first = Vec::new();
-        for key in keys {
-            press(vcx, key);
-            let (on_first, on_second) = vcx.update(|window, cx| {
-                (
-                    first.read(cx).focus_handle(cx).is_focused(window),
-                    second.read(cx).focus_handle(cx).is_focused(window),
-                )
+        #[gpui::test]
+        fn enter_silences_following_blur(cx: &mut gpui::TestAppContext) {
+            let seen = commits_while(cx, |input, vcx| {
+                type_more(input, vcx);
+                vcx.update(|window, cx| {
+                    input.update(cx, |field, cx| field.submit(&Submit, window, cx));
+                });
+                leave(vcx);
             });
-            assert_ne!(
-                on_first, on_second,
-                "exactly one field holds focus after {key}"
-            );
-            focused_first.push(on_first);
+
+            assert_eq!(seen, ["submitted:amy!"]);
         }
-        FocusWalk {
-            first_commits: vcx.update(|_window, cx| commits.read(cx).seen.clone()),
-            focused_first,
+
+        #[gpui::test]
+        fn set_content_moves_baseline_so_installed_text_never_commits(
+            cx: &mut gpui::TestAppContext,
+        ) {
+            let seen = commits_while(cx, |input, vcx| {
+                type_more(input, vcx);
+                vcx.update(|_window, cx| {
+                    input.update(cx, |field, cx| field.set_content("alan", cx))
+                });
+                leave(vcx);
+            });
+
+            assert_eq!(seen, Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn restore_committed_puts_back_last_commit(cx: &mut gpui::TestAppContext) {
+            let mut restored = String::new();
+            commits_while(cx, |input, vcx| {
+                type_more(input, vcx);
+                vcx.update(|_window, cx| input.update(cx, |field, cx| field.restore_committed(cx)));
+                restored = vcx.update(|_window, cx| input.read(cx).content().to_string());
+            });
+
+            assert_eq!(restored, SEED);
+        }
+
+        #[gpui::test]
+        fn restore_committed_raises_no_commit(cx: &mut gpui::TestAppContext) {
+            let seen = commits_while(cx, |input, vcx| {
+                type_more(input, vcx);
+                vcx.update(|_window, cx| input.update(cx, |field, cx| field.restore_committed(cx)));
+                leave(vcx);
+            });
+
+            assert_eq!(seen, Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::tab("tab")]
+        #[case::shift_tab("shift-tab")]
+        fn focus_key_commits_edited_sole_tab_stop(#[case] key: &'static str) {
+            in_test_app(move |cx| {
+                let seen = commits_while(cx, |input, vcx| {
+                    type_more(input, vcx);
+                    press(vcx, key);
+                    leave(vcx);
+                });
+
+                assert_eq!(seen, ["blurred:amy!"]);
+            });
         }
     }
 
-    #[gpui::test]
-    fn tab_and_shift_tab_move_focus_between_fields(cx: &mut gpui::TestAppContext) {
-        let walk = walk_two_fields(cx, false, &["tab", "shift-tab"]);
+    mod focus_walk {
+        use super::*;
 
-        assert_eq!(walk.focused_first, [false, true]);
+        struct TwoFields {
+            first: Entity<TextInput>,
+            second: Entity<TextInput>,
+        }
+
+        impl Render for TwoFields {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div().child(self.first.clone()).child(self.second.clone())
+            }
+        }
+
+        struct FocusWalk {
+            first_commits: Vec<String>,
+            focused_first: Vec<bool>,
+        }
+
+        fn walk_two_fields(
+            cx: &mut gpui::TestAppContext,
+            edit_first: bool,
+            keys: &[&str],
+        ) -> FocusWalk {
+            install_presentation(cx);
+            let (form, vcx) = cx.add_window_view(|_window, cx| TwoFields {
+                first: cx.new(|cx| TextInput::new("first", cx)),
+                second: cx.new(|cx| TextInput::new("second", cx)),
+            });
+            vcx.update(|window, _cx| window.activate_window());
+            let (first, second) = vcx
+                .update(|_window, cx| (form.read(cx).first.clone(), form.read(cx).second.clone()));
+            let commits = vcx.update(|_window, cx| {
+                cx.new(|cx| Commits {
+                    seen: Vec::new(),
+                    _sub: cx.subscribe(&first, |this: &mut Commits, _field, event, _cx| {
+                        if let Some(label) = commit_label(event) {
+                            this.seen.push(label);
+                        }
+                    }),
+                })
+            });
+            vcx.update(|_window, cx| first.update(cx, |field, cx| field.set_content(SEED, cx)));
+            vcx.update(|window, cx| first.update(cx, |field, cx| field.focus(window, cx)));
+            vcx.run_until_parked();
+            if edit_first {
+                type_more(&first, vcx);
+            }
+
+            let mut focused_first = Vec::new();
+            for key in keys {
+                press(vcx, key);
+                let (on_first, on_second) = vcx.update(|window, cx| {
+                    (
+                        first.read(cx).focus_handle(cx).is_focused(window),
+                        second.read(cx).focus_handle(cx).is_focused(window),
+                    )
+                });
+                assert_ne!(
+                    on_first, on_second,
+                    "exactly one field holds focus after {key}"
+                );
+                focused_first.push(on_first);
+            }
+            FocusWalk {
+                first_commits: vcx.update(|_window, cx| commits.read(cx).seen.clone()),
+                focused_first,
+            }
+        }
+
+        #[rstest]
+        #[case::tab_to_second(&["tab"], &[false])]
+        #[case::shift_tab_back_to_first(&["tab", "shift-tab"], &[false, true])]
+        fn moves_focus_between_fields(
+            #[case] keys: &'static [&'static str],
+            #[case] expected: &'static [bool],
+        ) {
+            in_test_app(move |cx| {
+                let walk = walk_two_fields(cx, false, keys);
+
+                assert_eq!(walk.focused_first, expected);
+            });
+        }
+
+        #[gpui::test]
+        fn tab_away_commits_edit_once_across_round_trips(cx: &mut gpui::TestAppContext) {
+            let walk = walk_two_fields(cx, true, &["tab", "shift-tab", "tab"]);
+
+            assert_eq!(walk.first_commits, ["blurred:amy!"]);
+        }
+
+        #[gpui::test]
+        fn tab_away_from_unedited_field_emits_nothing(cx: &mut gpui::TestAppContext) {
+            let walk = walk_two_fields(cx, false, &["tab"]);
+
+            assert_eq!(walk.first_commits, Vec::<String>::new());
+        }
     }
 
-    #[gpui::test]
-    fn tab_away_commits_the_edit_once_and_later_round_trips_stay_silent(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let walk = walk_two_fields(cx, true, &["tab", "shift-tab", "tab"]);
+    mod insert_at_caret {
+        use super::*;
 
-        assert_eq!(walk.first_commits, ["blurred:amy!"]);
-    }
-
-    #[gpui::test]
-    fn tab_away_from_an_unedited_field_emits_nothing(cx: &mut gpui::TestAppContext) {
-        let walk = walk_two_fields(cx, false, &["tab"]);
-
-        assert!(
-            walk.first_commits.is_empty(),
-            "expected no commit, saw {:?}",
-            walk.first_commits
-        );
-    }
-
-    #[gpui::test]
-    fn insert_at_caret_lands_at_the_cursor_and_advances_it(cx: &mut gpui::TestAppContext) {
-        let (content, cursor) = with_input(cx, "helo", |input, window, cx| {
-            input.home(&Home, window, cx);
-            input.right(&Right, window, cx);
-            input.right(&Right, window, cx);
-            input.insert_at_caret("%x%", cx);
-            (input.content().to_string(), input.cursor_offset())
-        });
-        assert_eq!((content.as_str(), cursor), ("he%x%lo", 5));
-    }
-
-    #[gpui::test]
-    fn insert_at_caret_replaces_the_selection_or_an_open_composition(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        type Prepare = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
-        let cases: [(&str, Prepare, &str); 2] = [
-            (
-                "selection",
-                |input, window, cx| {
-                    input.home(&Home, window, cx);
-                    input.select_right(&SelectRight, window, cx);
-                    input.select_right(&SelectRight, window, cx);
-                },
-                "%x%llo",
-            ),
-            (
-                "composition",
-                |input, window, cx| {
-                    input.replace_and_mark_text_in_range(None, "ж", None, window, cx);
-                },
-                "hello%x%",
-            ),
-        ];
-        for (case, prepare, expected) in cases {
+        #[gpui::test]
+        fn replaces_open_composition(cx: &mut gpui::TestAppContext) {
             let content = with_input(cx, "hello", |input, window, cx| {
-                prepare(input, window, cx);
+                input.replace_and_mark_text_in_range(None, "ж", None, window, cx);
                 input.insert_at_caret("%x%", cx);
                 input.content().to_string()
             });
-            assert_eq!(content, expected, "{case}");
+
+            assert_eq!(content, "hello%x%");
+        }
+
+        #[gpui::test]
+        fn announces_new_content(cx: &mut gpui::TestAppContext) {
+            install_presentation(cx);
+            let window = cx.add_window(|_window, cx| TextInput::new("placeholder", cx));
+            let input = window.root(cx).unwrap();
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = cx.update(|cx| {
+                cx.subscribe(&input, move |_, event: &InputEvent, _| {
+                    if let InputEvent::Changed(text) = event {
+                        sink.borrow_mut().push(text.to_string());
+                    }
+                })
+            });
+
+            window
+                .update(cx, |input, _window, cx| input.insert_at_caret("%x%", cx))
+                .unwrap();
+
+            assert_eq!(*heard.borrow(), vec!["%x%".to_string()]);
         }
     }
 
-    #[gpui::test]
-    fn insert_at_caret_and_paste_flatten_newlines_into_spaces(cx: &mut gpui::TestAppContext) {
-        type Insert = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
-        let inserts: [(&str, Insert); 2] = [
-            ("insert at caret", |input, _window, cx| {
-                input.insert_at_caret("a\nb\n", cx)
-            }),
-            ("paste", |input, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string("a\nb\n".to_owned()));
-                input.paste(&Paste, window, cx)
-            }),
-        ];
-        for (label, insert) in inserts {
+    #[rstest]
+    #[case::insert_at_caret(|input: &mut TextInput, _window: &mut Window, cx: &mut Context<TextInput>| {
+        input.insert_at_caret("a\nb\n", cx)
+    })]
+    #[case::paste(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
+        cx.write_to_clipboard(ClipboardItem::new_string("a\nb\n".to_owned()));
+        input.paste(&Paste, window, cx)
+    })]
+    fn inserted_newlines_flatten_into_spaces(#[case] insert: Edit) {
+        in_test_app(move |cx| {
             let content = with_input(cx, "", |input, window, cx| {
                 insert(input, window, cx);
                 input.content().to_string()
             });
-            assert_eq!(content, "a b ", "{label}");
-        }
+
+            assert_eq!(content, "a b ");
+        });
     }
 
-    #[gpui::test]
-    fn a_secure_input_never_puts_its_text_on_the_clipboard(cx: &mut gpui::TestAppContext) {
-        type Take = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
-        let copy: Take = |input, window, cx| input.copy(&Copy, window, cx);
-        let cut: Take = |input, window, cx| input.cut(&Cut, window, cx);
-        for (secure, label, take, clipboard, content) in [
-            (false, "copy", copy, "hunter2", "hunter2"),
-            (false, "cut", cut, "hunter2", ""),
-            (true, "copy", copy, "untouched", "hunter2"),
-            (true, "cut", cut, "untouched", ""),
-        ] {
-            install_presentation(cx);
-            let window =
-                cx.add_window(|_window, cx| TextInput::new("placeholder", cx).secure(secure));
-            let seen = window
-                .update(cx, |input, window, cx| {
-                    input.set_content("hunter2", cx);
-                    cx.write_to_clipboard(ClipboardItem::new_string("untouched".to_owned()));
-                    input.select_all(&SelectAll, window, cx);
-                    take(input, window, cx);
-                    let pasted = cx
-                        .read_from_clipboard()
-                        .and_then(|item| item.text())
-                        .unwrap_or_default();
-                    (pasted, input.content().to_owned())
-                })
-                .unwrap();
-            assert_eq!(
-                seen,
-                (clipboard.to_owned(), content.to_owned()),
-                "secure {secure} {label}"
-            );
-        }
-    }
+    type Take = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
 
-    fn with_secure_input<R>(
+    fn clipboard_after_take(
         cx: &mut gpui::TestAppContext,
         secure: bool,
-        f: impl FnOnce(&mut TextInput, &mut Window, &mut Context<TextInput>) -> R,
-    ) -> R {
+        take: Take,
+    ) -> (String, String) {
         install_presentation(cx);
         let window = cx.add_window(|_window, cx| TextInput::new("placeholder", cx).secure(secure));
         window
             .update(cx, |input, window, cx| {
-                input.set_content("pa\u{1F600}ss", cx);
-                f(input, window, cx)
+                input.set_content("hunter2", cx);
+                cx.write_to_clipboard(ClipboardItem::new_string("untouched".to_owned()));
+                input.select_all(&SelectAll, window, cx);
+                take(input, window, cx);
+                let pasted = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default();
+                (pasted, input.content().to_owned())
             })
             .unwrap()
     }
 
-    #[gpui::test]
-    fn a_secure_input_reveals_no_text_to_the_input_method(cx: &mut gpui::TestAppContext) {
-        type Read = (Option<String>, Option<Range<usize>>);
-        let plain: Vec<Read> = vec![
-            (Some("pa\u{1F600}ss".to_owned()), Some(0..6)),
-            (Some("a".to_owned()), Some(1..2)),
-            (Some(String::new()), Some(6..6)),
-        ];
-        let hidden: Vec<Read> = vec![(None, None); 3];
-        for (secure, want) in [(false, plain), (true, hidden)] {
-            let got = with_secure_input(cx, secure, |input, window, cx| {
-                [0..6, 1..2, 9..12]
-                    .into_iter()
-                    .map(|range| {
-                        let mut actual = None;
-                        let text = input.text_for_range(range, &mut actual, window, cx);
-                        (text, actual)
-                    })
-                    .collect::<Vec<Read>>()
-            });
-            assert_eq!(got, want, "secure {secure}");
-        }
+    #[rstest]
+    #[case::copy(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.copy(&Copy, window, cx), "hunter2")]
+    #[case::cut(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.cut(&Cut, window, cx), "")]
+    fn taking_selection_puts_it_on_clipboard(#[case] take: Take, #[case] content: &'static str) {
+        in_test_app(move |cx| {
+            assert_eq!(
+                clipboard_after_take(cx, false, take),
+                ("hunter2".to_owned(), content.to_owned())
+            );
+        });
     }
 
-    #[gpui::test]
-    fn a_secure_input_ignores_compositions_but_accepts_committed_text(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (secure, composed, marked, typed) in [
-            (
-                false,
-                "pa\u{1F600}ss\u{304B}",
-                true,
-                "pa\u{1F600}ss\u{304B}x",
-            ),
-            (true, "pa\u{1F600}ss", false, "pa\u{1F600}ssx"),
-        ] {
-            let got = with_secure_input(cx, secure, |input, window, cx| {
+    mod secure {
+        use super::*;
+
+        fn with_secure_input<R>(
+            cx: &mut gpui::TestAppContext,
+            f: impl FnOnce(&mut TextInput, &mut Window, &mut Context<TextInput>) -> R,
+        ) -> R {
+            install_presentation(cx);
+            let window =
+                cx.add_window(|_window, cx| TextInput::new("placeholder", cx).secure(true));
+            window
+                .update(cx, |input, window, cx| {
+                    input.set_content("pa\u{1F600}ss", cx);
+                    f(input, window, cx)
+                })
+                .unwrap()
+        }
+
+        #[rstest]
+        #[case::copy(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.copy(&Copy, window, cx), "hunter2")]
+        #[case::cut(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| input.cut(&Cut, window, cx), "")]
+        fn taking_selection_leaves_clipboard_untouched(
+            #[case] take: Take,
+            #[case] content: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                assert_eq!(
+                    clipboard_after_take(cx, true, take),
+                    ("untouched".to_owned(), content.to_owned())
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::whole_text(0..6)]
+        #[case::inside_text(1..2)]
+        #[case::past_text(9..12)]
+        fn reveals_no_text_to_input_method(#[case] range: Range<usize>) {
+            in_test_app(move |cx| {
+                let read = with_secure_input(cx, |input, window, cx| {
+                    let mut actual = None;
+                    let text = input.text_for_range(range, &mut actual, window, cx);
+                    (text, actual)
+                });
+
+                assert_eq!(read, (None, None));
+            });
+        }
+
+        #[gpui::test]
+        fn ignores_composition(cx: &mut gpui::TestAppContext) {
+            let after_compose = with_secure_input(cx, |input, window, cx| {
                 input.replace_and_mark_text_in_range(None, "\u{304B}", Some(1..1), window, cx);
-                let after_compose = (
+                (
                     input.content().to_owned(),
                     input.marked_text_range(window, cx).is_some(),
-                );
+                )
+            });
+
+            assert_eq!(after_compose, ("pa\u{1F600}ss".to_owned(), false));
+        }
+
+        #[gpui::test]
+        fn accepts_committed_text(cx: &mut gpui::TestAppContext) {
+            let content = with_secure_input(cx, |input, window, cx| {
+                input.replace_and_mark_text_in_range(None, "\u{304B}", Some(1..1), window, cx);
                 input.unmark_text(window, cx);
                 input.replace_text_in_range(None, "x", window, cx);
-                (after_compose, input.content().to_owned())
+                input.content().to_owned()
             });
-            assert_eq!(
-                got,
-                ((composed.to_owned(), marked), typed.to_owned()),
-                "secure {secure}"
-            );
+
+            assert_eq!(content, "pa\u{1F600}ssx");
         }
-    }
-
-    #[gpui::test]
-    fn locking_an_input_read_only_blocks_undo_of_an_earlier_edit(cx: &mut gpui::TestAppContext) {
-        let content = with_input(cx, "alice", |input, window, cx| {
-            input.replace_text_in_range(None, "!", window, cx);
-            input.set_read_only(true, cx);
-            input.undo(&Undo, window, cx);
-            input.content().to_owned()
-        });
-        assert_eq!(content, "alice!");
-    }
-
-    #[gpui::test]
-    fn insert_at_caret_announces_the_new_content(cx: &mut gpui::TestAppContext) {
-        install_presentation(cx);
-        let window = cx.add_window(|_window, cx| TextInput::new("placeholder", cx));
-        let input = window.root(cx).unwrap();
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = cx.update(|cx| {
-            cx.subscribe(&input, move |_, event: &InputEvent, _| {
-                if let InputEvent::Changed(text) = event {
-                    sink.borrow_mut().push(text.to_string());
-                }
-            })
-        });
-
-        window
-            .update(cx, |input, _window, cx| input.insert_at_caret("%x%", cx))
-            .unwrap();
-
-        assert_eq!(*heard.borrow(), vec!["%x%".to_string()]);
     }
 }

@@ -358,9 +358,13 @@ impl Render for Picker {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::install_presentation;
-    use crate::tokens::design_px;
     use gpui::{AppContext, Modifiers, VisualTestContext, point, px};
+
+    use rstest::rstest;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
+    use crate::tokens::design_px;
 
     use super::*;
 
@@ -472,56 +476,73 @@ mod tests {
         );
     }
 
-    #[gpui::test]
-    fn arrow_down_walks_the_rows_and_wraps_from_the_last_to_the_first(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _heard, vcx) = open(cx, items(3), None);
+    mod keyboard {
+        use super::*;
 
-        let mut walked = vec![highlighted(&picker, vcx)];
-        for _ in 0..3 {
-            vcx.simulate_keystrokes("down");
-            walked.push(highlighted(&picker, vcx));
+        #[gpui::test]
+        fn down_walks_rows_wrapping_last_to_first(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(3), None);
+
+            let mut walked = vec![highlighted(&picker, vcx)];
+            for _ in 0..3 {
+                vcx.simulate_keystrokes("down");
+                walked.push(highlighted(&picker, vcx));
+            }
+
+            assert_eq!(
+                walked,
+                ["id-0", "id-1", "id-2", "id-0"].map(|id| Some(id.to_owned())),
+            );
         }
 
-        assert_eq!(
-            walked,
-            ["id-0", "id-1", "id-2", "id-0"].map(|id| Some(id.to_owned())),
-        );
+        #[gpui::test]
+        fn up_on_first_row_wraps_to_last(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(3), None);
+
+            vcx.simulate_keystrokes("up");
+
+            assert_eq!(highlighted(&picker, vcx), Some("id-2".to_owned()));
+        }
+
+        #[gpui::test]
+        fn enter_selects_highlighted_row(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open(cx, items(3), None);
+
+            vcx.simulate_keystrokes("down enter");
+
+            assert_eq!(selections(&heard, vcx), vec!["id-1".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn escape_cancels_without_selecting(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open(cx, items(3), Some("id-1"));
+
+            vcx.simulate_keystrokes("escape");
+
+            assert_eq!(
+                (cancellations(&heard, vcx), selections(&heard, vcx)),
+                (1, Vec::<String>::new()),
+            );
+        }
+
+        #[gpui::test]
+        fn keys_over_query_without_matches_do_nothing(cx: &mut gpui::TestAppContext) {
+            let (picker, heard, vcx) = open(cx, items(20), None);
+            type_query(&picker, vcx, "no such row");
+            vcx.update(|window, cx| window.focus(&picker.read(cx).focus_handle.clone(), cx));
+            vcx.run_until_parked();
+
+            vcx.simulate_keystrokes("down up enter");
+
+            assert_eq!(
+                (highlighted(&picker, vcx), selections(&heard, vcx)),
+                (None, Vec::<String>::new()),
+            );
+        }
     }
 
     #[gpui::test]
-    fn arrow_up_on_the_first_row_wraps_to_the_last(cx: &mut gpui::TestAppContext) {
-        let (picker, _heard, vcx) = open(cx, items(3), None);
-
-        vcx.simulate_keystrokes("up");
-
-        assert_eq!(highlighted(&picker, vcx), Some("id-2".to_owned()));
-    }
-
-    #[gpui::test]
-    fn enter_selects_the_highlighted_row(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open(cx, items(3), None);
-
-        vcx.simulate_keystrokes("down enter");
-
-        assert_eq!(selections(&heard, vcx), vec!["id-1".to_owned()]);
-    }
-
-    #[gpui::test]
-    fn escape_cancels_without_selecting_anything(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open(cx, items(3), Some("id-1"));
-
-        vcx.simulate_keystrokes("escape");
-
-        assert_eq!(
-            (cancellations(&heard, vcx), selections(&heard, vcx)),
-            (1, Vec::<String>::new()),
-        );
-    }
-
-    #[gpui::test]
-    fn clicking_a_row_selects_that_row(cx: &mut gpui::TestAppContext) {
+    fn click_on_row_selects_it(cx: &mut gpui::TestAppContext) {
         let (_picker, heard, vcx) = open(cx, items(3), None);
         let third_row_middle = design_px(DROPDOWN_PADDING) + design_px(DROPDOWN_ROW_HEIGHT) * 2.5;
 
@@ -530,9 +551,14 @@ mod tests {
         assert_eq!(selections(&heard, vcx), vec!["id-2".to_owned()]);
     }
 
-    #[gpui::test]
-    fn the_search_field_appears_only_for_lists_longer_than_ten(cx: &mut gpui::TestAppContext) {
-        for (count, search_focused) in [(10, false), (11, true)] {
+    #[rstest]
+    #[case::ten_items_no_search(10, false)]
+    #[case::eleven_items_search(11, true)]
+    fn search_field_takes_focus_only_past_ten_items(
+        #[case] count: usize,
+        #[case] search_focused: bool,
+    ) {
+        in_test_app(move |cx| {
             let (picker, _heard, vcx) = open(cx, items(count), None);
 
             let focus = vcx.update(|window, cx| {
@@ -546,138 +572,131 @@ mod tests {
                 (field_focused, view.focus_handle.is_focused(window))
             });
 
+            assert_eq!(focus, (search_focused, !search_focused));
+        });
+    }
+
+    mod current_item {
+        use super::*;
+
+        #[gpui::test]
+        fn opens_highlighted_in_view(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(20), Some("id-15"));
+
+            let (top, viewport) = vcx.update(|_window, cx| {
+                let view = picker.read(cx);
+                let top = -view.list_scroll.0.borrow().base_handle.offset().y;
+                (top, design_px(view.list_height(view.filtered.len())))
+            });
+            let row_height = design_px(DROPDOWN_ROW_HEIGHT);
+            let row_top = row_height * 15.0;
+            let row_in_view = top <= row_top && row_top + row_height <= top + viewport;
+
             assert_eq!(
-                focus,
-                (search_focused, !search_focused),
-                "{count} items: (search focused, list focused)",
+                (highlighted(&picker, vcx), row_in_view),
+                (Some("id-15".to_owned()), true),
+                "scroll top {top:?}, viewport {viewport:?}",
+            );
+        }
+
+        #[gpui::test]
+        fn highlights_first_row_when_missing_from_list(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(5), Some("gone"));
+
+            assert_eq!(highlighted(&picker, vcx), Some("id-0".to_owned()));
+        }
+    }
+
+    mod query {
+        use super::*;
+
+        #[gpui::test]
+        fn narrows_rows_highlighting_first_match(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(20), Some("id-3"));
+
+            type_query(&picker, vcx, "item 1");
+
+            assert_eq!(
+                (visible_ids(&picker, vcx).len(), highlighted(&picker, vcx)),
+                (11, Some("id-1".to_owned())),
+            );
+        }
+
+        #[gpui::test]
+        fn cleared_restores_rows_rehighlighting_current_item(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open(cx, items(20), Some("id-3"));
+            type_query(&picker, vcx, "item 1");
+
+            type_query(&picker, vcx, "");
+
+            assert_eq!(
+                (visible_ids(&picker, vcx).len(), highlighted(&picker, vcx)),
+                (20, Some("id-3".to_owned())),
+            );
+        }
+
+        #[gpui::test]
+        fn submitted_selects_top_match(cx: &mut gpui::TestAppContext) {
+            let (picker, heard, vcx) = open(cx, items(20), None);
+            type_query(&picker, vcx, "item 17");
+
+            search_event(&picker, vcx, InputEvent::Submitted(SharedString::default()));
+
+            assert_eq!(selections(&heard, vcx), vec!["id-17".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn escape_in_focused_search_cancels_once(cx: &mut gpui::TestAppContext) {
+            let (picker, heard, vcx) = open_typable(cx, items(20));
+            let search_focused = vcx.update(|window, cx| {
+                picker
+                    .read(cx)
+                    .search
+                    .field()
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window)
+            });
+
+            vcx.simulate_keystrokes("escape");
+
+            assert_eq!(
+                (
+                    search_focused,
+                    cancellations(&heard, vcx),
+                    selections(&heard, vcx)
+                ),
+                (true, 1, Vec::<String>::new()),
             );
         }
     }
 
-    #[gpui::test]
-    fn the_current_item_opens_highlighted_and_scrolled_into_view(cx: &mut gpui::TestAppContext) {
-        let (picker, _heard, vcx) = open(cx, items(20), Some("id-15"));
+    mod item_matches {
+        use super::*;
 
-        let (top, viewport) = vcx.update(|_window, cx| {
-            let view = picker.read(cx);
-            let top = -view.list_scroll.0.borrow().base_handle.offset().y;
-            (top, design_px(view.list_height(view.filtered.len())))
-        });
-        let row_height = design_px(DROPDOWN_ROW_HEIGHT);
-        let row_top = row_height * 15.0;
-        let row_in_view = top <= row_top && row_top + row_height <= top + viewport;
+        #[rstest]
+        #[case::empty_query("OBS Scene", None, "")]
+        #[case::lower_case("OBS Scene", None, "scene")]
+        #[case::upper_case("OBS Scene", None, "SCENE")]
+        #[case::sublabel("Start", Some("obs.start.recording"), "record")]
+        #[case::inner_substring("Reconnect", None, "connect")]
+        fn accepts_substring_of_label_or_sublabel_in_any_case(
+            #[case] label: &str,
+            #[case] sublabel: Option<&str>,
+            #[case] query: &str,
+        ) {
+            assert!(item_matches(label, sublabel, query));
+        }
 
-        assert_eq!(
-            (highlighted(&picker, vcx), row_in_view),
-            (Some("id-15".to_owned()), true),
-            "scroll top {top:?}, viewport {viewport:?}",
-        );
-    }
-
-    #[gpui::test]
-    fn a_current_id_missing_from_the_list_leaves_the_first_row_highlighted(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _heard, vcx) = open(cx, items(5), Some("gone"));
-
-        assert_eq!(highlighted(&picker, vcx), Some("id-0".to_owned()));
-    }
-
-    #[gpui::test]
-    fn a_query_narrows_the_rows_and_highlights_the_first_match(cx: &mut gpui::TestAppContext) {
-        let (picker, _heard, vcx) = open(cx, items(20), Some("id-3"));
-
-        type_query(&picker, vcx, "item 1");
-
-        assert_eq!(
-            (visible_ids(&picker, vcx).len(), highlighted(&picker, vcx)),
-            (11, Some("id-1".to_owned())),
-        );
-    }
-
-    #[gpui::test]
-    fn clearing_the_query_restores_every_row_and_rehighlights_the_current_item(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _heard, vcx) = open(cx, items(20), Some("id-3"));
-        type_query(&picker, vcx, "item 1");
-
-        type_query(&picker, vcx, "");
-
-        assert_eq!(
-            (visible_ids(&picker, vcx).len(), highlighted(&picker, vcx)),
-            (20, Some("id-3".to_owned())),
-        );
-    }
-
-    #[gpui::test]
-    fn submitting_the_search_selects_the_top_match(cx: &mut gpui::TestAppContext) {
-        let (picker, heard, vcx) = open(cx, items(20), None);
-        type_query(&picker, vcx, "item 17");
-
-        search_event(&picker, vcx, InputEvent::Submitted(SharedString::default()));
-
-        assert_eq!(selections(&heard, vcx), vec!["id-17".to_owned()]);
-    }
-
-    #[gpui::test]
-    fn escape_in_the_focused_search_field_cancels_the_picker_once(cx: &mut gpui::TestAppContext) {
-        let (picker, heard, vcx) = open_typable(cx, items(20));
-        let search_focused = vcx.update(|window, cx| {
-            picker
-                .read(cx)
-                .search
-                .field()
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        });
-
-        vcx.simulate_keystrokes("escape");
-
-        assert_eq!(
-            (
-                search_focused,
-                cancellations(&heard, vcx),
-                selections(&heard, vcx)
-            ),
-            (true, 1, Vec::<String>::new()),
-        );
-    }
-
-    #[gpui::test]
-    fn arrows_and_enter_over_a_query_with_no_matches_do_nothing(cx: &mut gpui::TestAppContext) {
-        let (picker, heard, vcx) = open(cx, items(20), None);
-        type_query(&picker, vcx, "no such row");
-        vcx.update(|window, cx| window.focus(&picker.read(cx).focus_handle.clone(), cx));
-        vcx.run_until_parked();
-
-        vcx.simulate_keystrokes("down up enter");
-
-        assert_eq!(
-            (highlighted(&picker, vcx), selections(&heard, vcx)),
-            (None, Vec::<String>::new()),
-        );
-    }
-
-    #[test]
-    fn item_matches_follows_case_insensitive_substring_over_label_or_sublabel() {
-        let cases = [
-            ("OBS Scene", None, "", true),
-            ("OBS Scene", None, "scene", true),
-            ("OBS Scene", None, "SCENE", true),
-            ("Start", Some("obs.start.recording"), "record", true),
-            ("Start", Some("obs.start.recording"), "zzz", false),
-            ("Start", None, "stop", false),
-            ("Reconnect", None, "connect", true),
-        ];
-
-        for (label, sublabel, query, expected) in cases {
-            assert_eq!(
-                item_matches(label, sublabel, query),
-                expected,
-                "item_matches({label:?}, {sublabel:?}, {query:?})",
-            );
+        #[rstest]
+        #[case::absent_from_both("Start", Some("obs.start.recording"), "zzz")]
+        #[case::absent_from_label("Start", None, "stop")]
+        fn rejects_query_found_nowhere(
+            #[case] label: &str,
+            #[case] sublabel: Option<&str>,
+            #[case] query: &str,
+        ) {
+            assert!(!item_matches(label, sublabel, query));
         }
     }
 
@@ -704,45 +723,101 @@ mod tests {
         (picker, heard, vcx)
     }
 
-    #[gpui::test]
-    fn a_typable_picker_offers_the_search_field_even_for_a_short_list(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _heard, vcx) = open_typable(cx, items(3));
+    mod typable {
+        use super::*;
 
-        let search_focused = vcx.update(|window, cx| {
-            picker
-                .read(cx)
-                .search
-                .field()
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        });
+        #[gpui::test]
+        fn offers_search_field_for_short_list(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open_typable(cx, items(3));
 
-        assert!(search_focused);
-    }
+            let search_focused = vcx.update(|window, cx| {
+                picker
+                    .read(cx)
+                    .search
+                    .field()
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window)
+            });
 
-    #[gpui::test]
-    fn enter_on_a_typed_value_with_no_matching_row_selects_the_trimmed_text(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (_picker, heard, vcx) = open_typable(cx, items(3));
+            assert!(search_focused);
+        }
 
-        vcx.simulate_input("  %reward.id%  ");
-        vcx.simulate_keystrokes("enter");
+        #[gpui::test]
+        fn enter_selects_trimmed_text_without_matching_row(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open_typable(cx, items(3));
 
-        assert_eq!(selections(&heard, vcx), vec!["%reward.id%".to_owned()]);
-    }
+            vcx.simulate_input("  %reward.id%  ");
+            vcx.simulate_keystrokes("enter");
 
-    #[gpui::test]
-    fn enter_on_a_typed_value_that_matches_a_row_selects_that_row(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open_typable(cx, items(3));
+            assert_eq!(selections(&heard, vcx), vec!["%reward.id%".to_owned()]);
+        }
 
-        vcx.simulate_input("item 2");
-        vcx.simulate_keystrokes("enter");
+        #[gpui::test]
+        fn enter_selects_row_matching_typed_value(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open_typable(cx, items(3));
 
-        assert_eq!(selections(&heard, vcx), vec!["id-2".to_owned()]);
+            vcx.simulate_input("item 2");
+            vcx.simulate_keystrokes("enter");
+
+            assert_eq!(selections(&heard, vcx), vec!["id-2".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn submitted_pasted_row_id_selects_that_row(cx: &mut gpui::TestAppContext) {
+            let (picker, heard, vcx) = open_typable(cx, rewards());
+
+            type_query(&picker, vcx, " 7c1e2f90-bbbb ");
+            search_event(&picker, vcx, InputEvent::Submitted(SharedString::default()));
+
+            assert_eq!(
+                (visible_ids(&picker, vcx), selections(&heard, vcx)),
+                (
+                    vec!["7c1e2f90-bbbb".to_owned()],
+                    vec!["7c1e2f90-bbbb".to_owned()],
+                ),
+            );
+        }
+
+        #[gpui::test]
+        fn partial_row_id_matches_no_row(cx: &mut gpui::TestAppContext) {
+            let (picker, _heard, vcx) = open_typable(cx, rewards());
+
+            type_query(&picker, vcx, "7c1e2f90");
+
+            assert_eq!(visible_ids(&picker, vcx), Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn enter_on_whitespace_over_empty_list_selects_nothing(cx: &mut gpui::TestAppContext) {
+            let (_picker, heard, vcx) = open_typable(cx, Vec::new());
+
+            vcx.simulate_input("   ");
+            vcx.simulate_keystrokes("enter");
+
+            assert_eq!(selections(&heard, vcx), Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::exact("Reward-7C1E")]
+        #[case::padded_lower_case(" reward-7c1e ")]
+        #[case::upper_case("REWARD-7C1E")]
+        fn pasted_row_id_matches_in_any_case(#[case] pasted: &'static str) {
+            const MIXED_CASE_ID: &str = "Reward-7C1E";
+            in_test_app(move |cx| {
+                let roster = vec![PickerItem {
+                    id: SharedString::from(MIXED_CASE_ID),
+                    label: SharedString::from("Hydrate"),
+                    sublabel: None,
+                    icon: None,
+                }];
+                let (picker, _heard, vcx) = open_typable(cx, roster);
+
+                type_query(&picker, vcx, pasted);
+
+                assert_eq!(visible_ids(&picker, vcx), vec![MIXED_CASE_ID.to_owned()]);
+            });
+        }
     }
 
     fn rewards() -> Vec<PickerItem> {
@@ -755,62 +830,5 @@ mod tests {
                 icon: None,
             })
             .collect()
-    }
-
-    #[gpui::test]
-    fn enter_on_a_pasted_row_id_selects_that_row(cx: &mut gpui::TestAppContext) {
-        let (picker, heard, vcx) = open_typable(cx, rewards());
-
-        type_query(&picker, vcx, " 7c1e2f90-bbbb ");
-        search_event(&picker, vcx, InputEvent::Submitted(SharedString::default()));
-
-        assert_eq!(
-            (visible_ids(&picker, vcx), selections(&heard, vcx)),
-            (
-                vec!["7c1e2f90-bbbb".to_owned()],
-                vec!["7c1e2f90-bbbb".to_owned()],
-            ),
-        );
-    }
-
-    #[gpui::test]
-    fn a_partial_row_id_matches_no_row(cx: &mut gpui::TestAppContext) {
-        let (picker, _heard, vcx) = open_typable(cx, rewards());
-
-        type_query(&picker, vcx, "7c1e2f90");
-
-        assert_eq!(visible_ids(&picker, vcx), Vec::<String>::new());
-    }
-
-    #[gpui::test]
-    fn enter_on_whitespace_alone_over_an_empty_list_selects_nothing(cx: &mut gpui::TestAppContext) {
-        let (_picker, heard, vcx) = open_typable(cx, Vec::new());
-
-        vcx.simulate_input("   ");
-        vcx.simulate_keystrokes("enter");
-
-        assert_eq!(selections(&heard, vcx), Vec::<String>::new());
-    }
-
-    #[gpui::test]
-    fn a_row_id_with_capitals_matches_when_pasted_whatever_its_case(cx: &mut gpui::TestAppContext) {
-        const MIXED_CASE_ID: &str = "Reward-7C1E";
-        for pasted in [MIXED_CASE_ID, " reward-7c1e ", "REWARD-7C1E"] {
-            let roster = vec![PickerItem {
-                id: SharedString::from(MIXED_CASE_ID),
-                label: SharedString::from("Hydrate"),
-                sublabel: None,
-                icon: None,
-            }];
-            let (picker, _heard, vcx) = open_typable(cx, roster);
-
-            type_query(&picker, vcx, pasted);
-
-            assert_eq!(
-                visible_ids(&picker, vcx),
-                vec![MIXED_CASE_ID.to_owned()],
-                "{pasted:?}"
-            );
-        }
     }
 }

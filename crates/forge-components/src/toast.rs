@@ -390,6 +390,8 @@ impl RenderOnce for ToastCard {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::{ToastCard, ToastKind, toast_card};
     use crate::palette::FORGE_DEFAULT;
 
@@ -397,28 +399,17 @@ mod tests {
         toast_card("toast", ToastKind::Info, "message", &FORGE_DEFAULT)
     }
 
-    #[test]
-    fn only_a_toast_with_actions_or_progress_stacks_a_footer() {
-        for (label, card, expected) in [
-            ("plain", card(), false),
-            (
-                "plain with dismiss",
-                card().on_dismiss("x", |_, _, _| {}),
-                false,
-            ),
-            ("progress", card().progress(0.0), true),
-            (
-                "primary action",
-                card().action("a", "Go", |_, _, _| {}),
-                true,
-            ),
-            (
-                "secondary action",
-                card().secondary_action("s", "Skip", |_, _, _| {}),
-                true,
-            ),
-        ] {
-            assert_eq!(card.has_footer(), expected, "{label}");
+    mod footer {
+        use super::*;
+
+        #[rstest]
+        #[case::plain(card(), false)]
+        #[case::plain_with_dismiss(card().on_dismiss("x", |_, _, _| {}), false)]
+        #[case::progress(card().progress(0.0), true)]
+        #[case::primary_action(card().action("a", "Go", |_, _, _| {}), true)]
+        #[case::secondary_action(card().secondary_action("s", "Skip", |_, _, _| {}), true)]
+        fn stacks_only_for_actions_or_progress(#[case] card: ToastCard, #[case] expected: bool) {
+            assert_eq!(card.has_footer(), expected);
         }
     }
 }

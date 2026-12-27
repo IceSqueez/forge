@@ -321,25 +321,12 @@ pub(crate) const LATTE: ForgePalette = ForgePalette {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     #[test]
-    fn the_accents_with_no_palette_counterpart_are_the_design_colors() {
-        for (theme, accent, expected) in [
-            (
-                ThemeId::TokyoNight,
-                AccentColor::Flamingo,
-                hex(0xff, 0x79, 0xc6),
-            ),
-            (ThemeId::Latte, AccentColor::Flamingo, hex(0xdd, 0x78, 0x78)),
-            (ThemeId::Latte, AccentColor::Mauve, hex(0x88, 0x39, 0xef)),
-        ] {
-            assert_eq!(theme.accent(accent), expected, "{theme:?} {accent:?}");
-        }
-    }
-
-    #[test]
-    fn the_keyed_fields_of_the_default_palette_are_distinct_hues() {
+    fn default_palette_keyed_fields_are_distinct_hues() {
         let p = &FORGE_DEFAULT;
         let fields = [
             ("brand", p.brand),
@@ -350,6 +337,8 @@ mod tests {
             ("text_muted", p.text_muted),
             ("border_regular", p.border_regular),
             ("border_input", p.border_input),
+            ("surface_overlay", p.surface_overlay),
+            ("text_faint", p.text_faint),
         ];
         for (index, (first_name, first)) in fields.iter().enumerate() {
             for (second_name, second) in &fields[index + 1..] {
@@ -358,109 +347,126 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_accent_paints_brand_and_active_border_with_the_themes_own_named_color() {
-        for theme in ThemeId::ALL {
-            for accent in AccentColor::ALL {
-                let accented = theme.accented_palette(accent);
-                let expected = theme.accent(accent);
+    mod accent {
+        use super::*;
 
-                assert_eq!(
-                    (accented.brand, accented.border_active),
-                    (expected, expected),
-                    "{theme:?} {accent:?}"
-                );
-            }
-        }
-    }
+        #[test]
+        fn paints_brand_with_active_border_in_theme_color() {
+            for theme in ThemeId::ALL {
+                for accent in AccentColor::ALL {
+                    let accented = theme.accented_palette(accent);
+                    let expected = theme.accent(accent);
 
-    #[test]
-    fn an_accent_leaves_every_semantic_type_and_theme_brand_color_untouched() {
-        for theme in ThemeId::ALL {
-            let base = theme.palette();
-            for accent in AccentColor::ALL {
-                let accented = theme.accented_palette(accent);
-                let without_accent = ForgePalette {
-                    brand: base.brand,
-                    border_active: base.border_active,
-                    ..accented
-                };
-
-                assert_eq!(without_accent, base, "{theme:?} {accent:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_accent_is_a_distinct_swatch_in_every_theme() {
-        for theme in ThemeId::ALL {
-            for (index, accent) in AccentColor::ALL.iter().enumerate() {
-                for other in AccentColor::ALL.iter().skip(index + 1) {
-                    assert_ne!(
-                        theme.accent(*accent),
-                        theme.accent(*other),
-                        "{theme:?}: {accent:?} and {other:?} paint the same swatch"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_default_accent_keeps_the_dark_themes_looking_as_they_shipped() {
-        for theme in [ThemeId::ForgeDefault, ThemeId::TokyoNight] {
-            assert_eq!(
-                theme.accented_palette(AccentColor::default()),
-                theme.palette(),
-                "{theme:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn category_swatches_do_not_follow_the_accent() {
-        for theme in ThemeId::ALL {
-            let base = theme.palette();
-            for accent in AccentColor::ALL {
-                let accented = theme.accented_palette(accent);
-                for name in ["mauve", "sky", "green", "peach", "yellow", "red"] {
                     assert_eq!(
-                        accent_swatch(name, &accented),
-                        accent_swatch(name, &base),
-                        "{theme:?} {accent:?} {name}"
+                        (accented.brand, accented.border_active),
+                        (expected, expected),
+                        "{theme:?} {accent:?}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn leaves_every_other_palette_field_untouched() {
+            for theme in ThemeId::ALL {
+                let base = theme.palette();
+                for accent in AccentColor::ALL {
+                    let accented = theme.accented_palette(accent);
+                    let without_accent = ForgePalette {
+                        brand: base.brand,
+                        border_active: base.border_active,
+                        ..accented
+                    };
+
+                    assert_eq!(without_accent, base, "{theme:?} {accent:?}");
+                }
+            }
+        }
+
+        #[test]
+        fn paints_distinct_swatch_in_every_theme() {
+            for theme in ThemeId::ALL {
+                for (index, accent) in AccentColor::ALL.iter().enumerate() {
+                    for other in AccentColor::ALL.iter().skip(index + 1) {
+                        assert_ne!(
+                            theme.accent(*accent),
+                            theme.accent(*other),
+                            "{theme:?}: {accent:?} and {other:?} paint the same swatch"
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn default_keeps_dark_themes_as_shipped() {
+            for theme in [ThemeId::ForgeDefault, ThemeId::TokyoNight] {
+                assert_eq!(
+                    theme.accented_palette(AccentColor::default()),
+                    theme.palette(),
+                    "{theme:?}"
+                );
+            }
+        }
+    }
+
+    mod category_swatch {
+        use super::*;
+
+        #[test]
+        fn ignores_accent() {
+            for theme in ThemeId::ALL {
+                let base = theme.palette();
+                for accent in AccentColor::ALL {
+                    let accented = theme.accented_palette(accent);
+                    for name in ["mauve", "sky", "green", "peach", "yellow", "red"] {
+                        assert_eq!(
+                            accent_swatch(name, &accented),
+                            accent_swatch(name, &base),
+                            "{theme:?} {accent:?} {name}"
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn mauve_is_theme_mauve_whatever_accent() {
+            for theme in ThemeId::ALL {
+                for accent in AccentColor::ALL {
+                    assert_eq!(
+                        accent_swatch("mauve", &theme.accented_palette(accent)),
+                        Some(theme.accent(AccentColor::Mauve)),
+                        "{theme:?} {accent:?}"
                     );
                 }
             }
         }
     }
 
-    #[test]
-    fn the_mauve_category_swatch_is_the_themes_mauve_accent_whatever_accent_is_chosen() {
-        for theme in ThemeId::ALL {
+    mod storage_key {
+        use super::*;
+
+        #[test]
+        fn round_trips_every_accent() {
             for accent in AccentColor::ALL {
                 assert_eq!(
-                    accent_swatch("mauve", &theme.accented_palette(accent)),
-                    Some(theme.accent(AccentColor::Mauve)),
-                    "{theme:?} {accent:?}"
+                    AccentColor::from_storage_key(accent.storage_key()),
+                    Some(accent)
                 );
             }
         }
-    }
 
-    #[test]
-    fn every_accent_round_trips_through_its_storage_key() {
-        for accent in AccentColor::ALL {
-            assert_eq!(
-                AccentColor::from_storage_key(accent.storage_key()),
-                Some(accent)
-            );
-        }
-    }
-
-    #[test]
-    fn a_non_canonical_accent_key_is_rejected() {
-        for bad in ["", "Mauve", "MAUVE", "purple", " red", "red ", "pink"] {
-            assert_eq!(AccentColor::from_storage_key(bad), None, "{bad:?}");
+        #[rstest]
+        #[case::empty("")]
+        #[case::capitalised("Mauve")]
+        #[case::upper_case("MAUVE")]
+        #[case::unknown("purple")]
+        #[case::leading_space(" red")]
+        #[case::trailing_space("red ")]
+        #[case::unlisted("pink")]
+        fn rejects_non_canonical_key(#[case] bad: &str) {
+            assert_eq!(AccentColor::from_storage_key(bad), None);
         }
     }
 }

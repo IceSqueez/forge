@@ -50,22 +50,25 @@ impl RenderOnce for ProgressBar {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::clamped_fraction;
 
-    #[test]
-    fn clamped_fraction_keeps_the_fill_inside_the_track() {
-        for (input, expected) in [
-            (0.0, 0.0),
-            (0.42, 0.42),
-            (1.0, 1.0),
-            (-0.0, 0.0),
-            (-0.5, 0.0),
-            (1.5, 1.0),
-            (f32::NAN, 0.0),
-            (f32::INFINITY, 0.0),
-            (f32::NEG_INFINITY, 0.0),
-        ] {
-            assert_eq!(clamped_fraction(input), expected, "{input}");
+    mod clamped_fraction {
+        use super::*;
+
+        #[rstest]
+        #[case::empty(0.0, 0.0)]
+        #[case::partial(0.42, 0.42)]
+        #[case::full(1.0, 1.0)]
+        #[case::negative_zero(-0.0, 0.0)]
+        #[case::below_zero(-0.5, 0.0)]
+        #[case::above_one(1.5, 1.0)]
+        #[case::nan(f32::NAN, 0.0)]
+        #[case::infinity(f32::INFINITY, 0.0)]
+        #[case::negative_infinity(f32::NEG_INFINITY, 0.0)]
+        fn keeps_fill_inside_track(#[case] input: f32, #[case] expected: f32) {
+            assert_eq!(clamped_fraction(input), expected);
         }
     }
 }

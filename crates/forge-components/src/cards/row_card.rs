@@ -240,6 +240,8 @@ impl RenderOnce for RowCard {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::palette::FORGE_DEFAULT as P;
 
@@ -252,62 +254,49 @@ mod tests {
             && (a.a - b.a).abs() < EPS
     }
 
-    fn assert_border(actual: Option<Rgba>, want: Option<Rgba>, label: &str) {
+    fn assert_border(actual: Option<Rgba>, want: Option<Rgba>) {
         match (actual, want) {
             (None, None) => {}
             (Some(got), Some(w)) => assert!(
                 same_rgba(got, w),
-                "{label}: border hue mismatch - got {got:?}, want {w:?}",
+                "border hue mismatch - got {got:?}, want {w:?}",
             ),
-            _ => panic!("{label}: border presence mismatch - got {actual:?}, want {want:?}"),
+            _ => panic!("border presence mismatch - got {actual:?}, want {want:?}"),
         }
     }
 
-    fn default_colors() -> RowCardColors {
-        row_card(SharedString::from("row"), &P).colors
-    }
+    mod row_state {
+        use super::*;
 
-    #[test]
-    fn resolve_maps_each_state_to_its_keyed_fill_and_border() {
-        let c = default_colors();
-        let cases: [(RowState, Rgba, Option<Rgba>); 2] = [
-            (RowState::Idle, TRANSPARENT, None),
-            (RowState::Hover, P.surface_overlay, None),
-        ];
-        for (state, want_fill, want_border) in cases {
+        #[rstest]
+        #[case::idle(RowState::Idle, TRANSPARENT)]
+        #[case::hover(RowState::Hover, P.surface_overlay)]
+        fn resolves_keyed_fill_without_border(#[case] state: RowState, #[case] want_fill: Rgba) {
+            let c = row_card(SharedString::from("row"), &P).colors;
+
             let (fill, border) = c.resolve(state);
+
             assert!(
                 same_rgba(fill, want_fill),
-                "{state:?}: fill mismatch - got {fill:?}, want {want_fill:?}",
+                "fill mismatch - got {fill:?}, want {want_fill:?}",
             );
-            assert_border(border, want_border, &format!("{state:?}"));
+            assert_border(border, None);
         }
     }
 
-    #[test]
-    fn idle_and_hover_fills_are_distinguishable_hues() {
-        let c = default_colors();
-        assert!(
-            !same_rgba(c.resolve(RowState::Idle).0, c.resolve(RowState::Hover).0),
-            "idle and hover fills collapsed"
-        );
-    }
+    mod bordered_row {
+        use super::*;
 
-    #[test]
-    fn bordered_keeps_its_border_while_hovered() {
-        let border_color = P.border_regular;
-        let c = row_card(SharedString::from("row"), &P)
-            .bordered(border_color, px(1.0), px(6.0))
-            .colors;
-        assert_border(
-            c.resolve(RowState::Idle).1,
-            Some(border_color),
-            "bordered idle",
-        );
-        assert_border(
-            c.resolve(RowState::Hover).1,
-            Some(border_color),
-            "bordered hover",
-        );
+        #[rstest]
+        #[case::idle(RowState::Idle)]
+        #[case::hover(RowState::Hover)]
+        fn keeps_border(#[case] state: RowState) {
+            let border_color = P.border_regular;
+            let c = row_card(SharedString::from("row"), &P)
+                .bordered(border_color, px(1.0), px(6.0))
+                .colors;
+
+            assert_border(c.resolve(state).1, Some(border_color));
+        }
     }
 }

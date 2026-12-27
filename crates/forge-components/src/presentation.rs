@@ -111,61 +111,79 @@ impl ActivePresentation for App {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn family(name: &'static str) -> Option<SharedString> {
         Some(SharedString::from(name))
     }
 
-    #[test]
-    fn an_override_replaces_only_its_own_family() {
-        let body_only = FontFamilies::with_overrides(family("Inter"), None);
-        let mono_only = FontFamilies::with_overrides(None, family("Hack"));
-
-        assert_eq!(
-            (body_only.body.as_ref(), body_only.mono.as_ref()),
-            ("Inter", DEFAULT_MONO_FAMILY)
-        );
-        assert_eq!(
-            (mono_only.body.as_ref(), mono_only.mono.as_ref()),
-            (DEFAULT_BODY_FAMILY, "Hack")
-        );
+    fn shown(fonts: &FontFamilies) -> (&str, &str) {
+        (fonts.body.as_ref(), fonts.mono.as_ref())
     }
 
-    #[test]
-    fn clearing_an_override_restores_that_familys_default_and_keeps_the_other() {
-        let mut fonts = FontFamilies::with_overrides(family("Inter"), family("Hack"));
+    mod font_override {
+        use super::*;
 
-        fonts.set_body_override(None);
-        assert_eq!(
-            (fonts.body.as_ref(), fonts.mono.as_ref()),
-            (DEFAULT_BODY_FAMILY, "Hack")
-        );
+        #[rstest]
+        #[case::body(family("Inter"), None, ("Inter", DEFAULT_MONO_FAMILY))]
+        #[case::mono(None, family("Hack"), (DEFAULT_BODY_FAMILY, "Hack"))]
+        fn replaces_only_its_own_family(
+            #[case] body: Option<SharedString>,
+            #[case] mono: Option<SharedString>,
+            #[case] expected: (&str, &str),
+        ) {
+            let fonts = FontFamilies::with_overrides(body, mono);
 
-        fonts.set_body_override(family("Lora"));
-        fonts.set_mono_override(None);
-        assert_eq!(
-            (fonts.body.as_ref(), fonts.mono.as_ref()),
-            ("Lora", DEFAULT_MONO_FAMILY)
-        );
+            assert_eq!(shown(&fonts), expected);
+        }
+
+        #[rstest]
+        #[case::body(|fonts: &mut FontFamilies| fonts.set_body_override(None), (DEFAULT_BODY_FAMILY, "Hack"))]
+        #[case::mono(|fonts: &mut FontFamilies| fonts.set_mono_override(None), ("Inter", DEFAULT_MONO_FAMILY))]
+        fn cleared_restores_default_keeping_other_family(
+            #[case] clear: fn(&mut FontFamilies),
+            #[case] expected: (&str, &str),
+        ) {
+            let mut fonts = FontFamilies::with_overrides(family("Inter"), family("Hack"));
+
+            clear(&mut fonts);
+
+            assert_eq!(shown(&fonts), expected);
+        }
     }
 
-    #[test]
-    fn restyling_applies_the_new_look_and_keeps_the_chosen_fonts() {
-        let fonts = FontFamilies::with_overrides(family("Inter"), family("Hack"));
-        let current =
-            Presentation::new(ThemeId::ForgeDefault, Density::Cozy).with_fonts(fonts.clone());
+    mod restyled {
+        use super::*;
 
-        let restyled = current.restyled(ThemeId::Latte, AccentColor::Green, Density::Compact);
+        fn chosen_fonts() -> FontFamilies {
+            FontFamilies::with_overrides(family("Inter"), family("Hack"))
+        }
 
-        assert_eq!(restyled.fonts, fonts);
-        assert_eq!(
-            (restyled.theme, restyled.accent, restyled.density),
-            (ThemeId::Latte, AccentColor::Green, Density::Compact)
-        );
-        assert_eq!(
-            restyled.palette,
-            ThemeId::Latte.accented_palette(AccentColor::Green)
-        );
+        fn restyle() -> Presentation {
+            Presentation::new(ThemeId::ForgeDefault, Density::Cozy)
+                .with_fonts(chosen_fonts())
+                .restyled(ThemeId::Latte, AccentColor::Green, Density::Compact)
+        }
+
+        #[test]
+        fn applies_new_theme_accent_density() {
+            let restyled = restyle();
+
+            assert_eq!(
+                (restyled.theme, restyled.accent, restyled.density),
+                (ThemeId::Latte, AccentColor::Green, Density::Compact)
+            );
+            assert_eq!(
+                restyled.palette,
+                ThemeId::Latte.accented_palette(AccentColor::Green)
+            );
+        }
+
+        #[test]
+        fn keeps_chosen_fonts() {
+            assert_eq!(restyle().fonts, chosen_fonts());
+        }
     }
 }

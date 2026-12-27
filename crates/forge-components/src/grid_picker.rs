@@ -973,15 +973,22 @@ fn grid_rail_entry(
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::install_presentation;
     use gpui::VisualTestContext;
 
+    use rstest::rstest;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
     use super::*;
+
     use crate::palette::FORGE_DEFAULT;
 
     const ALPHA: &str = "alpha";
+
     const BETA: &str = "beta";
+
     const GAMMA: &str = "gamma";
+
     const SHARED_WORD: &str = "pickable";
 
     struct Picked {
@@ -1132,234 +1139,273 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_query_hits_an_item_through_its_keywords_alone() {
-        let entry = keyworded("Alpha", "first letter", "abort cancel", None);
+    mod item_hit {
+        use super::*;
 
-        for query in ["abort", "cancel", "ort can"] {
-            assert!(item_hit(&entry, query), "{query}");
+        #[rstest]
+        #[case::keyword_first_word("abort cancel", "abort")]
+        #[case::keyword_second_word("abort cancel", "cancel")]
+        #[case::keyword_span("abort cancel", "ort can")]
+        #[case::upper_case_keyword("ABORT", "abort")]
+        #[case::name_without_keywords("", "alpha")]
+        #[case::description_without_keywords("", "letter")]
+        fn matches(#[case] keywords: &str, #[case] query: &str) {
+            let entry = keyworded("Alpha", "first letter", keywords, None);
+
+            assert!(item_hit(&entry, query));
         }
-        assert!(!item_hit(&entry, "omega"));
+
+        #[rstest]
+        #[case::unrelated_query("abort cancel", "omega")]
+        #[case::keyword_query_without_keywords("", "abort")]
+        fn misses(#[case] keywords: &str, #[case] query: &str) {
+            let entry = keyworded("Alpha", "first letter", keywords, None);
+
+            assert!(!item_hit(&entry, query));
+        }
     }
 
-    #[test]
-    fn keywords_stored_in_upper_case_still_hit_a_folded_query() {
-        let entry = keyworded("Alpha", "first letter", "ABORT", None);
-
-        assert!(item_hit(&entry, "abort"));
-    }
-
-    #[test]
-    fn an_item_without_keywords_misses_a_query_only_keywords_could_answer() {
-        let entry = keyworded("Alpha", "first letter", "", None);
-
-        assert!(!item_hit(&entry, "abort"));
-        assert!(item_hit(&entry, "alpha"));
-        assert!(item_hit(&entry, "letter"));
-    }
-
-    #[test]
-    fn a_taller_tile_grows_the_card_and_its_row_by_what_the_tile_gained() {
+    #[rstest]
+    #[case::small_gain(design_rems(4.0))]
+    #[case::large_gain(design_rems(18.0))]
+    fn taller_tile_grows_card_with_its_row_by_its_gain(#[case] extra: Rems) {
         let base = GridPickerArt::default();
-
-        for extra in [design_rems(4.0), design_rems(18.0)] {
-            let grown = GridPickerArt {
-                tile: base.tile + extra,
-                ..base
-            };
-
-            assert_eq!(
-                grown.card_height(),
-                base.card_height() + extra,
-                "a tile {extra:?} taller",
-            );
-            assert_eq!(
-                grown.row_height(),
-                base.row_height() + extra,
-                "a tile {extra:?} taller",
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn the_rail_lists_the_scopes_in_the_order_the_caller_pushed_its_groups(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let groups = vec![
-            band("zebra", vec![item(ALPHA, "Alpha", SHARED_WORD, None)]),
-            band("alpha", vec![item(BETA, "Beta", SHARED_WORD, None)]),
-            band("mid", vec![item(GAMMA, "Gamma", SHARED_WORD, None)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
-
-        let rail = vcx.update(|_window, cx| {
-            picker
-                .read(cx)
-                .rail_scopes()
-                .into_iter()
-                .map(|entry| entry.label.to_string())
-                .collect::<Vec<_>>()
-        });
+        let grown = GridPickerArt {
+            tile: base.tile + extra,
+            ..base
+        };
 
         assert_eq!(
-            rail,
-            ["zebra".to_owned(), "alpha".to_owned(), "mid".to_owned()]
+            (grown.card_height(), grown.row_height()),
+            (base.card_height() + extra, base.row_height() + extra)
         );
     }
 
-    #[gpui::test]
-    fn an_item_that_carries_its_own_test_is_searched_through_it_instead_of_its_words(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let groups = vec![band(
-            "only",
-            vec![
-                item("own-hit", "zzz", "zzz", Some(Box::new(|q| q == "glow"))),
-                item("own-miss", "Glowing", "glow", Some(Box::new(|_| false))),
-                item("words", "Glow ring", "", None),
-            ],
-        )];
-        let (picker, _picked, vcx) = open(cx, groups);
+    mod rail {
+        use super::*;
 
-        type_query(&picker, vcx, "glow");
+        #[gpui::test]
+        fn lists_scopes_in_pushed_order(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                band("zebra", vec![item(ALPHA, "Alpha", SHARED_WORD, None)]),
+                band("alpha", vec![item(BETA, "Beta", SHARED_WORD, None)]),
+                band("mid", vec![item(GAMMA, "Gamma", SHARED_WORD, None)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
 
-        assert_eq!(matched_ids(&picker, vcx), vec!["own-hit", "words"]);
-    }
-
-    #[gpui::test]
-    fn the_cursor_wraps_forward_through_every_match_in_display_order(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-
-        let mut walked = Vec::new();
-        for _ in 0..4 {
-            arrow(&picker, vcx, true);
-            walked.push(cursored(&picker, vcx));
-        }
-
-        assert_eq!(
-            walked,
-            vec![
-                Some(ALPHA.to_owned()),
-                Some(BETA.to_owned()),
-                Some(GAMMA.to_owned()),
-                Some(ALPHA.to_owned()),
-            ],
-        );
-    }
-
-    #[gpui::test]
-    fn the_cursor_wraps_backward_from_the_first_match_to_the_last(cx: &mut gpui::TestAppContext) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-        arrow(&picker, vcx, true);
-
-        arrow(&picker, vcx, false);
-
-        assert_eq!(cursored(&picker, vcx), Some(GAMMA.to_owned()));
-    }
-
-    #[gpui::test]
-    fn no_keyboard_ring_is_shown_until_the_first_arrow_press(cx: &mut gpui::TestAppContext) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-
-        assert!(!ring_shown(&picker, vcx));
-    }
-
-    #[gpui::test]
-    fn the_first_down_press_reveals_the_ring_on_the_first_card_without_moving(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-
-        arrow(&picker, vcx, true);
-
-        assert!(ring_shown(&picker, vcx));
-        assert_eq!(cursored(&picker, vcx), Some(ALPHA.to_owned()));
-    }
-
-    #[gpui::test]
-    fn the_first_up_press_reveals_the_ring_on_the_last_card(cx: &mut gpui::TestAppContext) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-
-        arrow(&picker, vcx, false);
-
-        assert!(ring_shown(&picker, vcx));
-        assert_eq!(cursored(&picker, vcx), Some(GAMMA.to_owned()));
-    }
-
-    #[gpui::test]
-    fn changing_the_query_hides_the_ring_again(cx: &mut gpui::TestAppContext) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-        arrow(&picker, vcx, true);
-        arrow(&picker, vcx, true);
-
-        type_query(&picker, vcx, SHARED_WORD);
-
-        assert!(!ring_shown(&picker, vcx));
-    }
-
-    #[gpui::test]
-    fn enter_with_the_ring_hidden_picks_the_first_match(cx: &mut gpui::TestAppContext) {
-        let (picker, picked, vcx) = open(cx, plain_roster());
-
-        press_enter(&picker, vcx);
-
-        assert_eq!(picks(&picked, vcx), vec![ALPHA.to_owned()]);
-        assert!(!ring_shown(&picker, vcx));
-    }
-
-    #[gpui::test]
-    fn a_new_query_puts_the_cursor_back_on_the_first_match(cx: &mut gpui::TestAppContext) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-        arrow(&picker, vcx, true);
-        arrow(&picker, vcx, true);
-
-        type_query(&picker, vcx, SHARED_WORD);
-
-        assert_eq!(cursored(&picker, vcx), Some(ALPHA.to_owned()));
-    }
-
-    #[gpui::test]
-    fn enter_picks_the_item_the_cursor_rests_on(cx: &mut gpui::TestAppContext) {
-        let (picker, picked, vcx) = open(cx, plain_roster());
-        arrow(&picker, vcx, true);
-        arrow(&picker, vcx, true);
-
-        press_enter(&picker, vcx);
-
-        assert_eq!(picks(&picked, vcx), vec![BETA.to_owned()]);
-    }
-
-    #[gpui::test]
-    fn enter_over_a_query_that_matches_nothing_picks_nothing(cx: &mut gpui::TestAppContext) {
-        let (picker, picked, vcx) = open(cx, plain_roster());
-        type_query(&picker, vcx, "no-such-card");
-
-        press_enter(&picker, vcx);
-
-        assert!(picks(&picked, vcx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_roster_that_arrives_after_the_search_was_typed_is_still_filtered_by_it(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (picker, _picked, vcx) = open(cx, plain_roster());
-        type_query(&picker, vcx, BETA);
-
-        vcx.update(|_window, cx| {
-            picker.update(cx, |view, cx| {
-                let mut grown = plain_roster();
-                grown.push(band("late", vec![item("betamax", "Betamax", "", None)]));
-                view.set_groups(grown, cx);
+            let rail = vcx.update(|_window, cx| {
+                picker
+                    .read(cx)
+                    .rail_scopes()
+                    .into_iter()
+                    .map(|entry| entry.label.to_string())
+                    .collect::<Vec<_>>()
             });
-        });
 
-        assert_eq!(
-            matched_ids(&picker, vcx),
-            vec![BETA.to_owned(), "betamax".to_owned()],
-        );
+            assert_eq!(
+                rail,
+                ["zebra".to_owned(), "alpha".to_owned(), "mid".to_owned()]
+            );
+        }
+
+        #[gpui::test]
+        fn lists_each_section_once_by_label(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                subgroup("twitch", "chat", vec![plain(ALPHA)]),
+                subgroup("twitch", "subs", vec![plain(BETA)]),
+                subgroup("kick", "chat", vec![plain(GAMMA)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
+
+            let rail = vcx.update(|_window, cx| {
+                picker
+                    .read(cx)
+                    .rail_scopes()
+                    .into_iter()
+                    .map(|entry| entry.label.to_string())
+                    .collect::<Vec<_>>()
+            });
+
+            assert_eq!(rail, ["TWITCH".to_owned(), "KICK".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn section_pick_shows_only_its_groups(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                subgroup("twitch", "chat", vec![plain(ALPHA)]),
+                subgroup("twitch", "subs", vec![plain(BETA)]),
+                subgroup("kick", "chat", vec![plain(GAMMA)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
+
+            vcx.update(|_window, cx| {
+                picker.update(cx, |view, cx| {
+                    view.set_rail(RailSel::Group(GridScope::Section(section("twitch"))), cx);
+                });
+            });
+
+            assert_eq!(matched_ids(&picker, vcx), vec![ALPHA, BETA]);
+        }
+    }
+
+    mod search {
+        use super::*;
+
+        #[gpui::test]
+        fn item_with_own_test_is_searched_through_it(cx: &mut gpui::TestAppContext) {
+            let groups = vec![band(
+                "only",
+                vec![
+                    item("own-hit", "zzz", "zzz", Some(Box::new(|q| q == "glow"))),
+                    item("own-miss", "Glowing", "glow", Some(Box::new(|_| false))),
+                    item("words", "Glow ring", "", None),
+                ],
+            )];
+            let (picker, _picked, vcx) = open(cx, groups);
+
+            type_query(&picker, vcx, "glow");
+
+            assert_eq!(matched_ids(&picker, vcx), vec!["own-hit", "words"]);
+        }
+
+        #[gpui::test]
+        fn late_roster_is_filtered_by_typed_query(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+            type_query(&picker, vcx, BETA);
+
+            vcx.update(|_window, cx| {
+                picker.update(cx, |view, cx| {
+                    let mut grown = plain_roster();
+                    grown.push(band("late", vec![item("betamax", "Betamax", "", None)]));
+                    view.set_groups(grown, cx);
+                });
+            });
+
+            assert_eq!(
+                matched_ids(&picker, vcx),
+                vec![BETA.to_owned(), "betamax".to_owned()],
+            );
+        }
+    }
+
+    mod cursor {
+        use super::*;
+
+        #[gpui::test]
+        fn wraps_forward_through_matches_in_display_order(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+
+            let mut walked = Vec::new();
+            for _ in 0..4 {
+                arrow(&picker, vcx, true);
+                walked.push(cursored(&picker, vcx));
+            }
+
+            assert_eq!(
+                walked,
+                vec![
+                    Some(ALPHA.to_owned()),
+                    Some(BETA.to_owned()),
+                    Some(GAMMA.to_owned()),
+                    Some(ALPHA.to_owned()),
+                ],
+            );
+        }
+
+        #[gpui::test]
+        fn wraps_backward_from_first_match_to_last(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+            arrow(&picker, vcx, true);
+
+            arrow(&picker, vcx, false);
+
+            assert_eq!(cursored(&picker, vcx), Some(GAMMA.to_owned()));
+        }
+
+        #[gpui::test]
+        fn new_query_returns_it_to_first_match(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+            arrow(&picker, vcx, true);
+            arrow(&picker, vcx, true);
+
+            type_query(&picker, vcx, SHARED_WORD);
+
+            assert_eq!(cursored(&picker, vcx), Some(ALPHA.to_owned()));
+        }
+    }
+
+    mod ring {
+        use super::*;
+
+        #[gpui::test]
+        fn stays_hidden_until_first_arrow(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+
+            assert!(!ring_shown(&picker, vcx));
+        }
+
+        #[rstest]
+        #[case::down(true, ALPHA)]
+        #[case::up(false, GAMMA)]
+        fn first_arrow_reveals_it_on_end_card(
+            #[case] forward: bool,
+            #[case] expected: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let (picker, _picked, vcx) = open(cx, plain_roster());
+
+                arrow(&picker, vcx, forward);
+
+                assert!(ring_shown(&picker, vcx));
+                assert_eq!(cursored(&picker, vcx), Some(expected.to_owned()));
+            });
+        }
+
+        #[gpui::test]
+        fn query_change_hides_it_again(cx: &mut gpui::TestAppContext) {
+            let (picker, _picked, vcx) = open(cx, plain_roster());
+            arrow(&picker, vcx, true);
+            arrow(&picker, vcx, true);
+
+            type_query(&picker, vcx, SHARED_WORD);
+
+            assert!(!ring_shown(&picker, vcx));
+        }
+    }
+
+    mod enter {
+        use super::*;
+
+        #[gpui::test]
+        fn picks_first_match_while_ring_hidden(cx: &mut gpui::TestAppContext) {
+            let (picker, picked, vcx) = open(cx, plain_roster());
+
+            press_enter(&picker, vcx);
+
+            assert_eq!(picks(&picked, vcx), vec![ALPHA.to_owned()]);
+            assert!(!ring_shown(&picker, vcx));
+        }
+
+        #[gpui::test]
+        fn picks_item_under_cursor(cx: &mut gpui::TestAppContext) {
+            let (picker, picked, vcx) = open(cx, plain_roster());
+            arrow(&picker, vcx, true);
+            arrow(&picker, vcx, true);
+
+            press_enter(&picker, vcx);
+
+            assert_eq!(picks(&picked, vcx), vec![BETA.to_owned()]);
+        }
+
+        #[gpui::test]
+        fn picks_nothing_when_query_matches_nothing(cx: &mut gpui::TestAppContext) {
+            let (picker, picked, vcx) = open(cx, plain_roster());
+            type_query(&picker, vcx, "no-such-card");
+
+            press_enter(&picker, vcx);
+
+            assert!(picks(&picked, vcx).is_empty());
+        }
     }
 
     const DELTA: &str = "delta";
@@ -1417,116 +1463,75 @@ mod tests {
         (level, label.to_owned(), count)
     }
 
-    #[gpui::test]
-    fn a_section_header_precedes_its_groups_and_counts_all_of_their_items(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let groups = vec![
-            subgroup("twitch", "chat", vec![plain(ALPHA), plain(BETA)]),
-            subgroup("twitch", "subs", vec![plain(GAMMA)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
+    mod headers {
+        use super::*;
 
-        assert_eq!(
-            headers(&picker, vcx),
-            [
-                header("section", "TWITCH", 3),
-                header("group", "chat", 2),
-                header("group", "subs", 1),
-            ]
-        );
-    }
+        #[gpui::test]
+        fn section_precedes_its_groups_counting_their_items(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                subgroup("twitch", "chat", vec![plain(ALPHA), plain(BETA)]),
+                subgroup("twitch", "subs", vec![plain(GAMMA)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
 
-    #[gpui::test]
-    fn a_section_holding_a_single_group_shows_no_subgroup_header(cx: &mut gpui::TestAppContext) {
-        let groups = vec![
-            subgroup("kick", "chat", vec![plain(ALPHA)]),
-            subgroup("obs", "scenes", vec![plain(BETA)]),
-            subgroup("obs", "other", vec![plain(GAMMA)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
+            assert_eq!(
+                headers(&picker, vcx),
+                [
+                    header("section", "TWITCH", 3),
+                    header("group", "chat", 2),
+                    header("group", "subs", 1),
+                ]
+            );
+        }
 
-        assert_eq!(
-            headers(&picker, vcx),
-            [
-                header("section", "KICK", 1),
-                header("section", "OBS", 2),
-                header("group", "scenes", 1),
-                header("group", "other", 1),
-            ]
-        );
-    }
+        #[gpui::test]
+        fn single_group_section_shows_no_subgroup_header(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                subgroup("kick", "chat", vec![plain(ALPHA)]),
+                subgroup("obs", "scenes", vec![plain(BETA)]),
+                subgroup("obs", "other", vec![plain(GAMMA)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
 
-    #[gpui::test]
-    fn a_search_that_leaves_one_group_of_a_section_drops_its_subgroup_header(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let groups = vec![
-            subgroup("twitch", "chat", vec![plain(ALPHA), plain(BETA)]),
-            subgroup("twitch", "subs", vec![plain(GAMMA)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
+            assert_eq!(
+                headers(&picker, vcx),
+                [
+                    header("section", "KICK", 1),
+                    header("section", "OBS", 2),
+                    header("group", "scenes", 1),
+                    header("group", "other", 1),
+                ]
+            );
+        }
 
-        type_query(&picker, vcx, BETA);
+        #[gpui::test]
+        fn search_leaving_one_group_drops_subgroup_header(cx: &mut gpui::TestAppContext) {
+            let groups = vec![
+                subgroup("twitch", "chat", vec![plain(ALPHA), plain(BETA)]),
+                subgroup("twitch", "subs", vec![plain(GAMMA)]),
+            ];
+            let (picker, _picked, vcx) = open(cx, groups);
 
-        assert_eq!(headers(&picker, vcx), [header("section", "TWITCH", 1)]);
-    }
+            type_query(&picker, vcx, BETA);
 
-    #[gpui::test]
-    fn groups_outside_any_section_keep_a_flat_header_each(cx: &mut gpui::TestAppContext) {
-        let mut groups = plain_roster();
-        groups.push(subgroup("kick", "chat", vec![plain(DELTA)]));
-        let (picker, _picked, vcx) = open(cx, groups);
+            assert_eq!(headers(&picker, vcx), [header("section", "TWITCH", 1)]);
+        }
 
-        assert_eq!(
-            headers(&picker, vcx),
-            [
-                header("group", "first", 2),
-                header("group", "second", 1),
-                header("section", "KICK", 1),
-            ]
-        );
-    }
+        #[gpui::test]
+        fn groups_outside_section_keep_flat_header_each(cx: &mut gpui::TestAppContext) {
+            let mut groups = plain_roster();
+            groups.push(subgroup("kick", "chat", vec![plain(DELTA)]));
+            let (picker, _picked, vcx) = open(cx, groups);
 
-    #[gpui::test]
-    fn the_rail_lists_each_section_once_under_its_section_label(cx: &mut gpui::TestAppContext) {
-        let groups = vec![
-            subgroup("twitch", "chat", vec![plain(ALPHA)]),
-            subgroup("twitch", "subs", vec![plain(BETA)]),
-            subgroup("kick", "chat", vec![plain(GAMMA)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
-
-        let rail = vcx.update(|_window, cx| {
-            picker
-                .read(cx)
-                .rail_scopes()
-                .into_iter()
-                .map(|entry| entry.label.to_string())
-                .collect::<Vec<_>>()
-        });
-
-        assert_eq!(rail, ["TWITCH".to_owned(), "KICK".to_owned()]);
-    }
-
-    #[gpui::test]
-    fn picking_a_section_on_the_rail_shows_every_group_of_that_section_only(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let groups = vec![
-            subgroup("twitch", "chat", vec![plain(ALPHA)]),
-            subgroup("twitch", "subs", vec![plain(BETA)]),
-            subgroup("kick", "chat", vec![plain(GAMMA)]),
-        ];
-        let (picker, _picked, vcx) = open(cx, groups);
-
-        vcx.update(|_window, cx| {
-            picker.update(cx, |view, cx| {
-                view.set_rail(RailSel::Group(GridScope::Section(section("twitch"))), cx);
-            });
-        });
-
-        assert_eq!(matched_ids(&picker, vcx), vec![ALPHA, BETA]);
+            assert_eq!(
+                headers(&picker, vcx),
+                [
+                    header("group", "first", 2),
+                    header("group", "second", 1),
+                    header("section", "KICK", 1),
+                ]
+            );
+        }
     }
 
     struct Starred {
@@ -1534,42 +1539,46 @@ mod tests {
         _sub: Subscription,
     }
 
-    #[gpui::test]
-    fn a_star_click_toggles_and_reports_only_while_favorites_are_ready(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (status, expected) in [
-            (FavoritesStatus::Ready, (true, 1)),
-            (FavoritesStatus::Pending, (false, 0)),
-            (FavoritesStatus::Failed("unreadable".into()), (false, 0)),
-        ] {
-            let (picker, _picked, vcx) = open(cx, plain_roster());
-            let starred = vcx.update(|_window, cx| {
-                cx.new(|cx| Starred {
-                    toggles: 0,
-                    _sub: cx.subscribe(&picker, |this: &mut Starred, _view, event, _cx| {
-                        if let GridPickerEvent::FavoriteToggled(_) = event {
-                            this.toggles += 1;
-                        }
-                    }),
-                })
-            });
+    mod favorites {
+        use super::*;
 
-            vcx.update(|_window, cx| {
-                picker.update(cx, |view, cx| {
-                    view.set_favorites_status(status.clone(), cx);
-                    view.toggle_favorite(SharedString::from(ALPHA), cx);
+        #[rstest]
+        #[case::ready(FavoritesStatus::Ready, (true, 1))]
+        #[case::pending(FavoritesStatus::Pending, (false, 0))]
+        #[case::failed(FavoritesStatus::Failed("unreadable".into()), (false, 0))]
+        fn star_click_toggles_only_while_favorites_ready(
+            #[case] status: FavoritesStatus,
+            #[case] expected: (bool, usize),
+        ) {
+            in_test_app(move |cx| {
+                let (picker, _picked, vcx) = open(cx, plain_roster());
+                let starred = vcx.update(|_window, cx| {
+                    cx.new(|cx| Starred {
+                        toggles: 0,
+                        _sub: cx.subscribe(&picker, |this: &mut Starred, _view, event, _cx| {
+                            if let GridPickerEvent::FavoriteToggled(_) = event {
+                                this.toggles += 1;
+                            }
+                        }),
+                    })
                 });
-            });
-            vcx.run_until_parked();
 
-            let seen = vcx.update(|_window, cx| {
-                (
-                    picker.read(cx).favorites.contains(ALPHA),
-                    starred.read(cx).toggles,
-                )
+                vcx.update(|_window, cx| {
+                    picker.update(cx, |view, cx| {
+                        view.set_favorites_status(status, cx);
+                        view.toggle_favorite(SharedString::from(ALPHA), cx);
+                    });
+                });
+                vcx.run_until_parked();
+
+                let seen = vcx.update(|_window, cx| {
+                    (
+                        picker.read(cx).favorites.contains(ALPHA),
+                        starred.read(cx).toggles,
+                    )
+                });
+                assert_eq!(seen, expected);
             });
-            assert_eq!(seen, expected, "{status:?}");
         }
     }
 }

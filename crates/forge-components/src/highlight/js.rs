@@ -300,6 +300,8 @@ fn number(cur: &mut Cursor) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::highlight::Language::JavaScript;
     use crate::highlight::TokenClass::{
         Comment, Function, Keyword, Number, Plain, Punctuation, String,
@@ -307,47 +309,49 @@ mod tests {
     use crate::highlight::tests::{assert_pieces, class_of, pieces};
 
     #[test]
-    fn class_switches_land_on_template_and_regex_edges() {
-        for (label, input, expected) in [
-            (
-                "template_interpolation_switches_to_code_and_back",
-                "`a${b}c`",
-                vec![
-                    ("`a", String),
-                    ("${", Punctuation),
-                    ("b", Plain),
-                    ("}", Punctuation),
-                    ("c`", String),
-                ],
-            ),
-            (
-                "unterminated_regex_falls_back_to_punctuation",
-                "x = /ab\nc",
-                vec![
-                    ("x ", Plain),
-                    ("=", Punctuation),
-                    (" ", Plain),
-                    ("/", Punctuation),
-                    ("ab\nc", Plain),
-                ],
-            ),
-        ] {
-            assert_eq!(pieces(JavaScript, input), expected, "{label}");
-        }
+    fn template_interpolation_switches_to_code_then_back() {
+        assert_eq!(
+            pieces(JavaScript, "`a${b}c`"),
+            vec![
+                ("`a", String),
+                ("${", Punctuation),
+                ("b", Plain),
+                ("}", Punctuation),
+                ("c`", String),
+            ]
+        );
     }
 
     #[test]
-    fn nested_template_returns_to_the_outer_template() {
+    fn unterminated_regex_falls_back_to_punctuation() {
+        assert_eq!(
+            pieces(JavaScript, "x = /ab\nc"),
+            vec![
+                ("x ", Plain),
+                ("=", Punctuation),
+                (" ", Plain),
+                ("/", Punctuation),
+                ("ab\nc", Plain),
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_template_returns_to_outer_template() {
         assert_pieces(
             JavaScript,
             "`a${`b${c}`}d` + e",
             &[("c", Plain), ("d`", String)],
         );
+    }
+
+    #[test]
+    fn code_after_nested_template_is_plain() {
         assert_eq!(class_of(JavaScript, "`a${`b${c}`}d` + e", "e"), Some(Plain));
     }
 
     #[test]
-    fn object_braces_inside_interpolation_do_not_close_it() {
+    fn object_braces_inside_interpolation_keep_it_open() {
         assert_pieces(
             JavaScript,
             "`${ {k: 1} }x`",
@@ -355,65 +359,52 @@ mod tests {
         );
     }
 
-    #[test]
-    fn literals_end_where_the_newline_rules_say() {
-        for (label, source, literal, after_literal) in [
-            (
-                "template_spans_lines",
-                "`a\nb` + c",
-                "`a\nb`",
-                class_of(JavaScript, "`a\nb` + c", "c"),
-            ),
-            (
-                "quoted_string_with_escaped_newline_continues",
-                "'a\\\nb' + c",
-                "'a\\\nb'",
-                class_of(JavaScript, "'a\\\nb' + c", "c"),
-            ),
-            (
-                "quoted_string_without_escape_ends_at_the_newline",
-                "'a\nb + c",
-                "'a",
-                class_of(JavaScript, "'a\nb + c", "b"),
-            ),
-        ] {
-            assert_pieces(JavaScript, source, &[(literal, String)]);
-            assert_eq!(after_literal, Some(Plain), "{label}");
-        }
+    #[rstest]
+    #[case::template_spans_lines("`a\nb` + c", "`a\nb`")]
+    #[case::escaped_newline_continues_string("'a\\\nb' + c", "'a\\\nb'")]
+    #[case::bare_newline_ends_string("'a\nb + c", "'a")]
+    fn literal_ends_at_newline_rule(#[case] source: &str, #[case] literal: &str) {
+        assert_pieces(JavaScript, source, &[(literal, String)]);
     }
 
-    #[test]
-    fn slash_after_operator_or_expression_keyword_starts_a_regex() {
-        for (text, regex) in [
-            ("x = /ab/g;", "/ab/g"),
-            ("return /a b/", "/a b/"),
-            ("f(/x\\/y/)", "/x\\/y/"),
-            ("/re/.test(s)", "/re/"),
-        ] {
-            assert_pieces(JavaScript, text, &[(regex, String)]);
-        }
+    #[rstest]
+    #[case::template_spans_lines("`a\nb` + c", "c")]
+    #[case::escaped_newline_continues_string("'a\\\nb' + c", "c")]
+    #[case::bare_newline_ends_string("'a\nb + c", "b")]
+    fn code_after_literal_is_plain(#[case] source: &str, #[case] after: &str) {
+        assert_eq!(class_of(JavaScript, source, after), Some(Plain));
     }
 
-    #[test]
-    fn slash_after_operand_is_division() {
-        for text in [
-            "a / b / c",
-            "(a) / b / c",
-            "a[0] / b / c",
-            "1 / b / c",
-            "'s' / b / c",
-        ] {
-            assert_eq!(
+    #[rstest]
+    #[case::after_assignment("x = /ab/g;", "/ab/g")]
+    #[case::after_return("return /a b/", "/a b/")]
+    #[case::as_argument("f(/x\\/y/)", "/x\\/y/")]
+    #[case::at_statement_start("/re/.test(s)", "/re/")]
+    fn slash_after_operator_or_expression_keyword_starts_regex(
+        #[case] text: &str,
+        #[case] regex: &str,
+    ) {
+        assert_pieces(JavaScript, text, &[(regex, String)]);
+    }
+
+    #[rstest]
+    #[case::identifier("a / b / c")]
+    #[case::parenthesized("(a) / b / c")]
+    #[case::indexed("a[0] / b / c")]
+    #[case::number("1 / b / c")]
+    #[case::string("'s' / b / c")]
+    fn slash_after_operand_is_division(#[case] text: &str) {
+        assert_eq!(
+            (
                 class_of(JavaScript, text, "/"),
-                Some(Punctuation),
-                "{text:?}"
-            );
-            assert_eq!(class_of(JavaScript, text, "b"), Some(Plain), "{text:?}");
-        }
+                class_of(JavaScript, text, "b")
+            ),
+            (Some(Punctuation), Some(Plain))
+        );
     }
 
     #[test]
-    fn slash_inside_regex_class_does_not_end_the_regex() {
+    fn slash_inside_regex_class_keeps_regex_open() {
         assert_pieces(JavaScript, "x = /[/]/;", &[("/[/]/", String)]);
     }
 
@@ -425,33 +416,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn number_literals_with_suffix_prefix_leading_dot_and_exponent() {
+    #[rstest]
+    #[case::bigint_suffix("1n")]
+    #[case::hex_prefix("0x1F")]
+    #[case::leading_dot(".5")]
+    #[case::exponent("1e-5")]
+    #[case::underscore_separator("1_000")]
+    fn number_literal_is_number(#[case] literal: &str) {
         assert_pieces(
             JavaScript,
             "[1n, 0x1F, .5, 1e-5, 1_000]",
-            &[
-                ("1n", Number),
-                ("0x1F", Number),
-                (".5", Number),
-                ("1e-5", Number),
-                ("1_000", Number),
-            ],
+            &[(literal, Number)],
         );
     }
 
     #[test]
-    fn identifier_before_paren_is_function_and_keywords_win() {
-        assert_pieces(
-            JavaScript,
-            "if (f (x)) return typeof y",
-            &[
-                ("if", Keyword),
-                ("f", Function),
-                ("return", Keyword),
-                ("typeof", Keyword),
-            ],
-        );
+    fn identifier_before_paren_is_function() {
+        assert_pieces(JavaScript, "if (f (x)) return typeof y", &[("f", Function)]);
+    }
+
+    #[rstest]
+    #[case::if_word("if")]
+    #[case::return_word("return")]
+    #[case::typeof_word("typeof")]
+    fn keyword_beats_function(#[case] word: &str) {
+        assert_pieces(JavaScript, "if (f (x)) return typeof y", &[(word, Keyword)]);
+    }
+
+    #[test]
+    fn operand_after_typeof_is_plain() {
         assert_eq!(class_of(JavaScript, "return typeof z", "z"), Some(Plain));
     }
 }

@@ -111,28 +111,22 @@ impl RenderOnce for Toggle {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Rgba;
+    use rstest::rstest;
+
     use super::*;
     use crate::palette::FORGE_DEFAULT;
 
-    #[test]
-    fn resolves_track_and_thumb_per_state_applying_accent_only_when_on() {
-        let p = &FORGE_DEFAULT;
-        let accent = p.brand;
+    mod toggle_colors {
+        use super::*;
 
-        let keyed = [p.brand, p.shell, p.surface_overlay, p.text_faint];
-        for (i, a) in keyed.iter().enumerate() {
-            for b in &keyed[i + 1..] {
-                assert_ne!(a, b, "keyed palette hues must be distinct");
-            }
-        }
+        #[rstest]
+        #[case::on(true, FORGE_DEFAULT.brand, FORGE_DEFAULT.shell)]
+        #[case::off(false, FORGE_DEFAULT.surface_overlay, FORGE_DEFAULT.text_faint)]
+        fn apply_accent_only_when_on(#[case] on: bool, #[case] track: Rgba, #[case] thumb: Rgba) {
+            let c = toggle_colors(on, FORGE_DEFAULT.brand, &FORGE_DEFAULT);
 
-        for (on, want_track, want_thumb) in [
-            (true, accent, p.shell),
-            (false, p.surface_overlay, p.text_faint),
-        ] {
-            let c = toggle_colors(on, accent, p);
-            assert_eq!(c.track, want_track, "track mismatch for on={on}");
-            assert_eq!(c.thumb, want_thumb, "thumb mismatch for on={on}");
+            assert_eq!((c.track, c.thumb), (track, thumb));
         }
     }
 }

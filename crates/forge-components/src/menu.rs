@@ -640,34 +640,48 @@ impl RenderOnce for ContextMenu {
 mod tests {
     use std::cell::RefCell;
 
+    use rstest::rstest;
+
     use gpui::{Context, Modifiers, Render, TestAppContext, VisualTestContext};
 
     use super::*;
+
     use crate::palette::{FORGE_DEFAULT, ThemeId};
+
     use crate::presentation::Presentation;
 
-    #[test]
-    fn the_key_cursor_wraps_and_skips_what_cannot_be_picked() {
-        const ROWS: [bool; 4] = [false, true, false, true];
-        for (start, forward, expected) in [
-            (None, true, Some(1)),
-            (None, false, Some(3)),
-            (Some(1), true, Some(3)),
-            (Some(3), true, Some(1)),
-            (Some(1), false, Some(3)),
-            (Some(3), false, Some(1)),
-        ] {
-            let mut cursor = MenuKeyCursor(start);
-            cursor.step(&ROWS, forward);
-            assert_eq!(cursor.0, expected, "{start:?} {forward}");
-        }
-    }
+    mod key_cursor {
+        use super::*;
 
-    #[test]
-    fn a_menu_with_nothing_to_pick_keeps_no_key_cursor() {
-        for rows in [&[][..], &[false, false][..]] {
+        const ROWS: [bool; 4] = [false, true, false, true];
+
+        #[rstest]
+        #[case::forward_from_none(None, true, Some(1))]
+        #[case::backward_from_none(None, false, Some(3))]
+        #[case::forward_to_next(Some(1), true, Some(3))]
+        #[case::forward_wraps(Some(3), true, Some(1))]
+        #[case::backward_wraps(Some(1), false, Some(3))]
+        #[case::backward_to_previous(Some(3), false, Some(1))]
+        fn wraps_skipping_unpickable_rows(
+            #[case] start: Option<usize>,
+            #[case] forward: bool,
+            #[case] expected: Option<usize>,
+        ) {
+            let mut cursor = MenuKeyCursor(start);
+
+            cursor.step(&ROWS, forward);
+
+            assert_eq!(cursor.0, expected);
+        }
+
+        #[rstest]
+        #[case::empty(&[])]
+        #[case::all_disabled(&[false, false])]
+        fn stays_unset_without_pickable_rows(#[case] rows: &[bool]) {
             let mut cursor = MenuKeyCursor::default();
+
             cursor.step(rows, true);
+
             assert_eq!(cursor.0, None);
         }
     }
@@ -730,24 +744,38 @@ mod tests {
         host.read_with(vcx, |host, _| host.picked.borrow().clone())
     }
 
-    #[gpui::test]
-    fn arrows_and_enter_run_the_item_at_the_key_cursor_and_close_the_menu(cx: &mut TestAppContext) {
-        let (host, vcx) = opened(cx);
+    mod keyboard {
+        use super::*;
 
-        vcx.simulate_keystrokes("down down enter");
+        #[gpui::test]
+        fn enter_runs_item_at_key_cursor_then_closes(cx: &mut TestAppContext) {
+            let (host, vcx) = opened(cx);
 
-        assert_eq!(picked(vcx, &host), ["two"]);
-        assert!(!host.read_with(vcx, |host, _| host.open));
-    }
+            vcx.simulate_keystrokes("down down enter");
 
-    #[gpui::test]
-    fn enter_before_any_arrow_runs_nothing_and_keeps_the_menu(cx: &mut TestAppContext) {
-        let (host, vcx) = opened(cx);
+            assert_eq!(picked(vcx, &host), ["two"]);
+            assert!(!host.read_with(vcx, |host, _| host.open));
+        }
 
-        vcx.simulate_keystrokes("enter");
+        #[gpui::test]
+        fn enter_before_any_arrow_keeps_menu_idle(cx: &mut TestAppContext) {
+            let (host, vcx) = opened(cx);
 
-        assert!(picked(vcx, &host).is_empty());
-        assert!(host.read_with(vcx, |host, _| host.open));
+            vcx.simulate_keystrokes("enter");
+
+            assert!(picked(vcx, &host).is_empty());
+            assert!(host.read_with(vcx, |host, _| host.open));
+        }
+
+        #[gpui::test]
+        fn escape_closes_menu_with_key_cursor(cx: &mut TestAppContext) {
+            let (host, vcx) = opened(cx);
+
+            vcx.simulate_keystrokes("down escape");
+
+            assert!(picked(vcx, &host).is_empty());
+            assert!(!host.read_with(vcx, |host, _| host.open));
+        }
     }
 
     fn click_at(vcx: &mut VisualTestContext, position: Point<Pixels>) {
@@ -755,41 +783,33 @@ mod tests {
         vcx.run_until_parked();
     }
 
-    #[gpui::test]
-    fn a_click_on_the_backdrop_closes_the_menu_without_running_an_item(cx: &mut TestAppContext) {
-        let (host, vcx) = opened(cx);
+    mod pointer {
+        use super::*;
 
-        click_at(vcx, point(px(700.0), px(500.0)));
+        #[gpui::test]
+        fn backdrop_click_closes_without_running_item(cx: &mut TestAppContext) {
+            let (host, vcx) = opened(cx);
 
-        assert!(picked(vcx, &host).is_empty());
-        assert!(!host.read_with(vcx, |host, _| host.open));
-    }
+            click_at(vcx, point(px(700.0), px(500.0)));
 
-    #[gpui::test]
-    fn clicking_down_the_panel_skips_header_and_disabled_rows_and_the_first_live_item_closes_it(
-        cx: &mut TestAppContext,
-    ) {
-        let (host, vcx) = opened(cx);
-
-        for y in (2..200).step_by(2) {
-            click_at(vcx, point(px(12.0), px(y as f32)));
-            if !host.read_with(vcx, |host, _| host.open) {
-                break;
-            }
+            assert!(picked(vcx, &host).is_empty());
+            assert!(!host.read_with(vcx, |host, _| host.open));
         }
 
-        assert_eq!(picked(vcx, &host), ["one"]);
-        assert!(!host.read_with(vcx, |host, _| host.open));
-    }
+        #[gpui::test]
+        fn first_live_item_click_runs_past_header_disabled_rows(cx: &mut TestAppContext) {
+            let (host, vcx) = opened(cx);
 
-    #[gpui::test]
-    fn escape_still_closes_a_menu_with_a_key_cursor(cx: &mut TestAppContext) {
-        let (host, vcx) = opened(cx);
+            for y in (2..200).step_by(2) {
+                click_at(vcx, point(px(12.0), px(y as f32)));
+                if !host.read_with(vcx, |host, _| host.open) {
+                    break;
+                }
+            }
 
-        vcx.simulate_keystrokes("down escape");
-
-        assert!(picked(vcx, &host).is_empty());
-        assert!(!host.read_with(vcx, |host, _| host.open));
+            assert_eq!(picked(vcx, &host), ["one"]);
+            assert!(!host.read_with(vcx, |host, _| host.open));
+        }
     }
 
     const NOTED_SLOT: &str = "menu-test-noted-slot";
@@ -826,7 +846,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_item_note_adds_a_second_line_under_its_label(cx: &mut TestAppContext) {
+    fn item_note_adds_second_line_under_label(cx: &mut TestAppContext) {
         let plain = noted_panel_height(cx, None);
         let noted = noted_panel_height(cx, Some("Banned outside forge"));
 

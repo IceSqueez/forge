@@ -383,6 +383,8 @@ fn value_token(cur: &mut Cursor, in_declaration: bool, out: &mut SpanSink) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::highlight::Language::Css;
     use crate::highlight::TokenClass::{
         Comment, Function, Keyword, Number, Plain, Punctuation, String, Variable,
@@ -418,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn statement_at_rule_ends_at_semicolon_and_returns_to_selectors() {
+    fn statement_at_rule_ends_at_semicolon_returning_to_selectors() {
         assert_pieces(
             Css,
             "@import url(x.css) \"y.css\";\na:hover {}",
@@ -450,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_property_and_its_var_reference_are_variables() {
+    fn custom_property_with_its_var_reference_are_variables() {
         assert_eq!(
             pieces(Css, "a { --x: 1; b: var(--x) }")
                 .into_iter()
@@ -458,32 +460,35 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![("--x", Variable), ("--x", Variable)]
         );
-        assert_eq!(class_of(Css, "a { b: var(--x) }", "var"), Some(Function));
     }
 
     #[test]
-    fn numeric_values_with_sign_exponent_unit_and_percent_are_numbers() {
+    fn var_call_is_function() {
+        assert_eq!(class_of(Css, "a { b: var(--x) }", "var"), Some(Function));
+    }
+
+    #[rstest]
+    #[case::negative_with_unit("-5px")]
+    #[case::exponent("1.5e3")]
+    #[case::percent("50%")]
+    #[case::leading_dot_with_unit(".5em")]
+    #[case::explicit_plus("+1")]
+    #[case::hex_color("#fff")]
+    fn numeric_value_is_number(#[case] value: &str) {
         assert_pieces(
             Css,
             "a { m: -5px 1.5e3 50% .5em +1 #fff }",
-            &[
-                ("-5px", Number),
-                ("1.5e3", Number),
-                ("50%", Number),
-                (".5em", Number),
-                ("+1", Number),
-                ("#fff", Number),
-            ],
+            &[(value, Number)],
         );
     }
 
     #[test]
-    fn hash_in_selector_is_an_id_selector_not_a_color() {
+    fn hash_in_selector_is_id_selector_not_color() {
         assert_eq!(pieces(Css, "#fff{}")[0], ("#fff", Function));
     }
 
     #[test]
-    fn important_flag_is_a_keyword_with_or_without_space() {
+    fn important_flag_is_keyword_with_or_without_space() {
         assert_pieces(
             Css,
             "a { b: red !important; c: blue ! important }",
@@ -492,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn unquoted_url_body_is_a_string() {
+    fn unquoted_url_body_is_string() {
         assert_pieces(
             Css,
             "a { b: url(a.png) }",
@@ -501,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn string_with_escaped_newline_continues_on_the_next_line() {
+    fn string_with_escaped_newline_continues_on_next_line() {
         assert_pieces(
             Css,
             "a { b: \"x\\\ny\"; color: red }",
@@ -510,12 +515,12 @@ mod tests {
     }
 
     #[test]
-    fn unescaped_newline_ends_a_bad_string() {
+    fn unescaped_newline_ends_bad_string() {
         assert_pieces(Css, "a { b: \"x\ny }", &[("\"x", String)]);
     }
 
     #[test]
-    fn unterminated_comment_colors_the_rest_of_the_document() {
+    fn unterminated_comment_colors_rest_of_document() {
         assert_eq!(
             pieces(Css, "a {}\n/* x\ny {}"),
             vec![

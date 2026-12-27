@@ -196,6 +196,7 @@ pub fn window_frame(
 #[cfg(test)]
 mod tests {
     use gpui::{Corners, Pixels, Point, ResizeEdge, Size, Tiling, point, px, size};
+    use rstest::rstest;
 
     use super::{CLIENT_CORNER, SQUARE_CORNER, resize_edge, rounded_corners};
     use crate::tokens::design_px;
@@ -215,143 +216,110 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_floating_window_resizes_from_each_edge_and_corner_with_corners_winning() {
-        for (position, expected) in [
-            (at(400.0, 5.0), ResizeEdge::Top),
-            (at(400.0, 595.0), ResizeEdge::Bottom),
-            (at(5.0, 300.0), ResizeEdge::Left),
-            (at(795.0, 300.0), ResizeEdge::Right),
-            (at(5.0, 5.0), ResizeEdge::TopLeft),
-            (at(795.0, 5.0), ResizeEdge::TopRight),
-            (at(5.0, 595.0), ResizeEdge::BottomLeft),
-            (at(795.0, 595.0), ResizeEdge::BottomRight),
-        ] {
+    mod resize_edge {
+        use super::*;
+
+        #[rstest]
+        #[case::top(at(400.0, 5.0), ResizeEdge::Top)]
+        #[case::bottom(at(400.0, 595.0), ResizeEdge::Bottom)]
+        #[case::left(at(5.0, 300.0), ResizeEdge::Left)]
+        #[case::right(at(795.0, 300.0), ResizeEdge::Right)]
+        #[case::top_left(at(5.0, 5.0), ResizeEdge::TopLeft)]
+        #[case::top_right(at(795.0, 5.0), ResizeEdge::TopRight)]
+        #[case::bottom_left(at(5.0, 595.0), ResizeEdge::BottomLeft)]
+        #[case::bottom_right(at(795.0, 595.0), ResizeEdge::BottomRight)]
+        fn floating_window_resizes_from_edge_with_corners_winning(
+            #[case] position: Point<Pixels>,
+            #[case] expected: ResizeEdge,
+        ) {
             assert_eq!(
                 resize_edge(position, window(), Tiling::default()),
-                Some(expected),
-                "at {position:?}"
+                Some(expected)
             );
+        }
+
+        #[rstest]
+        #[case::inside_shadow_strip(at(9.0, 300.0), Some(ResizeEdge::Left))]
+        #[case::at_strip_end(at(10.0, 300.0), None)]
+        #[case::past_strip(at(14.0, 300.0), None)]
+        #[case::top_left_corner_grab(at(14.0, 14.0), Some(ResizeEdge::TopLeft))]
+        #[case::bottom_right_corner_grab(at(786.0, 586.0), Some(ResizeEdge::BottomRight))]
+        #[case::past_corner_grab(at(15.0, 15.0), None)]
+        #[case::center(at(400.0, 300.0), None)]
+        fn past_shadow_strip_only_corner_grab_resizes(
+            #[case] position: Point<Pixels>,
+            #[case] expected: Option<ResizeEdge>,
+        ) {
+            assert_eq!(resize_edge(position, window(), Tiling::default()), expected);
+        }
+
+        #[rstest]
+        #[case::top(at(400.0, 5.0))]
+        #[case::bottom(at(400.0, 595.0))]
+        #[case::left(at(5.0, 300.0))]
+        #[case::right(at(795.0, 300.0))]
+        #[case::top_left(at(5.0, 5.0))]
+        #[case::top_right(at(795.0, 5.0))]
+        #[case::bottom_left(at(5.0, 595.0))]
+        #[case::bottom_right(at(795.0, 595.0))]
+        fn fully_tiled_window_offers_none_on_border(#[case] position: Point<Pixels>) {
+            assert_eq!(resize_edge(position, window(), Tiling::tiled()), None);
+        }
+
+        #[rstest]
+        #[case::tiled_left_side(at(5.0, 300.0), None)]
+        #[case::free_right_side(at(795.0, 300.0), Some(ResizeEdge::Right))]
+        #[case::free_top_side(at(400.0, 5.0), Some(ResizeEdge::Top))]
+        #[case::top_left_corner(at(5.0, 5.0), Some(ResizeEdge::Top))]
+        #[case::bottom_left_corner(at(5.0, 595.0), Some(ResizeEdge::Bottom))]
+        #[case::top_right_corner(at(795.0, 5.0), Some(ResizeEdge::TopRight))]
+        fn left_tiled_window_resizes_only_along_free_sides(
+            #[case] position: Point<Pixels>,
+            #[case] expected: Option<ResizeEdge>,
+        ) {
+            assert_eq!(resize_edge(position, window(), left_tiled()), expected);
         }
     }
 
-    #[test]
-    fn past_the_shadow_strip_only_the_corner_grab_still_resizes() {
-        for (position, expected) in [
-            (at(9.0, 300.0), Some(ResizeEdge::Left)),
-            (at(10.0, 300.0), None),
-            (at(14.0, 300.0), None),
-            (at(14.0, 14.0), Some(ResizeEdge::TopLeft)),
-            (at(786.0, 586.0), Some(ResizeEdge::BottomRight)),
-            (at(15.0, 15.0), None),
-            (at(400.0, 300.0), None),
-        ] {
+    mod rounded_corners {
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum Corner {
+            Round,
+            Square,
+        }
+
+        use Corner::{Round, Square};
+
+        #[rstest]
+        #[case::floating(Tiling::default(), [Round, Round, Round, Round])]
+        #[case::left_tiled(left_tiled(), [Square, Round, Square, Round])]
+        #[case::top_tiled(Tiling { top: true, ..Tiling::default() }, [Square, Square, Round, Round])]
+        #[case::bottom_right_tiled(
+            Tiling { bottom: true, right: true, ..Tiling::default() },
+            [Round, Square, Square, Square]
+        )]
+        fn square_corners_touching_tiled_side(
+            #[case] tiling: Tiling,
+            #[case] expected: [Corner; 4],
+        ) {
+            let rounded = design_px(CLIENT_CORNER);
+            let radius = |corner: Corner| match corner {
+                Round => rounded,
+                Square => SQUARE_CORNER,
+            };
+            let [top_left, top_right, bottom_left, bottom_right] = expected.map(radius);
+
             assert_eq!(
-                resize_edge(position, window(), Tiling::default()),
-                expected,
-                "at {position:?}"
+                rounded_corners(tiling, rounded),
+                Corners {
+                    top_left,
+                    top_right,
+                    bottom_left,
+                    bottom_right,
+                }
             );
-        }
-    }
-
-    #[test]
-    fn a_fully_tiled_window_offers_no_resize_edge_anywhere_on_its_border() {
-        for position in [
-            at(400.0, 5.0),
-            at(400.0, 595.0),
-            at(5.0, 300.0),
-            at(795.0, 300.0),
-            at(5.0, 5.0),
-            at(795.0, 5.0),
-            at(5.0, 595.0),
-            at(795.0, 595.0),
-        ] {
-            assert_eq!(
-                resize_edge(position, window(), Tiling::tiled()),
-                None,
-                "at {position:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_tiled_side_offers_no_edge_while_the_free_sides_still_resize() {
-        assert_eq!(
-            (
-                resize_edge(at(5.0, 300.0), window(), left_tiled()),
-                resize_edge(at(795.0, 300.0), window(), left_tiled()),
-                resize_edge(at(400.0, 5.0), window(), left_tiled()),
-            ),
-            (None, Some(ResizeEdge::Right), Some(ResizeEdge::Top))
-        );
-    }
-
-    #[test]
-    fn a_corner_on_a_tiled_side_resizes_only_along_the_free_side() {
-        assert_eq!(
-            (
-                resize_edge(at(5.0, 5.0), window(), left_tiled()),
-                resize_edge(at(5.0, 595.0), window(), left_tiled()),
-                resize_edge(at(795.0, 5.0), window(), left_tiled()),
-            ),
-            (
-                Some(ResizeEdge::Top),
-                Some(ResizeEdge::Bottom),
-                Some(ResizeEdge::TopRight)
-            )
-        );
-    }
-
-    #[test]
-    fn a_tiled_side_squares_the_two_corners_it_touches() {
-        let rounded = design_px(CLIENT_CORNER);
-        let square = SQUARE_CORNER;
-        for (tiling, expected) in [
-            (
-                Tiling::default(),
-                Corners {
-                    top_left: rounded,
-                    top_right: rounded,
-                    bottom_left: rounded,
-                    bottom_right: rounded,
-                },
-            ),
-            (
-                left_tiled(),
-                Corners {
-                    top_left: square,
-                    top_right: rounded,
-                    bottom_left: square,
-                    bottom_right: rounded,
-                },
-            ),
-            (
-                Tiling {
-                    top: true,
-                    ..Tiling::default()
-                },
-                Corners {
-                    top_left: square,
-                    top_right: square,
-                    bottom_left: rounded,
-                    bottom_right: rounded,
-                },
-            ),
-            (
-                Tiling {
-                    bottom: true,
-                    right: true,
-                    ..Tiling::default()
-                },
-                Corners {
-                    top_left: rounded,
-                    top_right: square,
-                    bottom_left: square,
-                    bottom_right: square,
-                },
-            ),
-        ] {
-            assert_eq!(rounded_corners(tiling, rounded), expected, "for {tiling:?}");
         }
     }
 }

@@ -262,6 +262,7 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::font;
+    use rstest::rstest;
 
     use super::*;
     use crate::highlight::Language;
@@ -307,29 +308,29 @@ mod tests {
     fn unshaped_line_heights_estimate_wrapped_rows_from_char_count() {
         let mut lines = sample();
         let geometry = geometry_for(&mut lines, 100.0);
+
         let tops: Vec<f32> = (0..=lines.len())
             .map(|index| f32::from(geometry.top(index)))
             .collect();
+
         assert_eq!(tops, vec![0.0, 20.0, 40.0, 60.0, 100.0, 160.0, 180.0]);
     }
 
-    #[test]
-    fn line_at_y_maps_row_edges_and_clamps_outside_the_document() {
+    #[rstest]
+    #[case::above_document(-5.0, 0)]
+    #[case::document_top(0.0, 0)]
+    #[case::just_above_second_row(19.9, 0)]
+    #[case::second_row_top(20.0, 1)]
+    #[case::just_above_wrapped_line(99.9, 3)]
+    #[case::wrapped_line_top(100.0, 4)]
+    #[case::inside_last_line(179.9, 5)]
+    #[case::document_bottom(180.0, 5)]
+    #[case::below_document(1000.0, 5)]
+    fn line_at_y_maps_row_edges_clamped_to_document(#[case] y: f32, #[case] expected: usize) {
         let mut lines = sample();
         let geometry = geometry_for(&mut lines, 100.0);
-        for (y, expected) in [
-            (-5.0, 0),
-            (0.0, 0),
-            (19.9, 0),
-            (20.0, 1),
-            (99.9, 3),
-            (100.0, 4),
-            (179.9, 5),
-            (180.0, 5),
-            (1000.0, 5),
-        ] {
-            assert_eq!(geometry.line_at_y(px(y)), expected, "y {y}");
-        }
+
+        assert_eq!(geometry.line_at_y(px(y)), expected);
     }
 
     #[test]
@@ -341,13 +342,14 @@ mod tests {
         assert_eq!(f32::from(geometry.total()), 280.0);
     }
 
-    #[test]
-    fn non_positive_wrap_width_gives_every_line_one_row() {
-        for wrap_width in [0.0, -10.0] {
-            let mut lines = sample();
-            let geometry = geometry_for(&mut lines, wrap_width);
-            assert_eq!(f32::from(geometry.total()), 120.0, "wrap {wrap_width}");
-        }
+    #[rstest]
+    #[case::zero(0.0)]
+    #[case::negative(-10.0)]
+    fn non_positive_wrap_width_gives_every_line_one_row(#[case] wrap_width: f32) {
+        let mut lines = sample();
+        let geometry = geometry_for(&mut lines, wrap_width);
+
+        assert_eq!(f32::from(geometry.total()), 120.0);
     }
 
     #[test]
@@ -361,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn unconfigured_geometry_maps_every_point_to_the_document_start() {
+    fn unconfigured_geometry_maps_every_point_to_document_start() {
         let lines = lines_of("abc\ndef");
         let geometry = Geometry::default();
         assert_eq!(

@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use rstest::rstest;
+
 use gpui::{
     Context, FocusHandle, InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement,
     Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
@@ -9,9 +11,9 @@ use gpui::{
 use crate::Icon;
 use crate::dropdown::{dropdown, dropdown_surface};
 use crate::menu::{context_menu, menu_button};
-use crate::overlay::{anchored_popover, drive_overlay_focus, overlay};
+use crate::overlay::{anchored_popover, overlay};
 use crate::palette::FORGE_DEFAULT;
-use crate::test_support::install_presentation;
+use crate::test_support::{in_test_app, install_presentation};
 
 const OPENED_NEAR_THE_CORNER: Pixels = px(10.0);
 const OUTSIDE_X: Pixels = px(400.0);
@@ -25,20 +27,6 @@ enum Surface {
     MenuButton,
     ContextMenu,
 }
-
-const SURFACES_OPENED_FROM_A_MODAL: [Surface; 4] = [
-    Surface::Popover,
-    Surface::Dropdown,
-    Surface::MenuButton,
-    Surface::ContextMenu,
-];
-const EVERY_SURFACE: [Surface; 5] = [
-    Surface::Modal,
-    Surface::Popover,
-    Surface::Dropdown,
-    Surface::MenuButton,
-    Surface::ContextMenu,
-];
 
 struct Host {
     surface: Surface,
@@ -118,87 +106,117 @@ fn open_hosted(
     Opened { dismissals, vcx }
 }
 
-#[gpui::test]
-fn an_outside_click_dismisses_every_surface_exactly_once(cx: &mut TestAppContext) {
-    for surface in EVERY_SURFACE {
-        let opened = open(cx, surface);
+mod outside_click {
+    use super::*;
 
-        opened
-            .vcx
-            .simulate_click(point(OUTSIDE_X, OUTSIDE_Y), Modifiers::none());
+    #[rstest]
+    #[case::modal(Surface::Modal)]
+    #[case::popover(Surface::Popover)]
+    #[case::dropdown(Surface::Dropdown)]
+    #[case::menu_button(Surface::MenuButton)]
+    #[case::context_menu(Surface::ContextMenu)]
+    fn dismisses_surface_once(#[case] surface: Surface) {
+        in_test_app(move |cx| {
+            let opened = open(cx, surface);
 
-        assert_eq!(opened.dismissals.get(), 1, "{surface:?}");
+            opened
+                .vcx
+                .simulate_click(point(OUTSIDE_X, OUTSIDE_Y), Modifiers::none());
+
+            assert_eq!(opened.dismissals.get(), 1);
+        });
     }
 }
 
-#[gpui::test]
-fn escape_dismisses_every_surface_exactly_once(cx: &mut TestAppContext) {
-    for surface in EVERY_SURFACE {
-        let opened = open(cx, surface);
+mod escape {
+    use super::*;
 
-        opened.vcx.simulate_keystrokes("escape");
+    #[rstest]
+    #[case::modal(Surface::Modal)]
+    #[case::popover(Surface::Popover)]
+    #[case::dropdown(Surface::Dropdown)]
+    #[case::menu_button(Surface::MenuButton)]
+    #[case::context_menu(Surface::ContextMenu)]
+    fn dismisses_surface_once(#[case] surface: Surface) {
+        in_test_app(move |cx| {
+            let opened = open(cx, surface);
 
-        assert_eq!(opened.dismissals.get(), 1, "{surface:?}");
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!(opened.dismissals.get(), 1);
+        });
+    }
+
+    #[rstest]
+    #[case::popover(Surface::Popover)]
+    #[case::dropdown(Surface::Dropdown)]
+    #[case::menu_button(Surface::MenuButton)]
+    #[case::context_menu(Surface::ContextMenu)]
+    fn closes_surface_opened_from_modal_keeping_modal_open(#[case] surface: Surface) {
+        in_test_app(move |cx| {
+            let modal_dismissals = Rc::new(Cell::new(0));
+            let opened = open_hosted(cx, surface, Some(modal_dismissals.clone()));
+
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!((opened.dismissals.get(), modal_dismissals.get()), (1, 0));
+        });
+    }
+
+    #[rstest]
+    #[case::row_kept(false)]
+    #[case::row_removed(true)]
+    fn returns_focus_from_closed_menu_button(#[case] dismiss_removes_the_button: bool) {
+        in_test_app(move |cx| {
+            install_presentation(cx);
+            let (host, vcx) = cx.add_window_view(move |_window, cx| MenuHost {
+                earlier_focus: cx.focus_handle(),
+                dismiss_removes_the_button,
+                menu_open: false,
+                button_shown: true,
+            });
+            vcx.run_until_parked();
+            let earlier_focus = host.read_with(vcx, |host, _| host.earlier_focus.clone());
+            vcx.update(|window, cx| window.focus(&earlier_focus, cx));
+            host.update(vcx, |host, cx| {
+                host.menu_open = true;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, _| assert!(!earlier_focus.is_focused(window)));
+
+            vcx.simulate_keystrokes("escape");
+
+            assert!(!host.read_with(vcx, |host, _| host.menu_open));
+            vcx.update(|window, _| assert!(earlier_focus.is_focused(window)));
+        });
     }
 }
 
-#[gpui::test]
-fn escape_closes_a_surface_opened_from_a_modal_and_leaves_the_modal_open(cx: &mut TestAppContext) {
-    for surface in SURFACES_OPENED_FROM_A_MODAL {
-        let modal_dismissals = Rc::new(Cell::new(0));
-        let opened = open_hosted(cx, surface, Some(modal_dismissals.clone()));
+mod other_keys {
+    use super::*;
 
-        opened.vcx.simulate_keystrokes("escape");
+    #[rstest]
+    #[case::modal(Surface::Modal)]
+    #[case::popover(Surface::Popover)]
+    #[case::dropdown(Surface::Dropdown)]
+    #[case::menu_button(Surface::MenuButton)]
+    #[case::context_menu(Surface::ContextMenu)]
+    fn leave_surface_open(#[case] surface: Surface) {
+        in_test_app(move |cx| {
+            let opened = open(cx, surface);
 
-        assert_eq!(
-            (opened.dismissals.get(), modal_dismissals.get()),
-            (1, 0),
-            "{surface:?}"
-        );
+            opened.vcx.simulate_keystrokes("a enter down");
+
+            assert_eq!(opened.dismissals.get(), 0);
+        });
     }
 }
 
-#[gpui::test]
-fn closing_hands_focus_back_only_while_the_surface_still_holds_it(cx: &mut TestAppContext) {
-    let opened = open(cx, Surface::ContextMenu);
-    let vcx = opened.vcx;
-    let (surface_focus, earlier_focus, later_focus) =
-        vcx.update(|_, cx| (cx.focus_handle(), cx.focus_handle(), cx.focus_handle()));
-    let mut restore = None;
+mod right_click_outside {
+    use super::*;
 
-    vcx.update(|window, cx| {
-        window.focus(&earlier_focus, cx);
-        drive_overlay_focus(true, &surface_focus, &mut restore, window, cx);
-        window.focus(&later_focus, cx);
-        drive_overlay_focus(false, &surface_focus, &mut restore, window, cx);
-        assert!(later_focus.is_focused(window));
-
-        window.focus(&earlier_focus, cx);
-        drive_overlay_focus(true, &surface_focus, &mut restore, window, cx);
-        drive_overlay_focus(false, &surface_focus, &mut restore, window, cx);
-        assert!(earlier_focus.is_focused(window));
-    });
-}
-
-#[gpui::test]
-fn other_keys_leave_every_surface_open(cx: &mut TestAppContext) {
-    for surface in EVERY_SURFACE {
-        let opened = open(cx, surface);
-
-        opened.vcx.simulate_keystrokes("a enter down");
-
-        assert_eq!(opened.dismissals.get(), 0, "{surface:?}");
-    }
-}
-
-#[gpui::test]
-fn a_right_click_outside_dismisses_only_the_context_menu(cx: &mut TestAppContext) {
-    for (surface, dismissals) in [
-        (Surface::ContextMenu, 1),
-        (Surface::Popover, 0),
-        (Surface::Dropdown, 0),
-        (Surface::MenuButton, 0),
-    ] {
+    fn right_click_outside(cx: &mut TestAppContext, surface: Surface) -> usize {
         let opened = open(cx, surface);
         let outside = point(OUTSIDE_X, OUTSIDE_Y);
 
@@ -209,8 +227,20 @@ fn a_right_click_outside_dismisses_only_the_context_menu(cx: &mut TestAppContext
             .vcx
             .simulate_mouse_up(outside, MouseButton::Right, Modifiers::none());
         opened.vcx.run_until_parked();
+        opened.dismissals.get()
+    }
 
-        assert_eq!(opened.dismissals.get(), dismissals, "{surface:?}");
+    #[gpui::test]
+    fn dismisses_context_menu(cx: &mut TestAppContext) {
+        assert_eq!(right_click_outside(cx, Surface::ContextMenu), 1);
+    }
+
+    #[rstest]
+    #[case::popover(Surface::Popover)]
+    #[case::dropdown(Surface::Dropdown)]
+    #[case::menu_button(Surface::MenuButton)]
+    fn keeps_other_surface_open(#[case] surface: Surface) {
+        in_test_app(move |cx| assert_eq!(right_click_outside(cx, surface), 0));
     }
 }
 
@@ -238,34 +268,5 @@ impl Render for MenuHost {
             .size_full()
             .track_focus(&self.earlier_focus)
             .children(button)
-    }
-}
-
-#[gpui::test]
-fn escape_closes_a_menu_button_and_returns_focus_even_when_its_row_is_gone(
-    cx: &mut TestAppContext,
-) {
-    for dismiss_removes_the_button in [false, true] {
-        install_presentation(cx);
-        let (host, vcx) = cx.add_window_view(move |_window, cx| MenuHost {
-            earlier_focus: cx.focus_handle(),
-            dismiss_removes_the_button,
-            menu_open: false,
-            button_shown: true,
-        });
-        vcx.run_until_parked();
-        let earlier_focus = host.read_with(vcx, |host, _| host.earlier_focus.clone());
-        vcx.update(|window, cx| window.focus(&earlier_focus, cx));
-        host.update(vcx, |host, cx| {
-            host.menu_open = true;
-            cx.notify();
-        });
-        vcx.run_until_parked();
-        vcx.update(|window, _| assert!(!earlier_focus.is_focused(window)));
-
-        vcx.simulate_keystrokes("escape");
-
-        assert!(!host.read_with(vcx, |host, _| host.menu_open));
-        vcx.update(|window, _| assert!(earlier_focus.is_focused(window)));
     }
 }

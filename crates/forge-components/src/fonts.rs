@@ -43,16 +43,20 @@ mod tests {
         Some((be_u16(face, os2 + WEIGHT_CLASS_AT), italic))
     }
 
-    #[test]
-    fn the_embedded_faces_include_a_regular_weight_italic_for_placeholders() {
-        let styles: Vec<Option<(u16, bool)>> = embedded_fonts()
-            .iter()
-            .map(|face| weight_and_italic(face))
-            .collect();
+    mod embedded_fonts {
+        use super::*;
 
-        assert!(
-            styles.contains(&Some((REGULAR_WEIGHT, true))),
-            "no regular italic face among {styles:?}"
-        );
+        #[test]
+        fn include_regular_weight_italic_for_placeholders() {
+            let styles: Vec<Option<(u16, bool)>> = embedded_fonts()
+                .iter()
+                .map(|face| weight_and_italic(face))
+                .collect();
+
+            assert!(
+                styles.contains(&Some((REGULAR_WEIGHT, true))),
+                "no regular italic face among {styles:?}"
+            );
+        }
     }
 }

@@ -470,6 +470,7 @@ impl RenderOnce for AnchoredPopover {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+
     use std::rc::Rc;
 
     use std::time::Duration;
@@ -481,11 +482,18 @@ mod tests {
         px,
     };
 
+    use rstest::rstest;
+
     use super::{confine_tab, ease_out_cubic, focus_inside_modal, overlay};
+
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+
+    use crate::test_support::{in_test_app, install_presentation};
+
     use crate::text_input::{FocusNextField, FocusPreviousField};
+
     use crate::text_input::{TextInput, bind_text_input_keys};
+
     use gpui::ParentElement;
 
     struct Host {
@@ -541,64 +549,72 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn escape_in_a_focused_text_input_dismisses_the_enclosing_overlay_once(
-        cx: &mut TestAppContext,
-    ) {
-        let opened = open_focused_input(cx, false, false);
+    mod escape {
+        use super::*;
 
-        opened.vcx.simulate_keystrokes("escape");
+        #[gpui::test]
+        fn dismisses_enclosing_overlay_once_from_focused_input(cx: &mut TestAppContext) {
+            let opened = open_focused_input(cx, false, false);
 
-        assert_eq!(opened.outer.get(), 1);
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!(opened.outer.get(), 1);
+        }
+
+        #[gpui::test]
+        fn keeps_overlay_open_during_ime_composition(cx: &mut TestAppContext) {
+            let opened = open_focused_input(cx, false, false);
+            opened.vcx.update(|window, cx| {
+                opened.input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(None, "\u{304B}", None, window, cx)
+                })
+            });
+
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!(opened.outer.get(), 0);
+        }
+
+        #[gpui::test]
+        fn dismisses_only_innermost_nested_overlay(cx: &mut TestAppContext) {
+            let opened = open_focused_input(cx, true, false);
+
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!((opened.inner.get(), opened.outer.get()), (1, 0));
+        }
+
+        #[gpui::test]
+        fn keeps_busy_overlay_open(cx: &mut TestAppContext) {
+            let opened = open_focused_input(cx, false, true);
+
+            opened.vcx.simulate_keystrokes("escape");
+
+            assert_eq!(opened.outer.get(), 0);
+        }
     }
 
-    #[gpui::test]
-    fn escape_during_an_ime_composition_does_not_dismiss_the_overlay(cx: &mut TestAppContext) {
-        let opened = open_focused_input(cx, false, false);
-        opened.vcx.update(|window, cx| {
-            opened.input.update(cx, |input, cx| {
-                input.replace_and_mark_text_in_range(None, "\u{304B}", None, window, cx)
-            })
-        });
+    mod scrim_click {
+        use super::*;
 
-        opened.vcx.simulate_keystrokes("escape");
+        #[rstest]
+        #[case::idle_dismisses(false, 1)]
+        #[case::busy_stays_open(true, 0)]
+        fn dismisses_only_idle_overlay(#[case] busy: bool, #[case] dismissals: usize) {
+            in_test_app(move |cx| {
+                let opened = open_focused_input(cx, false, busy);
+                let scrim = point(px(2.0), px(2.0));
 
-        assert_eq!(opened.outer.get(), 0);
-    }
+                opened
+                    .vcx
+                    .simulate_mouse_down(scrim, MouseButton::Left, Modifiers::none());
+                opened
+                    .vcx
+                    .simulate_mouse_up(scrim, MouseButton::Left, Modifiers::none());
+                opened.vcx.run_until_parked();
 
-    #[gpui::test]
-    fn escape_dismisses_only_the_innermost_of_nested_overlays(cx: &mut TestAppContext) {
-        let opened = open_focused_input(cx, true, false);
-
-        opened.vcx.simulate_keystrokes("escape");
-
-        assert_eq!((opened.inner.get(), opened.outer.get()), (1, 0));
-    }
-
-    #[gpui::test]
-    fn escape_does_not_dismiss_a_busy_overlay(cx: &mut TestAppContext) {
-        let opened = open_focused_input(cx, false, true);
-
-        opened.vcx.simulate_keystrokes("escape");
-
-        assert_eq!(opened.outer.get(), 0);
-    }
-
-    #[gpui::test]
-    fn a_scrim_click_dismisses_an_idle_overlay_and_leaves_a_busy_one_open(cx: &mut TestAppContext) {
-        for (busy, dismissals) in [(false, 1), (true, 0)] {
-            let opened = open_focused_input(cx, false, busy);
-            let scrim = point(px(2.0), px(2.0));
-
-            opened
-                .vcx
-                .simulate_mouse_down(scrim, MouseButton::Left, Modifiers::none());
-            opened
-                .vcx
-                .simulate_mouse_up(scrim, MouseButton::Left, Modifiers::none());
-            opened.vcx.run_until_parked();
-
-            assert_eq!(opened.outer.get(), dismissals, "busy={busy}");
+                assert_eq!(opened.outer.get(), dismissals);
+            });
         }
     }
 
@@ -677,40 +693,53 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_field_focused_while_opening_stays_focused_and_returns_focus_on_close(
-        cx: &mut TestAppContext,
-    ) {
-        let mut rig = mount_modal_rig(cx);
+    mod modal_focus {
+        use super::*;
 
-        rig.open_with_the_field_focused();
-        let field = rig.host.read_with(rig.vcx, |host, _| host.field.clone());
-        assert!(
+        #[gpui::test]
+        fn keeps_field_focused_while_opening(cx: &mut TestAppContext) {
+            let mut rig = mount_modal_rig(cx);
+
+            rig.open_with_the_field_focused();
+
+            let field = rig.host.read_with(rig.vcx, |host, _| host.field.clone());
+            assert!(
+                rig.vcx
+                    .update(|window, cx| field.read(cx).focus_handle(cx).is_focused(window))
+            );
+        }
+
+        #[gpui::test]
+        fn returns_to_opener_on_close(cx: &mut TestAppContext) {
+            let mut rig = mount_modal_rig(cx);
+            rig.open_with_the_field_focused();
+
+            rig.close();
+
+            assert!(rig.focused(|host| host.list.clone()));
+        }
+
+        #[gpui::test]
+        fn leaves_focus_moved_outside_before_close(cx: &mut TestAppContext) {
+            let mut rig = mount_modal_rig(cx);
+            rig.open_with_the_field_focused();
+            let host = rig.host.clone();
             rig.vcx
-                .update(|window, cx| { field.read(cx).focus_handle(cx).is_focused(window) })
-        );
+                .update(|window, cx| window.focus(&host.read(cx).other.clone(), cx));
+            rig.settle();
 
-        rig.close();
-        assert!(rig.focused(|host| host.list.clone()));
-    }
+            rig.close();
 
-    #[gpui::test]
-    fn focus_moved_outside_before_the_close_is_left_alone(cx: &mut TestAppContext) {
-        let mut rig = mount_modal_rig(cx);
-        rig.open_with_the_field_focused();
-        let host = rig.host.clone();
-        rig.vcx
-            .update(|window, cx| window.focus(&host.read(cx).other.clone(), cx));
-        rig.settle();
-
-        rig.close();
-
-        assert!(rig.focused(|host| host.other.clone()));
+            assert!(rig.focused(|host| host.other.clone()));
+        }
     }
 
     const TOOLTIP_PROBE: &str = "overlay-test-tooltip";
+
     const BEHIND_THE_MODAL: &str = "overlay-test-behind";
+
     const INSIDE_THE_MODAL: &str = "overlay-test-inside";
+
     const LONGER_THAN_ANY_TOOLTIP_DELAY: Duration = Duration::from_secs(5);
 
     struct TooltipProbe;
@@ -800,55 +829,59 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_pending_tooltip_does_not_show_over_a_mounted_modal(cx: &mut TestAppContext) {
-        let mut rig = mount_tooltip_rig(cx);
-        rig.hover(BEHIND_THE_MODAL);
+    mod tooltip {
+        use super::*;
 
-        rig.set_open(true);
-        rig.let_any_tooltip_delay_elapse();
+        #[gpui::test]
+        fn pending_stays_hidden_over_mounted_modal(cx: &mut TestAppContext) {
+            let mut rig = mount_tooltip_rig(cx);
+            rig.hover(BEHIND_THE_MODAL);
 
-        assert!(!rig.tooltip_shown());
+            rig.set_open(true);
+            rig.let_any_tooltip_delay_elapse();
+
+            assert!(!rig.tooltip_shown());
+        }
+
+        #[gpui::test]
+        fn visible_disappears_when_modal_mounts(cx: &mut TestAppContext) {
+            let mut rig = mount_tooltip_rig(cx);
+            rig.hover(BEHIND_THE_MODAL);
+            rig.let_any_tooltip_delay_elapse();
+            assert!(rig.tooltip_shown());
+
+            rig.set_open(true);
+
+            assert!(!rig.tooltip_shown());
+        }
+
+        #[gpui::test]
+        fn pending_dropped_by_reopened_modal(cx: &mut TestAppContext) {
+            let mut rig = mount_tooltip_rig(cx);
+            rig.set_open(true);
+            rig.set_open(false);
+            rig.hover(BEHIND_THE_MODAL);
+
+            rig.set_open(true);
+            rig.let_any_tooltip_delay_elapse();
+
+            assert!(!rig.tooltip_shown());
+        }
+
+        #[gpui::test]
+        fn inside_modal_still_shows(cx: &mut TestAppContext) {
+            let mut rig = mount_tooltip_rig(cx);
+            rig.set_open(true);
+            rig.hover(INSIDE_THE_MODAL);
+
+            rig.let_any_tooltip_delay_elapse();
+
+            assert!(rig.tooltip_shown());
+        }
     }
 
     #[gpui::test]
-    fn a_visible_tooltip_disappears_when_a_modal_mounts(cx: &mut TestAppContext) {
-        let mut rig = mount_tooltip_rig(cx);
-        rig.hover(BEHIND_THE_MODAL);
-        rig.let_any_tooltip_delay_elapse();
-        assert!(rig.tooltip_shown());
-
-        rig.set_open(true);
-
-        assert!(!rig.tooltip_shown());
-    }
-
-    #[gpui::test]
-    fn a_pending_tooltip_is_also_dropped_by_a_reopened_modal(cx: &mut TestAppContext) {
-        let mut rig = mount_tooltip_rig(cx);
-        rig.set_open(true);
-        rig.set_open(false);
-        rig.hover(BEHIND_THE_MODAL);
-
-        rig.set_open(true);
-        rig.let_any_tooltip_delay_elapse();
-
-        assert!(!rig.tooltip_shown());
-    }
-
-    #[gpui::test]
-    fn a_tooltip_inside_a_modal_still_shows(cx: &mut TestAppContext) {
-        let mut rig = mount_tooltip_rig(cx);
-        rig.set_open(true);
-        rig.hover(INSIDE_THE_MODAL);
-
-        rig.let_any_tooltip_delay_elapse();
-
-        assert!(rig.tooltip_shown());
-    }
-
-    #[gpui::test]
-    fn a_modal_opened_from_the_keyboard_keeps_keyboard_modality(cx: &mut TestAppContext) {
+    fn keyboard_opened_modal_keeps_keyboard_modality(cx: &mut TestAppContext) {
         let mut rig = mount_tooltip_rig(cx);
         rig.vcx.simulate_keystrokes("a");
 
@@ -857,23 +890,32 @@ mod tests {
         assert!(rig.vcx.update(|window, _| window.last_input_was_keyboard()));
     }
 
-    #[test]
-    fn ease_out_cubic_traces_the_expected_curve() {
-        const EPS: f32 = 1e-6;
+    mod ease_out_cubic {
+        use super::*;
 
-        for (t, want) in [(0.0_f32, 0.0_f32), (0.5, 0.875), (1.0, 1.0)] {
+        #[rstest]
+        #[case::start(0.0, 0.0)]
+        #[case::midpoint(0.5, 0.875)]
+        #[case::end(1.0, 1.0)]
+        fn hits_known_point(#[case] t: f32, #[case] want: f32) {
             assert!(
-                (ease_out_cubic(t) - want).abs() < EPS,
-                "ease_out_cubic({t}) = {}, want {want}",
-                ease_out_cubic(t),
+                (ease_out_cubic(t) - want).abs() < 1e-6,
+                "{}",
+                ease_out_cubic(t)
             );
         }
 
-        let mut prev = f32::NEG_INFINITY;
-        for t in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
-            let y = ease_out_cubic(t);
-            assert!(y >= prev, "curve dipped at t={t}: {y} < {prev}");
-            prev = y;
+        #[test]
+        fn never_decreases() {
+            let samples: Vec<f32> = [0.0_f32, 0.25, 0.5, 0.75, 1.0]
+                .into_iter()
+                .map(ease_out_cubic)
+                .collect();
+
+            assert!(
+                samples.windows(2).all(|pair| pair[0] <= pair[1]),
+                "{samples:?}"
+            );
         }
     }
 
@@ -925,25 +967,25 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn tab_cycles_inside_a_modal_both_ways_and_never_reaches_the_page_behind(
-        cx: &mut TestAppContext,
-    ) {
-        let (host, vcx) = tab_host(cx);
+    mod confine_tab {
+        use super::*;
 
-        let mut visited = Vec::new();
-        for _ in 0..3 {
-            vcx.dispatch_action(FocusNextField);
-            vcx.run_until_parked();
-            visited.push(focused_stop(&host, vcx));
+        #[rstest]
+        #[case::forward(|vcx: &mut VisualTestContext| vcx.dispatch_action(FocusNextField))]
+        #[case::backward(|vcx: &mut VisualTestContext| vcx.dispatch_action(FocusPreviousField))]
+        fn wraps_inside_scope(#[case] step: fn(&mut VisualTestContext)) {
+            in_test_app(move |cx| {
+                let (host, vcx) = tab_host(cx);
+
+                let mut visited = Vec::new();
+                for _ in 0..3 {
+                    step(vcx);
+                    vcx.run_until_parked();
+                    visited.push(focused_stop(&host, vcx));
+                }
+
+                assert_eq!(visited, ["second", "first", "second"]);
+            });
         }
-        assert_eq!(visited, ["second", "first", "second"]);
-
-        vcx.dispatch_action(FocusPreviousField);
-        vcx.run_until_parked();
-        assert_eq!(focused_stop(&host, vcx), "first");
-        vcx.dispatch_action(FocusPreviousField);
-        vcx.run_until_parked();
-        assert_eq!(focused_stop(&host, vcx), "second");
     }
 }

@@ -177,18 +177,24 @@ pub fn footer_indicator(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::split_version_stage;
 
-    #[test]
-    fn split_version_stage_cuts_base_from_stage_on_first_dash() {
-        for (input, expected) in [
-            ("0.2.0", ("0.2.0", None)),
-            ("0.2.0-beta.2", ("0.2.0", Some("beta.2"))),
-            ("1.0.0-rc-1", ("1.0.0", Some("rc-1"))),
-            ("1.0-", ("1.0", Some(""))),
-            ("", ("", None)),
-        ] {
-            assert_eq!(split_version_stage(input), expected, "input {input:?}");
+    mod split_version_stage {
+        use super::*;
+
+        #[rstest]
+        #[case::release("0.2.0", ("0.2.0", None))]
+        #[case::prerelease("0.2.0-beta.2", ("0.2.0", Some("beta.2")))]
+        #[case::dashed_stage("1.0.0-rc-1", ("1.0.0", Some("rc-1")))]
+        #[case::trailing_dash("1.0-", ("1.0", Some("")))]
+        #[case::empty("", ("", None))]
+        fn cuts_base_from_stage_at_first_dash(
+            #[case] input: &str,
+            #[case] expected: (&str, Option<&str>),
+        ) {
+            assert_eq!(split_version_stage(input), expected);
         }
     }
 }

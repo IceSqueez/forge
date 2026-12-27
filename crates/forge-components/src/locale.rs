@@ -553,193 +553,276 @@ macro_rules! tr {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+
     use crate::test_support::install_source;
 
     fn warned(key: &str) -> bool {
         WARNED_KEYS.with(|cell| cell.borrow().contains(key))
     }
 
-    #[test]
-    fn fmt_clock_pads_below_the_leading_unit_and_shows_hours_only_from_one_hour() {
-        for (secs, expected) in [
-            (0, "0:00"),
-            (9, "0:09"),
-            (59, "0:59"),
-            (60, "1:00"),
-            (3_599, "59:59"),
-            (3_600, "1:00:00"),
-            (3_661, "1:01:01"),
-            (360_000, "100:00:00"),
-        ] {
-            assert_eq!(fmt_clock(secs), expected, "{secs}");
+    mod fmt_clock {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0, "0:00")]
+        #[case::single_digit_seconds(9, "0:09")]
+        #[case::last_second_of_minute(59, "0:59")]
+        #[case::one_minute(60, "1:00")]
+        #[case::last_second_before_hour(3_599, "59:59")]
+        #[case::one_hour(3_600, "1:00:00")]
+        #[case::hour_minute_second(3_661, "1:01:01")]
+        #[case::hundred_hours(360_000, "100:00:00")]
+        fn pads_below_leading_unit_showing_hours_from_one_hour(
+            #[case] secs: u64,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(fmt_clock(secs), expected);
         }
     }
 
-    #[test]
-    fn relative_within_week_picks_the_unit_at_each_boundary_and_stops_at_seven_days() {
-        install_source(
-            "fmt_relative_seconds = { $count }s\n\
-             fmt_relative_minutes = { $count }m\n\
-             fmt_relative_hours = { $count }h\n\
-             fmt_relative_days = { $count }d\n",
-        );
-        for (secs, expected) in [
-            (-5, Some("0s")),
-            (0, Some("0s")),
-            (59, Some("59s")),
-            (60, Some("1m")),
-            (3_599, Some("59m")),
-            (3_600, Some("1h")),
-            (86_399, Some("23h")),
-            (86_400, Some("1d")),
-            (7 * 86_400 - 1, Some("6d")),
-            (7 * 86_400, None),
-        ] {
+    mod relative_within_week {
+        use super::*;
+
+        #[rstest]
+        #[case::future_clamps_to_zero(-5, Some("0s"))]
+        #[case::zero(0, Some("0s"))]
+        #[case::last_second(59, Some("59s"))]
+        #[case::one_minute(60, Some("1m"))]
+        #[case::last_minute(3_599, Some("59m"))]
+        #[case::one_hour(3_600, Some("1h"))]
+        #[case::last_hour(86_399, Some("23h"))]
+        #[case::one_day(86_400, Some("1d"))]
+        #[case::last_day(7 * 86_400 - 1, Some("6d"))]
+        #[case::one_week(7 * 86_400, None)]
+        fn picks_unit_at_each_boundary_stopping_at_seven_days(
+            #[case] secs: i64,
+            #[case] expected: Option<&str>,
+        ) {
+            install_source(
+                "fmt_relative_seconds = { $count }s\n\
+                 fmt_relative_minutes = { $count }m\n\
+                 fmt_relative_hours = { $count }h\n\
+                 fmt_relative_days = { $count }d\n",
+            );
+
             assert_eq!(
                 relative_within_week(time::Duration::seconds(secs)).as_deref(),
-                expected,
-                "{secs}"
+                expected
             );
         }
     }
 
-    #[test]
-    fn tr_find_matches_verbatim_so_a_dotted_id_resolves_only_through_ftl_id() {
-        install_source("nav_home = Home\n");
-        assert_eq!(
-            (
-                tr_find("nav.home", None),
-                tr_find(&ftl_id("nav.home"), None).as_deref()
-            ),
-            (None, Some("Home"))
-        );
-    }
+    mod tr_find {
+        use super::*;
 
-    #[test]
-    fn ftl_id_replaces_each_non_ascii_identifier_char_with_one_filler() {
-        for (raw, expected) in [
-            ("twitch.chat.send_message", "twitch_chat_send_message"),
-            ("slide-up", "slide_up"),
-            ("Lines array", "Lines_array"),
-            ("a.b-c d", "a_b_c_d"),
-            ("файл", "____"),
-            ("easeIn2", "easeIn2"),
-            ("", ""),
-        ] {
-            assert_eq!(ftl_id(raw), expected, "{raw:?}");
+        #[test]
+        fn resolves_dotted_id_only_through_ftl_id() {
+            install_source("nav_home = Home\n");
+            assert_eq!(
+                (
+                    tr_find("nav.home", None),
+                    tr_find(&ftl_id("nav.home"), None).as_deref()
+                ),
+                (None, Some("Home"))
+            );
+        }
+
+        #[test]
+        fn misses_without_recording_missing_key_warning() {
+            install_source("present = Here\n");
+            assert_eq!(tr_find("absent_key", None), None);
+            assert!(!warned("absent_key"));
+        }
+
+        #[test]
+        fn returns_none_when_no_bundle_installed() {
+            BUNDLE.with(|cell| *cell.borrow_mut() = None);
+            assert_eq!(tr_find("present", None), None);
         }
     }
 
-    #[test]
-    fn ftl_id_borrows_an_id_that_is_already_valid() {
-        assert!(matches!(ftl_id("nav_home"), Cow::Borrowed("nav_home")));
+    mod ftl_id {
+        use super::*;
+
+        #[rstest]
+        #[case::dotted("twitch.chat.send_message", "twitch_chat_send_message")]
+        #[case::dashed("slide-up", "slide_up")]
+        #[case::spaced("Lines array", "Lines_array")]
+        #[case::mixed_separators("a.b-c d", "a_b_c_d")]
+        #[case::non_ascii("файл", "____")]
+        #[case::already_valid("easeIn2", "easeIn2")]
+        #[case::empty("", "")]
+        fn replaces_each_non_identifier_char_with_one_filler(
+            #[case] raw: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(ftl_id(raw), expected);
+        }
+
+        #[test]
+        fn borrows_already_valid_id() {
+            assert!(matches!(ftl_id("nav_home"), Cow::Borrowed("nav_home")));
+        }
     }
 
-    #[test]
-    fn tr_find_misses_without_recording_a_missing_key_warning() {
-        install_source("present = Here\n");
-        assert_eq!(tr_find("absent_key", None), None);
-        assert!(!warned("absent_key"));
-    }
+    mod tr_lookup {
+        use super::*;
 
-    #[test]
-    fn tr_lookup_records_the_missing_key_warning_that_tr_find_skips() {
-        install_source("present = Here\n");
-        assert_eq!(tr_lookup("absent_key", None), "absent_key");
-        assert!(warned("absent_key"));
-    }
+        #[test]
+        fn records_missing_key_warning_tr_find_skips() {
+            install_source("present = Here\n");
+            assert_eq!(tr_lookup("absent_key", None), "absent_key");
+            assert!(warned("absent_key"));
+        }
 
-    #[test]
-    fn tr_find_returns_none_when_no_bundle_is_installed() {
-        BUNDLE.with(|cell| *cell.borrow_mut() = None);
-        assert_eq!(tr_find("present", None), None);
-    }
-
-    #[test]
-    fn tr_lookup_returns_key_verbatim_when_no_bundle_installed() {
-        for key in ["some_missing_key", "nav.home", "a.b.c", "plain_key"] {
+        #[rstest]
+        #[case::plain_missing("some_missing_key")]
+        #[case::dotted("nav.home")]
+        #[case::multi_dotted("a.b.c")]
+        #[case::plain("plain_key")]
+        fn returns_key_verbatim_when_no_bundle_installed(#[case] key: &str) {
             assert_eq!(tr_lookup(key, None), key);
         }
-    }
 
-    #[test]
-    fn fmt_number_groups_and_separates_per_locale() {
-        let cases = [
-            (CatalogLanguage::En, 0.0, 0, "0"),
-            (CatalogLanguage::En, 999.0, 0, "999"),
-            (CatalogLanguage::En, 1000.0, 0, "1,000"),
-            (CatalogLanguage::En, 1_234_567.0, 0, "1,234,567"),
-            (CatalogLanguage::En, 1234.5, 2, "1,234.50"),
-            (CatalogLanguage::En, -1234.5, 1, "-1,234.5"),
-            (CatalogLanguage::Uk, 1_234_567.0, 0, "1 234 567"),
-            (CatalogLanguage::Uk, 1234.5, 1, "1 234,5"),
-        ];
-        for (language, value, dp, expected) in cases {
-            set_thread_language(language);
+        #[test]
+        fn records_pattern_missing_argument_as_format_failure() {
+            install_source("format_failure_probe = Hi { $name }\n");
+            tr_lookup("format_failure_probe", None);
+            assert!(
+                PROCESS_FORMAT_FAILED_KEYS
+                    .lock_recover()
+                    .contains("format_failure_probe")
+            );
+        }
+
+        #[test]
+        fn warns_once_per_key_naming_thread_without_bundle() {
+            let captured = warnings_on_a_bundleless_thread(
+                "probe-worker",
+                &[
+                    "unlocalized_a",
+                    "unlocalized_a",
+                    "unlocalized_b",
+                    "unlocalized_a",
+                ],
+            );
             assert_eq!(
-                fmt_number(value, dp),
-                expected,
-                "fmt_number({value}, {dp}) in {language:?}"
+                captured,
+                vec![
+                    warning("unlocalized_a", "probe-worker"),
+                    warning("unlocalized_b", "probe-worker"),
+                ]
+            );
+        }
+
+        #[test]
+        fn warns_again_on_another_thread_without_bundle() {
+            let first = warnings_on_a_bundleless_thread("probe-first", &["unlocalized_shared"]);
+            let second = warnings_on_a_bundleless_thread("probe-second", &["unlocalized_shared"]);
+            assert_eq!(
+                (first, second),
+                (
+                    vec![warning("unlocalized_shared", "probe-first")],
+                    vec![warning("unlocalized_shared", "probe-second")],
+                )
             );
         }
     }
 
-    #[test]
-    fn fmt_number_never_prints_a_negative_zero() {
-        for (language, value, dp, expected) in [
-            (CatalogLanguage::En, -0.0, 0, "0"),
-            (CatalogLanguage::En, -0.4, 0, "0"),
-            (CatalogLanguage::En, -0.04, 1, "0.0"),
-            (CatalogLanguage::En, -0.004, 2, "0.00"),
-            (CatalogLanguage::Uk, -0.04, 1, "0,0"),
-        ] {
+    mod fmt_number {
+        use super::*;
+
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0.0, 0, "0")]
+        #[case::en_three_digits(CatalogLanguage::En, 999.0, 0, "999")]
+        #[case::en_thousand(CatalogLanguage::En, 1000.0, 0, "1,000")]
+        #[case::en_million(CatalogLanguage::En, 1_234_567.0, 0, "1,234,567")]
+        #[case::en_two_places(CatalogLanguage::En, 1234.5, 2, "1,234.50")]
+        #[case::en_negative(CatalogLanguage::En, -1234.5, 1, "-1,234.5")]
+        #[case::uk_million(CatalogLanguage::Uk, 1_234_567.0, 0, "1 234 567")]
+        #[case::uk_one_place(CatalogLanguage::Uk, 1234.5, 1, "1 234,5")]
+        fn formats_digit_groups_with_decimal_mark_per_locale(
+            #[case] language: CatalogLanguage,
+            #[case] value: f64,
+            #[case] dp: usize,
+            #[case] expected: &str,
+        ) {
             set_thread_language(language);
-            assert_eq!(fmt_number(value, dp), expected, "{value} at {dp}");
+
+            assert_eq!(fmt_number(value, dp), expected);
+        }
+
+        #[rstest]
+        #[case::negative_zero(CatalogLanguage::En, -0.0, 0, "0")]
+        #[case::rounds_to_zero(CatalogLanguage::En, -0.4, 0, "0")]
+        #[case::rounds_to_zero_one_place(CatalogLanguage::En, -0.04, 1, "0.0")]
+        #[case::rounds_to_zero_two_places(CatalogLanguage::En, -0.004, 2, "0.00")]
+        #[case::uk_rounds_to_zero(CatalogLanguage::Uk, -0.04, 1, "0,0")]
+        fn never_prints_negative_zero(
+            #[case] language: CatalogLanguage,
+            #[case] value: f64,
+            #[case] dp: usize,
+            #[case] expected: &str,
+        ) {
+            set_thread_language(language);
+
+            assert_eq!(fmt_number(value, dp), expected);
+        }
+
+        #[rstest]
+        #[case::whole(-0.5, 0, "-1")]
+        #[case::one_place(-0.06, 1, "-0.1")]
+        #[case::two_places(-0.006, 2, "-0.01")]
+        fn keeps_sign_of_negative_rounding_away_from_zero(
+            #[case] value: f64,
+            #[case] dp: usize,
+            #[case] expected: &str,
+        ) {
+            set_thread_language(CatalogLanguage::En);
+
+            assert_eq!(fmt_number(value, dp), expected);
+        }
+
+        #[rstest]
+        #[case::at_cap(15)]
+        #[case::one_over_cap(16)]
+        #[case::far_over_cap(400)]
+        fn caps_requested_decimal_places_at_fifteen(#[case] dp: usize) {
+            set_thread_language(CatalogLanguage::En);
+
+            assert_eq!(fmt_number(0.5, dp), "0.500000000000000");
         }
     }
 
-    #[test]
-    fn fmt_number_keeps_the_sign_of_a_negative_that_rounds_away_from_zero() {
-        set_thread_language(CatalogLanguage::En);
-        for (value, dp, expected) in [(-0.5, 0, "-1"), (-0.06, 1, "-0.1"), (-0.006, 2, "-0.01")] {
-            assert_eq!(fmt_number(value, dp), expected, "{value} at {dp}");
-        }
-    }
+    mod fmt_bytes {
+        use super::*;
 
-    #[test]
-    fn fmt_number_caps_requested_decimal_places_at_fifteen() {
-        set_thread_language(CatalogLanguage::En);
-        for dp in [15, 16, 400] {
-            assert_eq!(fmt_number(0.5, dp), "0.500000000000000", "{dp} places");
-        }
-    }
-
-    #[test]
-    fn fmt_bytes_switches_unit_exactly_at_each_binary_boundary() {
-        let cases = [
-            (CatalogLanguage::En, 0, "0 B"),
-            (CatalogLanguage::En, 1_023, "1,023 B"),
-            (CatalogLanguage::En, 1_024, "1.0 KiB"),
-            (CatalogLanguage::En, 1_536, "1.5 KiB"),
-            (CatalogLanguage::En, 1_048_575, "1,024.0 KiB"),
-            (CatalogLanguage::En, 1_048_576, "1.0 MiB"),
-            (CatalogLanguage::En, 1_073_741_823, "1,024.0 MiB"),
-            (CatalogLanguage::En, 1_073_741_824, "1.00 GiB"),
-            (CatalogLanguage::En, u64::MAX, "17,179,869,184.00 GiB"),
-            (CatalogLanguage::Uk, 0, "0 Б"),
-            (CatalogLanguage::Uk, 1_023, "1 023 Б"),
-            (CatalogLanguage::Uk, 1_536, "1,5 КіБ"),
-            (CatalogLanguage::Uk, 1_048_576, "1,0 МіБ"),
-            (CatalogLanguage::Uk, 1_073_741_824, "1,00 ГіБ"),
-        ];
-        for (language, bytes, expected) in cases {
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0, "0 B")]
+        #[case::en_last_byte(CatalogLanguage::En, 1_023, "1,023 B")]
+        #[case::en_one_kib(CatalogLanguage::En, 1_024, "1.0 KiB")]
+        #[case::en_kib_fraction(CatalogLanguage::En, 1_536, "1.5 KiB")]
+        #[case::en_last_kib(CatalogLanguage::En, 1_048_575, "1,024.0 KiB")]
+        #[case::en_one_mib(CatalogLanguage::En, 1_048_576, "1.0 MiB")]
+        #[case::en_last_mib(CatalogLanguage::En, 1_073_741_823, "1,024.0 MiB")]
+        #[case::en_one_gib(CatalogLanguage::En, 1_073_741_824, "1.00 GiB")]
+        #[case::en_max(CatalogLanguage::En, u64::MAX, "17,179,869,184.00 GiB")]
+        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 Б")]
+        #[case::uk_last_byte(CatalogLanguage::Uk, 1_023, "1 023 Б")]
+        #[case::uk_kib_fraction(CatalogLanguage::Uk, 1_536, "1,5 КіБ")]
+        #[case::uk_one_mib(CatalogLanguage::Uk, 1_048_576, "1,0 МіБ")]
+        #[case::uk_one_gib(CatalogLanguage::Uk, 1_073_741_824, "1,00 ГіБ")]
+        fn switches_unit_exactly_at_each_binary_boundary(
+            #[case] language: CatalogLanguage,
+            #[case] bytes: u64,
+            #[case] expected: &str,
+        ) {
             install_thread_language(language, &[]);
-            assert_eq!(
-                unmarked(fmt_bytes(bytes)),
-                expected,
-                "fmt_bytes({bytes}) in {language:?}"
-            );
+
+            assert_eq!(unmarked(fmt_bytes(bytes)), expected);
         }
     }
 
@@ -747,76 +830,86 @@ mod tests {
         text.replace(['\u{2068}', '\u{2069}'], "")
     }
 
-    #[test]
-    fn fmt_uptime_switches_shape_at_the_minute_and_hour_boundaries_in_each_language() {
-        for (language, secs, expected) in [
-            (CatalogLanguage::En, 0, "0s"),
-            (CatalogLanguage::En, 59, "59s"),
-            (CatalogLanguage::En, 60, "1m 0s"),
-            (CatalogLanguage::En, 3_599, "59m 59s"),
-            (CatalogLanguage::En, 3_600, "1h 0m"),
-            (CatalogLanguage::Uk, 0, "0 с"),
-            (CatalogLanguage::Uk, 59, "59 с"),
-            (CatalogLanguage::Uk, 60, "1 хв 0 с"),
-            (CatalogLanguage::Uk, 3_599, "59 хв 59 с"),
-            (CatalogLanguage::Uk, 3_600, "1 год 0 хв"),
-        ] {
+    mod fmt_uptime {
+        use super::*;
+
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0, "0s")]
+        #[case::en_last_second(CatalogLanguage::En, 59, "59s")]
+        #[case::en_one_minute(CatalogLanguage::En, 60, "1m 0s")]
+        #[case::en_last_minute(CatalogLanguage::En, 3_599, "59m 59s")]
+        #[case::en_one_hour(CatalogLanguage::En, 3_600, "1h 0m")]
+        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 с")]
+        #[case::uk_last_second(CatalogLanguage::Uk, 59, "59 с")]
+        #[case::uk_one_minute(CatalogLanguage::Uk, 60, "1 хв 0 с")]
+        #[case::uk_last_minute(CatalogLanguage::Uk, 3_599, "59 хв 59 с")]
+        #[case::uk_one_hour(CatalogLanguage::Uk, 3_600, "1 год 0 хв")]
+        fn switches_shape_at_minute_hour_boundaries(
+            #[case] language: CatalogLanguage,
+            #[case] secs: u64,
+            #[case] expected: &str,
+        ) {
             install_thread_language(language, &[]);
-            assert_eq!(unmarked(fmt_uptime(secs)), expected, "{language:?} {secs}");
+
+            assert_eq!(unmarked(fmt_uptime(secs)), expected);
         }
     }
 
-    #[test]
-    fn fmt_uptime_short_keeps_only_the_largest_whole_unit_in_each_language() {
-        for (language, secs, expected) in [
-            (CatalogLanguage::En, 0, "0s"),
-            (CatalogLanguage::En, 59, "59s"),
-            (CatalogLanguage::En, 60, "1m"),
-            (CatalogLanguage::En, 3_599, "59m"),
-            (CatalogLanguage::En, 3_600, "1h"),
-            (CatalogLanguage::Uk, 0, "0 с"),
-            (CatalogLanguage::Uk, 59, "59 с"),
-            (CatalogLanguage::Uk, 60, "1 хв"),
-            (CatalogLanguage::Uk, 3_599, "59 хв"),
-            (CatalogLanguage::Uk, 3_600, "1 год"),
-        ] {
+    mod fmt_uptime_short {
+        use super::*;
+
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0, "0s")]
+        #[case::en_last_second(CatalogLanguage::En, 59, "59s")]
+        #[case::en_one_minute(CatalogLanguage::En, 60, "1m")]
+        #[case::en_last_minute(CatalogLanguage::En, 3_599, "59m")]
+        #[case::en_one_hour(CatalogLanguage::En, 3_600, "1h")]
+        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 с")]
+        #[case::uk_last_second(CatalogLanguage::Uk, 59, "59 с")]
+        #[case::uk_one_minute(CatalogLanguage::Uk, 60, "1 хв")]
+        #[case::uk_last_minute(CatalogLanguage::Uk, 3_599, "59 хв")]
+        #[case::uk_one_hour(CatalogLanguage::Uk, 3_600, "1 год")]
+        fn keeps_only_largest_whole_unit(
+            #[case] language: CatalogLanguage,
+            #[case] secs: u64,
+            #[case] expected: &str,
+        ) {
             install_thread_language(language, &[]);
-            assert_eq!(
-                unmarked(fmt_uptime_short(secs)),
-                expected,
-                "{language:?} {secs}"
-            );
+
+            assert_eq!(unmarked(fmt_uptime_short(secs)), expected);
         }
     }
 
-    #[test]
-    fn fmt_time_left_rounds_up_to_minutes_then_keeps_whole_hours_or_days_in_each_language() {
-        for (language, secs, expected) in [
-            (CatalogLanguage::En, 0, "1 min"),
-            (CatalogLanguage::En, 1, "1 min"),
-            (CatalogLanguage::En, 60, "1 min"),
-            (CatalogLanguage::En, 61, "2 min"),
-            (CatalogLanguage::En, 481, "9 min"),
-            (CatalogLanguage::En, 3_540, "59 min"),
-            (CatalogLanguage::En, 3_541, "1 h"),
-            (CatalogLanguage::En, 3_600, "1 h"),
-            (CatalogLanguage::En, 7_140, "1 h"),
-            (CatalogLanguage::En, 7_141, "2 h"),
-            (CatalogLanguage::En, 86_340, "23 h"),
-            (CatalogLanguage::En, 86_341, "1 d"),
-            (CatalogLanguage::En, 3 * 86_400 - 60, "2 d"),
-            (CatalogLanguage::En, 3 * 86_400 - 59, "3 d"),
-            (CatalogLanguage::En, u64::MAX, "213503982334601 d"),
-            (CatalogLanguage::Uk, 481, "9 хв"),
-            (CatalogLanguage::Uk, 7_200, "2 год"),
-            (CatalogLanguage::Uk, 3 * 86_400, "3 д"),
-        ] {
+    mod fmt_time_left {
+        use super::*;
+
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0, "1 min")]
+        #[case::en_one_second(CatalogLanguage::En, 1, "1 min")]
+        #[case::en_one_minute(CatalogLanguage::En, 60, "1 min")]
+        #[case::en_rounds_up_minute(CatalogLanguage::En, 61, "2 min")]
+        #[case::en_minutes(CatalogLanguage::En, 481, "9 min")]
+        #[case::en_last_minute(CatalogLanguage::En, 3_540, "59 min")]
+        #[case::en_rounds_up_to_hour(CatalogLanguage::En, 3_541, "1 h")]
+        #[case::en_one_hour(CatalogLanguage::En, 3_600, "1 h")]
+        #[case::en_last_second_of_two_hours(CatalogLanguage::En, 7_140, "1 h")]
+        #[case::en_two_hours(CatalogLanguage::En, 7_141, "2 h")]
+        #[case::en_last_hour(CatalogLanguage::En, 86_340, "23 h")]
+        #[case::en_rounds_up_to_day(CatalogLanguage::En, 86_341, "1 d")]
+        #[case::en_whole_days_kept(CatalogLanguage::En, 3 * 86_400 - 60, "2 d")]
+        #[case::en_rounds_up_to_days(CatalogLanguage::En, 3 * 86_400 - 59, "3 d")]
+        #[case::en_max(CatalogLanguage::En, u64::MAX, "213503982334601 d")]
+        #[case::uk_minutes(CatalogLanguage::Uk, 481, "9 хв")]
+        #[case::uk_hours(CatalogLanguage::Uk, 7_200, "2 год")]
+        #[case::uk_days(CatalogLanguage::Uk, 3 * 86_400, "3 д")]
+        fn rounds_up_to_minutes_keeping_whole_hours_or_days(
+            #[case] language: CatalogLanguage,
+            #[case] secs: u64,
+            #[case] expected: &str,
+        ) {
             install_thread_language(language, &[]);
-            assert_eq!(
-                unmarked(fmt_time_left(secs)),
-                expected,
-                "{language:?} {secs}"
-            );
+
+            assert_eq!(unmarked(fmt_time_left(secs)), expected);
         }
     }
 
@@ -901,49 +994,5 @@ mod tests {
         let seen = Mutex::new(BTreeSet::new());
         let sightings = ["a", "a", "b", "a"].map(|key| first_sighting(&seen, key));
         assert_eq!(sightings, [true, false, true, false]);
-    }
-
-    #[test]
-    fn a_pattern_missing_its_argument_is_recorded_as_a_format_failure() {
-        install_source("format_failure_probe = Hi { $name }\n");
-        tr_lookup("format_failure_probe", None);
-        assert!(
-            PROCESS_FORMAT_FAILED_KEYS
-                .lock_recover()
-                .contains("format_failure_probe")
-        );
-    }
-
-    #[test]
-    fn tr_lookup_without_a_bundle_warns_once_per_key_naming_the_thread() {
-        let captured = warnings_on_a_bundleless_thread(
-            "probe-worker",
-            &[
-                "unlocalized_a",
-                "unlocalized_a",
-                "unlocalized_b",
-                "unlocalized_a",
-            ],
-        );
-        assert_eq!(
-            captured,
-            vec![
-                warning("unlocalized_a", "probe-worker"),
-                warning("unlocalized_b", "probe-worker"),
-            ]
-        );
-    }
-
-    #[test]
-    fn tr_lookup_without_a_bundle_warns_again_for_the_same_key_on_another_thread() {
-        let first = warnings_on_a_bundleless_thread("probe-first", &["unlocalized_shared"]);
-        let second = warnings_on_a_bundleless_thread("probe-second", &["unlocalized_shared"]);
-        assert_eq!(
-            (first, second),
-            (
-                vec![warning("unlocalized_shared", "probe-first")],
-                vec![warning("unlocalized_shared", "probe-second")],
-            )
-        );
     }
 }

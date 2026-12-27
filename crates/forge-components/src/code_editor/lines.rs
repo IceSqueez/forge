@@ -212,16 +212,16 @@ fn trimmed(spans: Vec<HighlightSpan>, len: usize) -> Vec<HighlightSpan> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::highlight::{TokenClass, highlight};
 
-    const ALL_LANGUAGES: [Language; 5] = [
-        Language::Html,
-        Language::Css,
-        Language::JavaScript,
-        Language::Json,
-        Language::Rhai,
-    ];
+    const HTML: Language = Language::Html;
+    const CSS: Language = Language::Css;
+    const JAVASCRIPT: Language = Language::JavaScript;
+    const JSON: Language = Language::Json;
+    const RHAI: Language = Language::Rhai;
 
     fn synced(language: Language, text: &str) -> CodeLines<u32> {
         let mut lines = CodeLines::new(language);
@@ -274,138 +274,120 @@ mod tests {
     fn assert_edit_matches_fresh(language: Language, before: &str, after: &str) {
         let mut lines = synced(language, before);
         lines.sync(&Arc::from(after));
-        assert_eq!(
-            mismatch(&lines, after),
-            None,
-            "{language:?} {before:?} -> {after:?}"
-        );
+        assert_eq!(mismatch(&lines, after), None);
     }
 
-    #[test]
-    fn edits_that_flip_lexer_state_across_the_unchanged_tail_match_a_fresh_highlight() {
-        for (language, before, after) in [
-            (
-                Language::JavaScript,
-                "let a = 1;\nlet b = 2;\nlet c = 3;",
-                "/* let a = 1;\nlet b = 2;\nlet c = 3;",
-            ),
-            (
-                Language::JavaScript,
-                "/* let a = 1;\nlet b = 2;\nlet c = 3;",
-                "let a = 1;\nlet b = 2;\nlet c = 3;",
-            ),
-            (
-                Language::JavaScript,
-                "/* a\nb\n*/ let c = 3;\nlet d = 4;",
-                "/* a\nb */\n*/ let c = 3;\nlet d = 4;",
-            ),
-            (
-                Language::JavaScript,
-                "let a = x;\nlet b = y;\nlet c = z;",
-                "let a = `x;\nlet b = y;\nlet c = z;",
-            ),
-            (
-                Language::JavaScript,
-                "f(1);\n// note\ng(2);",
-                "f(1);\n// note\ng(2);\nh(3);",
-            ),
-            (
-                Language::Css,
-                "a { color: red; }\nb { margin: 0; }\nc { top: 1px; }",
-                "a { color: red; }\n/* b { margin: 0; }\nc { top: 1px; }",
-            ),
-            (
-                Language::Css,
-                "a\nb\nc { top: 1px; }",
-                "a {\nb\nc { top: 1px; }",
-            ),
-            (
-                Language::Html,
-                "<p>one</p>\n<p>two</p>\n<p>three</p>",
-                "<!-- <p>one</p>\n<p>two</p>\n<p>three</p>",
-            ),
-            (
-                Language::Html,
-                "<div>\nlet a = 1;\n</div>\n<p class=\"x\">t</p>",
-                "<script>\nlet a = 1;\n</script>\n<p class=\"x\">t</p>",
-            ),
-            (
-                Language::Html,
-                "<p>\na { color: red; }\n</p>",
-                "<style>\na { color: red; }\n</p>",
-            ),
-            (
-                Language::Html,
-                "<p a=x>t</p>\n<b c=y>u</b>",
-                "<p a=\"x>t</p>\n<b c=y>u</b>",
-            ),
-            (
-                Language::Rhai,
-                "let a = 1;\nlet b = 2;",
-                "let a = \"1;\nlet b = 2;",
-            ),
-            (Language::JavaScript, "let a = `x", "let a = `x\nb"),
-            (Language::JavaScript, "/* x", "/* x\nb"),
-            (Language::Css, "a { b: \"x", "a { b: \"x\nc"),
-            (Language::Css, "/* x", "/* x\nc"),
-            (Language::Html, "<p a=\"x", "<p a=\"x\nb"),
-            (
-                Language::Html,
-                "<script>\nlet a = `x",
-                "<script>\nlet a = `x\nb",
-            ),
-            (Language::Json, "{\"a\"\n1}", "{\"a\"\n: 1}"),
-            (
-                Language::Json,
-                "{\"a\": 1,\n\"b\": 2}",
-                "{\"a\": \"1,\n\"b\": 2}",
-            ),
-            (Language::Json, "[\"a\"", "[\"a\"\n, 1]"),
-        ] {
-            assert_edit_matches_fresh(language, before, after);
-        }
+    #[rstest]
+    #[case::js_comment_opened(
+        Language::JavaScript,
+        "let a = 1;\nlet b = 2;\nlet c = 3;",
+        "/* let a = 1;\nlet b = 2;\nlet c = 3;"
+    )]
+    #[case::js_comment_removed(
+        Language::JavaScript,
+        "/* let a = 1;\nlet b = 2;\nlet c = 3;",
+        "let a = 1;\nlet b = 2;\nlet c = 3;"
+    )]
+    #[case::js_comment_closed_early(
+        Language::JavaScript,
+        "/* a\nb\n*/ let c = 3;\nlet d = 4;",
+        "/* a\nb */\n*/ let c = 3;\nlet d = 4;"
+    )]
+    #[case::js_template_opened(
+        Language::JavaScript,
+        "let a = x;\nlet b = y;\nlet c = z;",
+        "let a = `x;\nlet b = y;\nlet c = z;"
+    )]
+    #[case::js_line_appended_after_comment(
+        Language::JavaScript,
+        "f(1);\n// note\ng(2);",
+        "f(1);\n// note\ng(2);\nh(3);"
+    )]
+    #[case::css_comment_opened(
+        Language::Css,
+        "a { color: red; }\nb { margin: 0; }\nc { top: 1px; }",
+        "a { color: red; }\n/* b { margin: 0; }\nc { top: 1px; }"
+    )]
+    #[case::css_block_opened(Language::Css, "a\nb\nc { top: 1px; }", "a {\nb\nc { top: 1px; }")]
+    #[case::html_comment_opened(
+        Language::Html,
+        "<p>one</p>\n<p>two</p>\n<p>three</p>",
+        "<!-- <p>one</p>\n<p>two</p>\n<p>three</p>"
+    )]
+    #[case::html_div_turned_script(
+        Language::Html,
+        "<div>\nlet a = 1;\n</div>\n<p class=\"x\">t</p>",
+        "<script>\nlet a = 1;\n</script>\n<p class=\"x\">t</p>"
+    )]
+    #[case::html_p_turned_style(
+        Language::Html,
+        "<p>\na { color: red; }\n</p>",
+        "<style>\na { color: red; }\n</p>"
+    )]
+    #[case::html_attribute_quote_opened(
+        Language::Html,
+        "<p a=x>t</p>\n<b c=y>u</b>",
+        "<p a=\"x>t</p>\n<b c=y>u</b>"
+    )]
+    #[case::rhai_string_opened(
+        Language::Rhai,
+        "let a = 1;\nlet b = 2;",
+        "let a = \"1;\nlet b = 2;"
+    )]
+    #[case::js_open_template_continued(Language::JavaScript, "let a = `x", "let a = `x\nb")]
+    #[case::js_open_comment_continued(Language::JavaScript, "/* x", "/* x\nb")]
+    #[case::css_open_string_continued(Language::Css, "a { b: \"x", "a { b: \"x\nc")]
+    #[case::css_open_comment_continued(Language::Css, "/* x", "/* x\nc")]
+    #[case::html_open_attribute_continued(Language::Html, "<p a=\"x", "<p a=\"x\nb")]
+    #[case::html_script_open_template_continued(
+        Language::Html,
+        "<script>\nlet a = `x",
+        "<script>\nlet a = `x\nb"
+    )]
+    #[case::json_colon_on_next_line(Language::Json, "{\"a\"\n1}", "{\"a\"\n: 1}")]
+    #[case::json_string_opened(Language::Json, "{\"a\": 1, \n\"b\": 2}", "{\"a\": \"1,\n\"b\": 2}")]
+    #[case::json_array_continued(Language::Json, "[\"a\"", "[\"a\"\n, 1]")]
+    #[case::json_open_string_continued_at_end(Language::Json, "[\n\"x", "[\n\"x\n1, 2")]
+    #[case::rhai_open_string_continued_at_end(
+        Language::Rhai,
+        "let a = \"x",
+        "let a = \"x\nlet b = 2;"
+    )]
+    #[case::json_colon_two_lines_later(Language::Json, "{\"a\"\n\n1}", "{\"a\"\n\n: 1}")]
+    fn edit_flipping_lexer_state_matches_fresh_highlight(
+        #[case] language: Language,
+        #[case] before: &str,
+        #[case] after: &str,
+    ) {
+        assert_edit_matches_fresh(language, before, after);
     }
 
-    #[test]
-    fn appending_a_line_after_a_string_left_open_at_document_end_continues_the_string() {
-        for (language, before, after) in [
-            (Language::Json, "[\n\"x", "[\n\"x\n1, 2"),
-            (Language::Rhai, "let a = \"x", "let a = \"x\nlet b = 2;"),
-        ] {
-            assert_edit_matches_fresh(language, before, after);
-        }
+    #[rstest]
+    #[case::fill_empty("", "a\nb")]
+    #[case::clear("a\nb", "")]
+    #[case::insert_line("a\nb\nc", "a\nx\nb\nc")]
+    #[case::remove_line("a\nx\nb\nc", "a\nb\nc")]
+    #[case::add_trailing_newline("a\nb\nc", "a\nb\nc\n")]
+    #[case::remove_trailing_newline("a\nb\nc\n", "a\nb\nc")]
+    #[case::repeat_identical_line("a\na\na", "a\na\na\na")]
+    #[case::crlf_line_edit("a\r\nb\r\nc", "a\r\nb2\r\nc")]
+    #[case::multibyte_line_edit(
+        "\u{439}\u{43a}\n\u{1f600} x\nz",
+        "\u{439}\u{43a}\n\u{1f600}\u{1f600} x\nz"
+    )]
+    #[case::move_blank_lines("x\n\n\n", "\n\n\nx")]
+    fn structural_edit_matches_fresh_highlight(
+        #[case] before: &str,
+        #[case] after: &str,
+        #[values(HTML, CSS, JAVASCRIPT, JSON, RHAI)] language: Language,
+    ) {
+        assert_edit_matches_fresh(language, before, after);
     }
 
-    #[test]
-    fn json_key_whose_colon_arrives_two_lines_later_matches_a_fresh_highlight() {
-        assert_edit_matches_fresh(Language::Json, "{\"a\"\n\n1}", "{\"a\"\n\n: 1}");
-    }
-
-    #[test]
-    fn structural_edits_match_a_fresh_highlight() {
-        for language in ALL_LANGUAGES {
-            for (before, after) in [
-                ("", "a\nb"),
-                ("a\nb", ""),
-                ("a\nb\nc", "a\nx\nb\nc"),
-                ("a\nx\nb\nc", "a\nb\nc"),
-                ("a\nb\nc", "a\nb\nc\n"),
-                ("a\nb\nc\n", "a\nb\nc"),
-                ("a\na\na", "a\na\na\na"),
-                ("a\r\nb\r\nc", "a\r\nb2\r\nc"),
-                (
-                    "\u{439}\u{43a}\n\u{1f600} x\nz",
-                    "\u{439}\u{43a}\n\u{1f600}\u{1f600} x\nz",
-                ),
-                ("x\n\n\n", "\n\n\nx"),
-            ] {
-                assert_edit_matches_fresh(language, before, after);
-            }
-        }
-    }
-
-    #[test]
-    fn random_edit_sequences_stay_equal_to_a_fresh_highlight() {
+    #[rstest]
+    fn random_edit_sequences_stay_equal_to_fresh_highlight(
+        #[values(HTML, CSS, JAVASCRIPT, JSON, RHAI)] language: Language,
+    ) {
         let fragments = [
             "\n",
             "/*",
@@ -435,142 +417,161 @@ mod tests {
             "\u{1f600}",
             "\t",
         ];
-        for language in ALL_LANGUAGES {
-            let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
-            let mut next = |bound: usize| {
-                seed = seed
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407);
-                usize::try_from(seed >> 33).unwrap_or(0) % bound.max(1)
-            };
-            let mut text = String::from("a\nb\nc\nd\ne\nf");
-            let mut lines = synced(language, &text);
-            for step in 0..600 {
-                let boundaries: Vec<usize> = (0..=text.len())
-                    .filter(|offset| text.is_char_boundary(*offset))
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = |bound: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(seed >> 33).unwrap_or(0) % bound.max(1)
+        };
+        let mut text = String::from("a\nb\nc\nd\ne\nf");
+        let mut lines = synced(language, &text);
+        for step in 0..600 {
+            let boundaries: Vec<usize> = (0..=text.len())
+                .filter(|offset| text.is_char_boundary(*offset))
+                .collect();
+            let from = boundaries[next(boundaries.len())];
+            let to = if next(3) == 0 {
+                let later: Vec<usize> = boundaries
+                    .iter()
+                    .copied()
+                    .filter(|offset| *offset >= from && *offset <= from + 12)
                     .collect();
-                let from = boundaries[next(boundaries.len())];
-                let to = if next(3) == 0 {
-                    let later: Vec<usize> = boundaries
-                        .iter()
-                        .copied()
-                        .filter(|offset| *offset >= from && *offset <= from + 12)
-                        .collect();
-                    later[next(later.len())]
-                } else {
-                    from
-                };
-                let insert = if from != to && next(2) == 0 {
-                    ""
-                } else {
-                    fragments[next(fragments.len())]
-                };
-                text.replace_range(from..to, insert);
-                lines.sync(&Arc::from(text.as_str()));
-                assert_eq!(
-                    mismatch(&lines, &text),
-                    None,
-                    "{language:?} step {step} {text:?}"
-                );
-            }
+                later[next(later.len())]
+            } else {
+                from
+            };
+            let insert = if from != to && next(2) == 0 {
+                ""
+            } else {
+                fragments[next(fragments.len())]
+            };
+            text.replace_range(from..to, insert);
+            lines.sync(&Arc::from(text.as_str()));
+            assert_eq!(mismatch(&lines, &text), None, "step {step} {text:?}");
         }
     }
 
     #[test]
-    fn sync_with_the_same_source_reports_no_change() {
+    fn sync_with_same_source_reports_no_change() {
         let source: Arc<str> = Arc::from("a\nb");
         let mut lines: CodeLines<u32> = CodeLines::new(Language::JavaScript);
-        assert!(lines.sync(&source));
-        assert!(!lines.sync(&source));
+
+        let first = lines.sync(&source);
+        let second = lines.sync(&source);
+
+        assert_eq!((first, second), (true, false));
     }
 
-    #[test]
-    fn an_edit_keeps_the_layout_of_every_line_it_leaves_unchanged() {
-        for (label, lines, input, expected) in [
-            (
-                "editing_one_line_keeps_the_layout_of_every_other_line",
-                synced(
-                    Language::JavaScript,
-                    "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;",
-                ),
-                &Arc::from("let a = 1;\nlet b = 22;\nlet c = 3;\nlet d = 4;"),
-                vec![1, 0, 3, 4],
-            ),
-            (
-                "json_lookback_line_keeps_its_layout_when_its_colors_do_not_change",
-                synced(Language::Json, "{\n\"a\": 1,\n\"b\": 2\n}"),
-                &Arc::from("{\n\"a\": 1,\n\"b\": 3\n}"),
-                vec![1, 2, 0, 4],
-            ),
-            (
-                "json_lookback_line_loses_its_layout_when_the_edit_recolors_it",
-                synced(Language::Json, "[\n\"a\"\n1]"),
-                &Arc::from("[\n\"a\"\n: 1]"),
-                vec![1, 0, 0],
-            ),
-            (
-                "identical_content_in_a_new_source_keeps_every_layout",
-                synced(Language::Html, "<p>\nx\n</p>"),
-                &Arc::from("<p>\nx\n</p>"),
-                vec![1, 2, 3],
-            ),
-        ] {
-            let mut lines = lines;
+    mod layout_cache {
+        use super::*;
+
+        fn payloads_after(language: Language, before: &str, after: &str) -> Vec<u32> {
+            let mut lines = synced(language, before);
             mark_all(&mut lines);
-            lines.sync(input);
-            assert_eq!(payloads(&lines), expected, "{label}");
+            lines.sync(&Arc::from(after));
+            payloads(&lines)
         }
-    }
 
-    #[test]
-    fn inserting_lines_keeps_the_layout_of_the_shifted_tail() {
-        let mut lines = synced(Language::Css, "a {\ncolor: red;\n}\nb {}");
-        mark_all(&mut lines);
-        lines.sync(&Arc::from("a {\ncolor: red;\ntop: 0;\nleft: 0;\n}\nb {}"));
-        assert_eq!(payloads(&lines), vec![1, 2, 0, 0, 3, 4]);
-    }
+        #[rstest]
+        #[case::edit_one_line(
+            Language::JavaScript,
+            "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;",
+            "let a = 1;\nlet b = 22;\nlet c = 3;\nlet d = 4;",
+            vec![1, 0, 3, 4]
+        )]
+        #[case::json_lookback_line_not_recolored(
+            Language::Json,
+            "{\n\"a\": 1,\n\"b\": 2\n}",
+            "{\n\"a\": 1,\n\"b\": 3\n}",
+            vec![1, 2, 0, 4]
+        )]
+        #[case::identical_new_source(Language::Html, "<p>\nx\n</p>", "<p>\nx\n</p>", vec![1, 2, 3])]
+        #[case::lines_inserted_before_tail(
+            Language::Css,
+            "a {\ncolor: red;\n}\nb {}",
+            "a {\ncolor: red;\ntop: 0;\nleft: 0;\n}\nb {}",
+            vec![1, 2, 0, 0, 3, 4]
+        )]
+        fn keeps_unchanged_lines(
+            #[case] language: Language,
+            #[case] before: &str,
+            #[case] after: &str,
+            #[case] expected: Vec<u32>,
+        ) {
+            assert_eq!(payloads_after(language, before, after), expected);
+        }
 
-    #[test]
-    fn tail_lines_whose_colors_change_lose_their_layout_and_the_rest_keep_it() {
-        let mut lines = synced(
+        #[rstest]
+        #[case::json_lookback_line(Language::Json, "[\n\"a\"\n1]", "[\n\"a\"\n: 1]", vec![1, 0, 0])]
+        #[case::js_tail_under_new_comment(
             Language::JavaScript,
             "let a = 1;\nlet b = 2;\n*/\nlet c = 3;",
-        );
-        mark_all(&mut lines);
-        lines.sync(&Arc::from("/* let a = 1;\nlet b = 2;\n*/\nlet c = 3;"));
-        assert_eq!(payloads(&lines), vec![0, 0, 0, 4]);
-    }
-
-    #[test]
-    fn switching_language_relexes_and_drops_every_layout() {
-        let text = "a { color: red; }\n/* x */";
-        let mut lines = synced(Language::JavaScript, text);
-        mark_all(&mut lines);
-        assert!(lines.set_language(Language::Css));
-        assert_eq!(payloads(&lines), vec![0, 0]);
-        assert_eq!(mismatch(&lines, text), None);
-    }
-
-    #[test]
-    fn setting_the_current_language_is_a_no_op_that_keeps_layouts() {
-        let mut lines = synced(Language::Css, "a {}\nb {}");
-        mark_all(&mut lines);
-        assert!(!lines.set_language(Language::Css));
-        assert_eq!(payloads(&lines), vec![1, 2]);
-    }
-
-    #[test]
-    fn line_index_at_maps_offsets_including_newlines_and_past_the_end() {
-        let lines = synced(Language::JavaScript, "ab\n\ncd");
-        for (offset, expected) in [(0, 0), (2, 0), (3, 1), (4, 2), (6, 2), (99, 2)] {
-            assert_eq!(lines.line_index_at(offset), expected, "offset {offset}");
+            "/* let a = 1;\nlet b = 2;\n*/\nlet c = 3;",
+            vec![0, 0, 0, 4]
+        )]
+        fn drops_recolored_lines(
+            #[case] language: Language,
+            #[case] before: &str,
+            #[case] after: &str,
+            #[case] expected: Vec<u32>,
+        ) {
+            assert_eq!(payloads_after(language, before, after), expected);
         }
+    }
+
+    mod set_language {
+        use super::*;
+
+        const TEXT: &str = "a { color: red; }\n/* x */";
+
+        #[test]
+        fn new_language_drops_every_layout() {
+            let mut lines = synced(Language::JavaScript, TEXT);
+            mark_all(&mut lines);
+
+            let changed = lines.set_language(Language::Css);
+
+            assert_eq!((changed, payloads(&lines)), (true, vec![0, 0]));
+        }
+
+        #[test]
+        fn new_language_relexes() {
+            let mut lines = synced(Language::JavaScript, TEXT);
+
+            lines.set_language(Language::Css);
+
+            assert_eq!(mismatch(&lines, TEXT), None);
+        }
+
+        #[test]
+        fn current_language_keeps_layouts() {
+            let mut lines = synced(Language::Css, "a {}\nb {}");
+            mark_all(&mut lines);
+
+            let changed = lines.set_language(Language::Css);
+
+            assert_eq!((changed, payloads(&lines)), (false, vec![1, 2]));
+        }
+    }
+
+    #[rstest]
+    #[case::document_start(0, 0)]
+    #[case::first_line_end(2, 0)]
+    #[case::empty_line(3, 1)]
+    #[case::last_line_start(4, 2)]
+    #[case::document_end(6, 2)]
+    #[case::past_end(99, 2)]
+    fn line_index_at_maps_offset_to_line(#[case] offset: usize, #[case] expected: usize) {
+        let lines = synced(Language::JavaScript, "ab\n\ncd");
+
+        assert_eq!(lines.line_index_at(offset), expected);
     }
 
     #[test]
     fn empty_document_has_one_empty_line() {
         let lines: CodeLines<u32> = CodeLines::new(Language::Html);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines.line_index_at(0), 0);
+
+        assert_eq!((lines.len(), lines.line_index_at(0)), (1, 0));
     }
 }

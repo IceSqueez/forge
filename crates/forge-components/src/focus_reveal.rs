@@ -164,11 +164,13 @@ mod tests {
         VisualTestContext, div, point, px, size,
     };
 
+    use rstest::rstest;
+
     use super::*;
     use crate::modal::modal;
     use crate::overlay::overlay;
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
     use crate::text_input::{TextInput, bind_text_input_keys};
 
     const SCROLLED: f32 = -50.0;
@@ -193,57 +195,55 @@ mod tests {
         offset_revealing(point(px(0.0), px(SCROLLED)), viewport(), target).y
     }
 
-    #[test]
-    fn a_stepped_row_scrolls_just_far_enough_into_the_viewport() {
-        for (top, expected) in [
-            (150.0, -50.0),
-            (100.0, -50.0),
-            (270.0, -50.0),
-            (99.0, -49.0),
-            (271.0, -51.0),
-            (70.0, -20.0),
-            (280.0, -60.0),
-            (0.0, 50.0),
-        ] {
-            assert_eq!(revealed_y(top, ROW_HEIGHT), px(expected), "row at {top}");
-        }
-    }
+    mod offset_revealing {
+        use super::*;
 
-    #[test]
-    fn a_target_taller_than_the_viewport_aligns_to_its_top() {
-        for (top, height, expected) in [
-            (150.0, 400.0, -100.0),
-            (100.0, 400.0, -50.0),
-            (101.0, 400.0, -51.0),
-            (99.0, 400.0, -49.0),
-            (40.0, 400.0, 10.0),
-            (100.0, 201.0, -50.0),
-            (150.0, 201.0, -100.0),
-            (150.0, 200.0, -100.0),
-            (100.0, 200.0, -50.0),
-        ] {
-            assert_eq!(
-                revealed_y(top, height),
-                px(expected),
-                "target {height} tall at {top}"
+        #[rstest]
+        #[case::inside(150.0, -50.0)]
+        #[case::at_top(100.0, -50.0)]
+        #[case::at_bottom(270.0, -50.0)]
+        #[case::one_above(99.0, -49.0)]
+        #[case::one_below(271.0, -51.0)]
+        #[case::above(70.0, -20.0)]
+        #[case::below(280.0, -60.0)]
+        #[case::far_above(0.0, 50.0)]
+        fn scrolls_stepped_row_just_into_view(#[case] top: f32, #[case] expected: f32) {
+            assert_eq!(revealed_y(top, ROW_HEIGHT), px(expected));
+        }
+
+        #[rstest]
+        #[case::tall_below_top(150.0, 400.0, -100.0)]
+        #[case::tall_at_top(100.0, 400.0, -50.0)]
+        #[case::tall_one_below_top(101.0, 400.0, -51.0)]
+        #[case::tall_one_above_top(99.0, 400.0, -49.0)]
+        #[case::tall_far_above(40.0, 400.0, 10.0)]
+        #[case::one_taller_at_top(100.0, 201.0, -50.0)]
+        #[case::one_taller_below_top(150.0, 201.0, -100.0)]
+        #[case::equal_below_top(150.0, 200.0, -100.0)]
+        #[case::equal_at_top(100.0, 200.0, -50.0)]
+        fn aligns_target_as_tall_as_viewport_to_its_top(
+            #[case] top: f32,
+            #[case] height: f32,
+            #[case] expected: f32,
+        ) {
+            assert_eq!(revealed_y(top, height), px(expected));
+        }
+
+        #[test]
+        fn keeps_horizontal_offset() {
+            let out_of_view_sideways = Bounds::new(
+                point(px(VIEWPORT_WIDTH * 2.0), px(0.0)),
+                size(px(VIEWPORT_WIDTH), px(ROW_HEIGHT)),
             );
+
+            let revealed = offset_revealing(
+                point(px(SIDEWAYS), px(SCROLLED)),
+                viewport(),
+                out_of_view_sideways,
+            );
+
+            assert_eq!(revealed.x, px(SIDEWAYS));
         }
-    }
-
-    #[test]
-    fn revealing_leaves_the_horizontal_offset_alone() {
-        let out_of_view_sideways = Bounds::new(
-            point(px(VIEWPORT_WIDTH * 2.0), px(0.0)),
-            size(px(VIEWPORT_WIDTH), px(ROW_HEIGHT)),
-        );
-
-        let revealed = offset_revealing(
-            point(px(SIDEWAYS), px(SCROLLED)),
-            viewport(),
-            out_of_view_sideways,
-        );
-
-        assert_eq!(revealed.x, px(SIDEWAYS));
     }
 
     const FORM_ROW: f32 = 60.0;
@@ -381,31 +381,26 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn tab_scrolls_a_field_below_the_fold_just_far_enough(cx: &mut TestAppContext) {
-        let mut rig = mount(cx, Layout::Scroller);
+    #[rstest]
+    #[case::one_tab(1)]
+    #[case::two_tabs(2)]
+    fn tab_reveals_landed_field_flush_with_bottom(#[case] tabs: usize) {
+        in_test_app(move |cx| {
+            let mut rig = mount(cx, Layout::Scroller);
 
-        rig.press("tab");
+            for _ in 0..tabs {
+                rig.press("tab");
+            }
 
-        assert!(rig.is_focused(1));
-        let viewport = rig.bounds(SCROLLER);
-        assert_flush(rig.bounds(FIELDS[1]).bottom(), viewport.bottom());
-        assert!(rig.bounds(FIELDS[1]).bottom() <= viewport.bottom());
+            assert!(rig.is_focused(tabs));
+            let viewport = rig.bounds(SCROLLER);
+            assert_flush(rig.bounds(FIELDS[tabs]).bottom(), viewport.bottom());
+            assert!(rig.bounds(FIELDS[tabs]).bottom() <= viewport.bottom());
+        });
     }
 
     #[gpui::test]
-    fn each_tab_reveals_the_field_it_landed_on(cx: &mut TestAppContext) {
-        let mut rig = mount(cx, Layout::Scroller);
-
-        rig.press("tab");
-        rig.press("tab");
-
-        let viewport = rig.bounds(SCROLLER);
-        assert_flush(rig.bounds(FIELDS[2]).bottom(), viewport.bottom());
-    }
-
-    #[gpui::test]
-    fn shift_tab_scrolls_back_up_to_the_previous_field(cx: &mut TestAppContext) {
+    fn shift_tab_scrolls_back_to_previous_field(cx: &mut TestAppContext) {
         let mut rig = mount(cx, Layout::Scroller);
         rig.press("tab");
 
@@ -418,7 +413,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_click_on_a_half_visible_field_focuses_it_without_scrolling(cx: &mut TestAppContext) {
+    fn click_on_half_visible_field_focuses_without_scrolling(cx: &mut TestAppContext) {
         let mut rig = mount(cx, Layout::Scroller);
         let before = rig.bounds(FIELDS[1]);
         assert!(before.bottom() > rig.bounds(SCROLLER).bottom());
@@ -452,7 +447,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn tab_inside_a_modal_body_reveals_the_next_field(cx: &mut TestAppContext) {
+    fn tab_inside_modal_body_reveals_next_field(cx: &mut TestAppContext) {
         let mut rig = mount(cx, Layout::Modal);
         let window_height = rig.vcx.update(|window, _| window.viewport_size().height);
         assert!(rig.bounds(FIELDS[1]).bottom() > window_height);

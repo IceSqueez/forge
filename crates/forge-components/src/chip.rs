@@ -125,19 +125,26 @@ impl RenderOnce for Chip {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Rgba;
+    use rstest::rstest;
+
     use super::*;
     use crate::palette::FORGE_DEFAULT;
 
-    #[test]
-    fn chip_resolves_fill_and_ink_from_active_state() {
-        let p = &FORGE_DEFAULT;
-        for (active, expected_bg, expected_ink) in [
-            (true, Some(p.surface_overlay), p.text_primary),
-            (false, None, p.text_secondary),
-        ] {
-            let c = chip("filter", ChipGlyph::None, active, p);
-            assert_eq!(c.background, expected_bg, "background for active={active}");
-            assert_eq!(c.text_color, expected_ink, "text_color for active={active}");
+    mod chip_colors {
+        use super::*;
+
+        #[rstest]
+        #[case::active(true, Some(FORGE_DEFAULT.surface_overlay), FORGE_DEFAULT.text_primary)]
+        #[case::inactive(false, None, FORGE_DEFAULT.text_secondary)]
+        fn follow_active_state(
+            #[case] active: bool,
+            #[case] background: Option<Rgba>,
+            #[case] ink: Rgba,
+        ) {
+            let c = chip("filter", ChipGlyph::None, active, &FORGE_DEFAULT);
+
+            assert_eq!((c.background, c.text_color), (background, ink));
         }
     }
 }

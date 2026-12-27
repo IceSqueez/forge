@@ -113,6 +113,8 @@ pub(super) fn lex(src: &str, range: Range<usize>, state: &mut RhaiState, out: &m
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::highlight::Language::Rhai;
     use crate::highlight::TokenClass::{
         Comment, Function, Keyword, Number, Plain, Punctuation, String,
@@ -120,30 +122,38 @@ mod tests {
     use crate::highlight::tests::{assert_pieces, class_of, pieces};
 
     #[test]
-    fn a_block_comment_carries_across_lines_and_code_resumes_after_it() {
-        let source = "/* one\ntwo */ let";
-        assert_eq!(class_of(Rhai, source, "two"), Some(Comment));
-        assert_eq!(class_of(Rhai, source, "let"), Some(Keyword));
+    fn block_comment_carries_across_lines() {
+        assert_eq!(class_of(Rhai, "/* one\ntwo */ let", "two"), Some(Comment));
     }
 
     #[test]
-    fn radix_literals_stay_one_number() {
-        for literal in ["0xFF", "0b1010", "0o17"] {
-            assert_eq!(class_of(Rhai, literal, literal), Some(Number), "{literal}");
-        }
+    fn code_resumes_after_block_comment() {
+        assert_eq!(class_of(Rhai, "/* one\ntwo */ let", "let"), Some(Keyword));
+    }
+
+    #[rstest]
+    #[case::hex("0xFF")]
+    #[case::binary("0b1010")]
+    #[case::octal("0o17")]
+    fn radix_literal_stays_one_number(#[case] literal: &str) {
+        assert_eq!(class_of(Rhai, literal, literal), Some(Number));
+    }
+
+    #[rstest]
+    #[case::try_word("try")]
+    #[case::catch_word("catch")]
+    #[case::do_word("do")]
+    #[case::until_word("until")]
+    #[case::export_word("export")]
+    #[case::global_word("global")]
+    #[case::this_word("this")]
+    #[case::fn_pointer_word("Fn")]
+    fn reserved_word_is_keyword(#[case] word: &str) {
+        assert_eq!(class_of(Rhai, word, word), Some(Keyword));
     }
 
     #[test]
-    fn every_late_keyword_is_a_keyword() {
-        for word in [
-            "try", "catch", "do", "until", "export", "global", "this", "Fn",
-        ] {
-            assert_eq!(class_of(Rhai, word, word), Some(Keyword), "{word}");
-        }
-    }
-
-    #[test]
-    fn line_comment_stops_before_the_newline() {
+    fn line_comment_stops_before_newline() {
         assert_eq!(
             pieces(Rhai, "// c \"x\nlet"),
             vec![("// c \"x", Comment), ("\n", Punctuation), ("let", Keyword)]
@@ -151,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn identifier_before_paren_is_a_function_even_across_spaces() {
+    fn identifier_before_paren_is_function_even_across_spaces() {
         assert_pieces(
             Rhai,
             "foo  (1); bar(2)",
@@ -160,12 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn identifier_with_paren_on_the_next_line_is_plain() {
+    fn identifier_with_paren_on_next_line_is_plain() {
         assert_eq!(class_of(Rhai, "foo\n(1)", "foo"), Some(Plain));
     }
 
     #[test]
-    fn keywords_win_over_function_and_plain() {
+    fn keywords_beat_function_or_plain() {
         assert_pieces(
             Rhai,
             "fn (x) { let y = true; if (y) { return x } }",
@@ -181,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn numbers_take_dots_underscores_and_exponents() {
+    fn numbers_take_dots_underscores_exponents() {
         assert_pieces(
             Rhai,
             "1_000.5e3 + x1",
@@ -190,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn string_with_escaped_newline_continues_on_the_next_line() {
+    fn string_with_escaped_newline_continues_on_next_line() {
         assert_pieces(
             Rhai,
             "\"a\\\nb\" c",

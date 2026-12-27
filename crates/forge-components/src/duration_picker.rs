@@ -376,6 +376,8 @@ impl RenderOnce for DurationPicker {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::{DurationUnit, custom_duration_seconds, fmt_duration, offered_presets};
     use crate::locale::{CatalogLanguage, install_thread_language};
 
@@ -388,91 +390,88 @@ mod tests {
         text.replace(['\u{2068}', '\u{2069}'], "")
     }
 
-    #[test]
-    fn offered_presets_keep_exactly_those_at_or_under_the_maximum() {
-        for (max, expected) in [
-            (2 * WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK]),
-            (2 * WEEK - 1, vec![10 * MINUTE, HOUR, DAY, WEEK]),
-            (WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK]),
-            (DAY, vec![10 * MINUTE, HOUR, DAY]),
-            (DAY - 1, vec![10 * MINUTE, HOUR]),
-            (10 * MINUTE, vec![10 * MINUTE]),
-            (10 * MINUTE - 1, Vec::new()),
-            (i64::MAX, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK]),
-        ] {
-            assert_eq!(offered_presets(max).collect::<Vec<_>>(), expected, "{max}");
+    mod offered_presets {
+        use super::*;
+
+        #[rstest]
+        #[case::at_two_weeks(2 * WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK])]
+        #[case::under_two_weeks(2 * WEEK - 1, vec![10 * MINUTE, HOUR, DAY, WEEK])]
+        #[case::at_week(WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK])]
+        #[case::at_day(DAY, vec![10 * MINUTE, HOUR, DAY])]
+        #[case::under_day(DAY - 1, vec![10 * MINUTE, HOUR])]
+        #[case::at_smallest(10 * MINUTE, vec![10 * MINUTE])]
+        #[case::under_smallest(10 * MINUTE - 1, Vec::new())]
+        #[case::unbounded(i64::MAX, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK])]
+        fn keep_exactly_those_at_or_under_maximum(#[case] max: i64, #[case] expected: Vec<i64>) {
+            assert_eq!(offered_presets(max).collect::<Vec<_>>(), expected);
         }
     }
 
-    #[test]
-    fn a_custom_amount_counts_whole_units() {
-        for (amount, unit, expected) in [
-            ("1", DurationUnit::Minutes, MINUTE),
-            ("90", DurationUnit::Minutes, 90 * MINUTE),
-            (" 2 ", DurationUnit::Hours, 2 * HOUR),
-            ("3", DurationUnit::Days, 3 * DAY),
-            ("9223372036854775807", DurationUnit::Days, i64::MAX),
-        ] {
-            assert_eq!(
-                custom_duration_seconds(amount, unit),
-                Some(expected),
-                "{amount:?} {unit:?}"
-            );
+    mod custom_duration_seconds {
+        use super::*;
+
+        #[rstest]
+        #[case::one_minute("1", DurationUnit::Minutes, MINUTE)]
+        #[case::ninety_minutes("90", DurationUnit::Minutes, 90 * MINUTE)]
+        #[case::padded_hours(" 2 ", DurationUnit::Hours, 2 * HOUR)]
+        #[case::days("3", DurationUnit::Days, 3 * DAY)]
+        #[case::saturates_at_max("9223372036854775807", DurationUnit::Days, i64::MAX)]
+        fn counts_whole_units(
+            #[case] amount: &str,
+            #[case] unit: DurationUnit,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(custom_duration_seconds(amount, unit), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::zero("0")]
+        #[case::negative("-1")]
+        #[case::decimal("1.5")]
+        #[case::word("ten")]
+        #[case::suffixed("5m")]
+        #[case::overflow("99999999999999999999")]
+        fn requests_nothing_for_non_positive_whole_number(#[case] amount: &str) {
+            assert_eq!(custom_duration_seconds(amount, DurationUnit::Minutes), None);
         }
     }
 
-    #[test]
-    fn a_custom_amount_that_is_not_a_positive_whole_number_requests_nothing() {
-        for amount in [
-            "",
-            "   ",
-            "0",
-            "-1",
-            "1.5",
-            "ten",
-            "5m",
-            "99999999999999999999",
-        ] {
-            assert_eq!(
-                custom_duration_seconds(amount, DurationUnit::Minutes),
-                None,
-                "{amount:?}"
-            );
-        }
-    }
+    mod fmt_duration {
+        use super::*;
 
-    #[test]
-    fn fmt_duration_names_the_largest_unit_that_divides_it_exactly_in_each_language() {
-        for (language, seconds, expected) in [
-            (CatalogLanguage::En, 0, "1 s"),
-            (CatalogLanguage::En, 45, "45 s"),
-            (CatalogLanguage::En, 90, "90 s"),
-            (CatalogLanguage::En, 10 * MINUTE, "10 min"),
-            (CatalogLanguage::En, 90 * MINUTE, "90 min"),
-            (CatalogLanguage::En, HOUR, "1 h"),
-            (CatalogLanguage::En, 25 * HOUR, "25 h"),
-            (CatalogLanguage::En, DAY, "1 day"),
-            (CatalogLanguage::En, 2 * DAY, "2 days"),
-            (CatalogLanguage::En, WEEK, "1 week"),
-            (CatalogLanguage::En, 2 * WEEK, "2 weeks"),
-            (CatalogLanguage::En, 8 * DAY, "8 days"),
-            (CatalogLanguage::Uk, 45, "45 с"),
-            (CatalogLanguage::Uk, 10 * MINUTE, "10 хв"),
-            (CatalogLanguage::Uk, HOUR, "1 год"),
-            (CatalogLanguage::Uk, DAY, "1 день"),
-            (CatalogLanguage::Uk, 2 * DAY, "2 дні"),
-            (CatalogLanguage::Uk, 5 * DAY, "5 днів"),
-            (CatalogLanguage::Uk, 11 * DAY, "11 днів"),
-            (CatalogLanguage::Uk, WEEK, "1 тиждень"),
-            (CatalogLanguage::Uk, 2 * WEEK, "2 тижні"),
-            (CatalogLanguage::Uk, 5 * WEEK, "5 тижнів"),
-        ] {
+        #[rstest]
+        #[case::en_zero(CatalogLanguage::En, 0, "1 s")]
+        #[case::en_seconds(CatalogLanguage::En, 45, "45 s")]
+        #[case::en_seconds_not_whole_minute(CatalogLanguage::En, 90, "90 s")]
+        #[case::en_minutes(CatalogLanguage::En, 10 * MINUTE, "10 min")]
+        #[case::en_minutes_not_whole_hour(CatalogLanguage::En, 90 * MINUTE, "90 min")]
+        #[case::en_hour(CatalogLanguage::En, HOUR, "1 h")]
+        #[case::en_hours_not_whole_day(CatalogLanguage::En, 25 * HOUR, "25 h")]
+        #[case::en_day(CatalogLanguage::En, DAY, "1 day")]
+        #[case::en_days(CatalogLanguage::En, 2 * DAY, "2 days")]
+        #[case::en_week(CatalogLanguage::En, WEEK, "1 week")]
+        #[case::en_weeks(CatalogLanguage::En, 2 * WEEK, "2 weeks")]
+        #[case::en_days_not_whole_week(CatalogLanguage::En, 8 * DAY, "8 days")]
+        #[case::uk_seconds(CatalogLanguage::Uk, 45, "45 с")]
+        #[case::uk_minutes(CatalogLanguage::Uk, 10 * MINUTE, "10 хв")]
+        #[case::uk_hour(CatalogLanguage::Uk, HOUR, "1 год")]
+        #[case::uk_day_one(CatalogLanguage::Uk, DAY, "1 день")]
+        #[case::uk_days_few(CatalogLanguage::Uk, 2 * DAY, "2 дні")]
+        #[case::uk_days_many(CatalogLanguage::Uk, 5 * DAY, "5 днів")]
+        #[case::uk_days_eleven(CatalogLanguage::Uk, 11 * DAY, "11 днів")]
+        #[case::uk_week_one(CatalogLanguage::Uk, WEEK, "1 тиждень")]
+        #[case::uk_weeks_few(CatalogLanguage::Uk, 2 * WEEK, "2 тижні")]
+        #[case::uk_weeks_many(CatalogLanguage::Uk, 5 * WEEK, "5 тижнів")]
+        fn names_largest_unit_dividing_exactly(
+            #[case] language: CatalogLanguage,
+            #[case] seconds: i64,
+            #[case] expected: &str,
+        ) {
             install_thread_language(language, &[]);
-            assert_eq!(
-                unmarked(fmt_duration(seconds)),
-                expected,
-                "{language:?} {seconds}"
-            );
+
+            assert_eq!(unmarked(fmt_duration(seconds)), expected);
         }
     }
 }

@@ -593,6 +593,8 @@ pub fn icon_button(icon: Icon, palette: &ForgePalette) -> Button {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::palette::FORGE_DEFAULT as P;
 
@@ -628,137 +630,114 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rest_colors_resolve_per_variant() {
-        let cases: [(ButtonVariant, Slot, Slot, Slot); 5] = [
-            (
-                ButtonVariant::Primary,
-                Some((P.brand, 1.0)),
-                Some((P.shell, 1.0)),
-                None,
-            ),
-            (
-                ButtonVariant::Destructive,
-                Some((P.danger, 1.0)),
-                Some((P.shell, 1.0)),
-                None,
-            ),
-            (
-                ButtonVariant::Secondary,
-                None,
-                Some((P.text_secondary, 1.0)),
-                Some((P.border_regular, 1.0)),
-            ),
-            (
-                ButtonVariant::Ghost,
-                None,
-                Some((P.text_secondary, 1.0)),
-                Some((P.border_regular, 1.0)),
-            ),
-            (
-                ButtonVariant::Icon,
-                None,
-                Some((P.text_secondary, 1.0)),
-                None,
-            ),
-        ];
-        for (variant, fill, ink, border) in cases {
-            let c = variant.colors(&P);
-            assert_slot(c.fill, fill, &format!("{variant:?} rest fill"));
-            assert_slot(Some(c.text), ink, &format!("{variant:?} rest ink"));
-            assert_slot(c.border, border, &format!("{variant:?} rest border"));
-        }
-    }
+    mod button_colors {
+        use super::*;
 
-    #[test]
-    fn hover_colors_resolve_per_variant() {
-        let cases: [(ButtonVariant, Slot, Slot, Slot); 5] = [
-            (
-                ButtonVariant::Primary,
-                Some((P.brand, 0.92)),
-                Some((P.shell, 1.0)),
-                None,
-            ),
-            (
-                ButtonVariant::Destructive,
-                Some((P.danger, 0.92)),
-                Some((P.shell, 1.0)),
-                None,
-            ),
-            (
-                ButtonVariant::Secondary,
-                Some((P.border_regular, 0.06)),
-                Some((P.text_primary, 1.0)),
-                Some((P.border_regular, 1.0)),
-            ),
-            (
-                ButtonVariant::Ghost,
-                None,
-                Some((P.text_primary, 1.0)),
-                Some((P.border_input, 1.0)),
-            ),
-            (
-                ButtonVariant::Icon,
-                Some((P.brand, 0.08)),
-                Some((P.text_primary, 1.0)),
-                None,
-            ),
-        ];
-        for (variant, fill, ink, border) in cases {
+        #[rstest]
+        #[case::primary(ButtonVariant::Primary, Some((P.brand, 1.0)), Some((P.shell, 1.0)), None)]
+        #[case::destructive(
+            ButtonVariant::Destructive,
+            Some((P.danger, 1.0)),
+            Some((P.shell, 1.0)),
+            None
+        )]
+        #[case::secondary(
+            ButtonVariant::Secondary,
+            None,
+            Some((P.text_secondary, 1.0)),
+            Some((P.border_regular, 1.0))
+        )]
+        #[case::ghost(
+            ButtonVariant::Ghost,
+            None,
+            Some((P.text_secondary, 1.0)),
+            Some((P.border_regular, 1.0))
+        )]
+        #[case::icon(ButtonVariant::Icon, None, Some((P.text_secondary, 1.0)), None)]
+        fn rest_state_matches_variant(
+            #[case] variant: ButtonVariant,
+            #[case] fill: Slot,
+            #[case] ink: Slot,
+            #[case] border: Slot,
+        ) {
             let c = variant.colors(&P);
-            assert_slot(c.hover_fill, fill, &format!("{variant:?} hover fill"));
-            assert_slot(Some(c.hover_text), ink, &format!("{variant:?} hover ink"));
-            assert_slot(c.hover_border, border, &format!("{variant:?} hover border"));
-        }
-    }
 
-    #[test]
-    fn disabled_colors_resolve_per_variant() {
-        let cases: [(ButtonVariant, Slot, Slot, Slot); 5] = [
-            (
-                ButtonVariant::Primary,
-                Some((P.brand, 0.4)),
-                Some((P.shell, 0.5)),
-                None,
-            ),
-            (
-                ButtonVariant::Destructive,
-                Some((P.danger, 0.4)),
-                Some((P.shell, 0.5)),
-                None,
-            ),
-            (
-                ButtonVariant::Secondary,
-                None,
-                Some((P.text_secondary, 0.4)),
-                Some((P.border_regular, 0.4)),
-            ),
-            (
-                ButtonVariant::Ghost,
-                None,
-                Some((P.text_secondary, 0.4)),
-                Some((P.border_regular, 0.4)),
-            ),
-            (
-                ButtonVariant::Icon,
-                None,
-                Some((P.text_secondary, 0.4)),
-                None,
-            ),
-        ];
-        for (variant, fill, ink, border) in cases {
+            assert_slot(c.fill, fill, "fill");
+            assert_slot(Some(c.text), ink, "ink");
+            assert_slot(c.border, border, "border");
+        }
+
+        #[rstest]
+        #[case::primary(ButtonVariant::Primary, Some((P.brand, 0.92)), Some((P.shell, 1.0)), None)]
+        #[case::destructive(
+            ButtonVariant::Destructive,
+            Some((P.danger, 0.92)),
+            Some((P.shell, 1.0)),
+            None
+        )]
+        #[case::secondary(
+            ButtonVariant::Secondary,
+            Some((P.border_regular, 0.06)),
+            Some((P.text_primary, 1.0)),
+            Some((P.border_regular, 1.0))
+        )]
+        #[case::ghost(
+            ButtonVariant::Ghost,
+            None,
+            Some((P.text_primary, 1.0)),
+            Some((P.border_input, 1.0))
+        )]
+        #[case::icon(
+            ButtonVariant::Icon,
+            Some((P.brand, 0.08)),
+            Some((P.text_primary, 1.0)),
+            None
+        )]
+        fn hover_state_matches_variant(
+            #[case] variant: ButtonVariant,
+            #[case] fill: Slot,
+            #[case] ink: Slot,
+            #[case] border: Slot,
+        ) {
             let c = variant.colors(&P);
-            assert_slot(c.disabled_fill, fill, &format!("{variant:?} disabled fill"));
-            assert_slot(
-                Some(c.disabled_text),
-                ink,
-                &format!("{variant:?} disabled ink"),
-            );
-            assert_slot(
-                c.disabled_border,
-                border,
-                &format!("{variant:?} disabled border"),
-            );
+
+            assert_slot(c.hover_fill, fill, "fill");
+            assert_slot(Some(c.hover_text), ink, "ink");
+            assert_slot(c.hover_border, border, "border");
+        }
+
+        #[rstest]
+        #[case::primary(ButtonVariant::Primary, Some((P.brand, 0.4)), Some((P.shell, 0.5)), None)]
+        #[case::destructive(
+            ButtonVariant::Destructive,
+            Some((P.danger, 0.4)),
+            Some((P.shell, 0.5)),
+            None
+        )]
+        #[case::secondary(
+            ButtonVariant::Secondary,
+            None,
+            Some((P.text_secondary, 0.4)),
+            Some((P.border_regular, 0.4))
+        )]
+        #[case::ghost(
+            ButtonVariant::Ghost,
+            None,
+            Some((P.text_secondary, 0.4)),
+            Some((P.border_regular, 0.4))
+        )]
+        #[case::icon(ButtonVariant::Icon, None, Some((P.text_secondary, 0.4)), None)]
+        fn disabled_state_matches_variant(
+            #[case] variant: ButtonVariant,
+            #[case] fill: Slot,
+            #[case] ink: Slot,
+            #[case] border: Slot,
+        ) {
+            let c = variant.colors(&P);
+
+            assert_slot(c.disabled_fill, fill, "fill");
+            assert_slot(Some(c.disabled_text), ink, "ink");
+            assert_slot(c.disabled_border, border, "border");
         }
     }
 }

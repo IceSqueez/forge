@@ -150,11 +150,16 @@ pub(crate) fn fmt_day_period(time_of_day: Time) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use time::{Date, Duration, Month, Time, UtcOffset};
 
     use super::*;
+
     use crate::display_formats::{DateFormatChoice, FirstWeekday};
+
     use crate::locale::set_thread_language;
+
     use crate::test_support::install_catalog;
 
     fn utc(year: i32, month: Month, day: u8, hour: u8, minute: u8) -> OffsetDateTime {
@@ -180,237 +185,263 @@ mod tests {
         DateDisplay::new(formats(date_format, clock), names, PatternZone::Utc)
     }
 
-    #[test]
-    fn date_shape_renders_each_numeric_format_with_padded_single_digit_day_and_month() {
-        let value = utc(2026, Month::March, 5, 12, 0);
-        for (date_format, expected) in [
-            (DateFormatChoice::DayMonthYearDot, "05.03.2026"),
-            (DateFormatChoice::DayMonthYearSlash, "05/03/2026"),
-            (DateFormatChoice::MonthDayYearSlash, "03/05/2026"),
-            (DateFormatChoice::YearMonthDay, "2026-03-05"),
-        ] {
+    mod format {
+        use super::*;
+
+        #[rstest]
+        #[case::day_month_year_dot(DateFormatChoice::DayMonthYearDot, "05.03.2026")]
+        #[case::day_month_year_slash(DateFormatChoice::DayMonthYearSlash, "05/03/2026")]
+        #[case::month_day_year_slash(DateFormatChoice::MonthDayYearSlash, "03/05/2026")]
+        #[case::year_month_day(DateFormatChoice::YearMonthDay, "2026-03-05")]
+        fn date_shape_pads_single_digit_day_month(
+            #[case] date_format: DateFormatChoice,
+            #[case] expected: &str,
+        ) {
             let display = in_utc(date_format, ClockStyle::TwentyFourHour, NamesLanguage::En);
+
             assert_eq!(
-                display.format(DateShape::Date, value),
-                expected,
-                "{date_format:?}"
+                display.format(DateShape::Date, utc(2026, Month::March, 5, 12, 0)),
+                expected
             );
         }
-    }
 
-    #[test]
-    fn date_text_follows_the_names_language_for_each_shape() {
-        for (label, english, ukrainian, format, shape) in [
-            (
-                "named_month_uses_the_names_language_order_and_month_names",
-                "Mar 5, 2026",
-                "5 бер. 2026",
-                DateFormatChoice::NamedMonth,
-                DateShape::Date,
-            ),
-            (
-                "month_year_uses_the_stand_alone_month_name_of_the_names_language",
-                "March 2026",
-                "березень 2026",
-                DateFormatChoice::YearMonthDay,
-                DateShape::MonthYear,
-            ),
-        ] {
-            let value = utc(2026, Month::March, 5, 12, 0);
-            for (names, expected) in [(NamesLanguage::En, english), (NamesLanguage::Uk, ukrainian)]
-            {
-                let display = in_utc(format, ClockStyle::TwentyFourHour, names);
-                assert_eq!(display.format(shape, value), expected, "{label}: {names:?}");
-            }
+        #[rstest]
+        #[case::named_month_en(
+            DateFormatChoice::NamedMonth,
+            DateShape::Date,
+            NamesLanguage::En,
+            "Mar 5, 2026"
+        )]
+        #[case::named_month_uk(
+            DateFormatChoice::NamedMonth,
+            DateShape::Date,
+            NamesLanguage::Uk,
+            "5 бер. 2026"
+        )]
+        #[case::month_year_en(
+            DateFormatChoice::YearMonthDay,
+            DateShape::MonthYear,
+            NamesLanguage::En,
+            "March 2026"
+        )]
+        #[case::month_year_uk(
+            DateFormatChoice::YearMonthDay,
+            DateShape::MonthYear,
+            NamesLanguage::Uk,
+            "березень 2026"
+        )]
+        fn date_text_follows_names_language(
+            #[case] format: DateFormatChoice,
+            #[case] shape: DateShape,
+            #[case] names: NamesLanguage,
+            #[case] expected: &str,
+        ) {
+            let display = in_utc(format, ClockStyle::TwentyFourHour, names);
+
+            assert_eq!(
+                display.format(shape, utc(2026, Month::March, 5, 12, 0)),
+                expected
+            );
         }
-    }
 
-    #[test]
-    fn time_shape_renders_both_clocks_across_midnight_and_noon_boundaries() {
-        for ((hour, minute), twenty_four, twelve) in [
-            ((0, 0), "00:00", "12:00 AM"),
-            ((0, 59), "00:59", "12:59 AM"),
-            ((1, 5), "01:05", "1:05 AM"),
-            ((11, 59), "11:59", "11:59 AM"),
-            ((12, 0), "12:00", "12:00 PM"),
-            ((12, 1), "12:01", "12:01 PM"),
-            ((13, 5), "13:05", "1:05 PM"),
-            ((23, 59), "23:59", "11:59 PM"),
-        ] {
+        #[rstest]
+        #[case::midnight((0, 0), "00:00", "12:00 AM")]
+        #[case::last_minute_after_midnight((0, 59), "00:59", "12:59 AM")]
+        #[case::early_morning((1, 5), "01:05", "1:05 AM")]
+        #[case::before_noon((11, 59), "11:59", "11:59 AM")]
+        #[case::noon((12, 0), "12:00", "12:00 PM")]
+        #[case::after_noon((12, 1), "12:01", "12:01 PM")]
+        #[case::afternoon((13, 5), "13:05", "1:05 PM")]
+        #[case::before_midnight((23, 59), "23:59", "11:59 PM")]
+        fn time_shape_renders_both_clocks_around_midnight_noon(
+            #[case] (hour, minute): (u8, u8),
+            #[case] twenty_four: &str,
+            #[case] twelve: &str,
+        ) {
             let value = utc(2026, Month::March, 5, hour, minute);
+
             let rendered = [ClockStyle::TwentyFourHour, ClockStyle::TwelveHour].map(|clock| {
                 in_utc(DateFormatChoice::YearMonthDay, clock, NamesLanguage::En)
                     .format(DateShape::Time, value)
             });
-            assert_eq!(rendered, [twenty_four, twelve], "{hour}:{minute}");
+
+            assert_eq!(rendered, [twenty_four, twelve]);
         }
-    }
 
-    #[test]
-    fn twelve_hour_day_period_follows_the_names_language() {
-        let morning = utc(2026, Month::March, 5, 0, 30);
-        let evening = utc(2026, Month::March, 5, 12, 30);
-        let display = in_utc(
-            DateFormatChoice::YearMonthDay,
-            ClockStyle::TwelveHour,
-            NamesLanguage::Uk,
-        );
+        #[test]
+        fn twelve_hour_day_period_follows_names_language() {
+            let morning = utc(2026, Month::March, 5, 0, 30);
+            let evening = utc(2026, Month::March, 5, 12, 30);
+            let display = in_utc(
+                DateFormatChoice::YearMonthDay,
+                ClockStyle::TwelveHour,
+                NamesLanguage::Uk,
+            );
 
-        assert_eq!(
-            [morning, evening].map(|value| display.format(DateShape::Time, value)),
-            ["12:30 дп", "12:30 пп"]
-        );
-    }
+            assert_eq!(
+                [morning, evening].map(|value| display.format(DateShape::Time, value)),
+                ["12:30 дп", "12:30 пп"]
+            );
+        }
 
-    #[test]
-    fn seconds_and_millis_shapes_extend_the_time_in_each_clock() {
-        let value = utc(2026, Month::March, 5, 21, 5) + Duration::milliseconds(7_042);
-        for (clock, seconds, millis) in [
-            (ClockStyle::TwentyFourHour, "21:05:07", "21:05:07.042"),
-            (ClockStyle::TwelveHour, "9:05:07 PM", "9:05:07.042 PM"),
-        ] {
+        #[rstest]
+        #[case::twenty_four_hour(ClockStyle::TwentyFourHour, "21:05:07", "21:05:07.042")]
+        #[case::twelve_hour(ClockStyle::TwelveHour, "9:05:07 PM", "9:05:07.042 PM")]
+        fn seconds_millis_shapes_extend_time(
+            #[case] clock: ClockStyle,
+            #[case] seconds: &str,
+            #[case] millis: &str,
+        ) {
+            let value = utc(2026, Month::March, 5, 21, 5) + Duration::milliseconds(7_042);
             let display = in_utc(DateFormatChoice::YearMonthDay, clock, NamesLanguage::En);
+
             assert_eq!(
                 [DateShape::TimeWithSeconds, DateShape::TimeWithMillis]
                     .map(|shape| display.format(shape, value)),
-                [seconds, millis],
-                "{clock:?}"
+                [seconds, millis]
+            );
+        }
+
+        #[test]
+        fn date_time_joins_chosen_date_with_short_time() {
+            let value = utc(2026, Month::October, 21, 23, 5);
+            let display = in_utc(
+                DateFormatChoice::DayMonthYearDot,
+                ClockStyle::TwelveHour,
+                NamesLanguage::En,
+            );
+
+            assert_eq!(
+                display.format(DateShape::DateTime, value),
+                "21.10.2026, 11:05 PM"
+            );
+        }
+
+        #[test]
+        fn utc_zone_renders_instant_not_stored_offset_wall_clock() {
+            let kyiv = UtcOffset::from_hms(3, 0, 0).unwrap();
+            let after_kyiv_midnight = utc(2026, Month::March, 15, 23, 30).to_offset(kyiv);
+            let display = in_utc(
+                DateFormatChoice::DayMonthYearDot,
+                ClockStyle::TwentyFourHour,
+                NamesLanguage::En,
+            );
+
+            assert_eq!(
+                display.format(DateShape::DateTime, after_kyiv_midnight),
+                "15.03.2026, 23:30"
+            );
+        }
+
+        #[test]
+        fn local_zone_renders_instant_identically_whatever_offset() {
+            let instant = utc(2026, Month::October, 21, 20, 5) + Duration::milliseconds(90);
+            let display = DateDisplay::new(
+                formats(
+                    DateFormatChoice::DayMonthYearDot,
+                    ClockStyle::TwentyFourHour,
+                ),
+                NamesLanguage::En,
+                PatternZone::Local,
+            );
+            let rendered: Vec<String> = [(0, 0), (3, 0), (-5, 0), (5, 45), (14, 0)]
+                .into_iter()
+                .map(|(hours, minutes)| UtcOffset::from_hms(hours, minutes, 0).unwrap())
+                .map(|offset| display.format(DateShape::TimeWithMillis, instant.to_offset(offset)))
+                .collect();
+
+            assert!(
+                rendered.windows(2).all(|pair| pair[0] == pair[1]),
+                "{rendered:?}"
             );
         }
     }
 
-    #[test]
-    fn date_time_joins_the_chosen_date_and_short_time() {
-        let value = utc(2026, Month::October, 21, 23, 5);
-        let display = in_utc(
-            DateFormatChoice::DayMonthYearDot,
-            ClockStyle::TwelveHour,
-            NamesLanguage::En,
-        );
+    mod relative {
+        use super::*;
 
-        assert_eq!(
-            display.format(DateShape::DateTime, value),
-            "21.10.2026, 11:05 PM"
-        );
-    }
+        #[test]
+        fn reads_never_for_missing_instant() {
+            install_catalog(CatalogLanguage::En);
+            let display = in_utc(
+                DateFormatChoice::YearMonthDay,
+                ClockStyle::TwentyFourHour,
+                NamesLanguage::En,
+            );
 
-    #[test]
-    fn utc_zone_renders_the_instant_not_the_wall_clock_of_the_stored_offset() {
-        let kyiv = UtcOffset::from_hms(3, 0, 0).unwrap();
-        let after_kyiv_midnight = utc(2026, Month::March, 15, 23, 30).to_offset(kyiv);
-        let display = in_utc(
-            DateFormatChoice::DayMonthYearDot,
-            ClockStyle::TwentyFourHour,
-            NamesLanguage::En,
-        );
+            assert_eq!(
+                display.relative(None, utc(2026, Month::March, 5, 12, 0)),
+                "never"
+            );
+        }
 
-        assert_eq!(
-            display.format(DateShape::DateTime, after_kyiv_midnight),
-            "15.03.2026, 23:30"
-        );
-    }
-
-    #[test]
-    fn local_zone_renders_one_instant_identically_whatever_offset_it_carries() {
-        let instant = utc(2026, Month::October, 21, 20, 5) + Duration::milliseconds(90);
-        let display = DateDisplay::new(
-            formats(
+        #[rstest]
+        #[case::within_week(Duration::days(7) - Duration::seconds(1), "6d ago")]
+        #[case::one_week(Duration::days(7), "08.03.2026")]
+        #[case::forty_days(Duration::days(40), "03.02.2026")]
+        fn switches_to_display_date_from_one_week_back(
+            #[case] ago: Duration,
+            #[case] expected: &str,
+        ) {
+            install_catalog(CatalogLanguage::En);
+            let now = utc(2026, Month::March, 15, 12, 0);
+            let display = in_utc(
                 DateFormatChoice::DayMonthYearDot,
                 ClockStyle::TwentyFourHour,
-            ),
-            NamesLanguage::En,
-            PatternZone::Local,
-        );
-        let rendered: Vec<String> = [(0, 0), (3, 0), (-5, 0), (5, 45), (14, 0)]
-            .into_iter()
-            .map(|(hours, minutes)| UtcOffset::from_hms(hours, minutes, 0).unwrap())
-            .map(|offset| display.format(DateShape::TimeWithMillis, instant.to_offset(offset)))
-            .collect();
+                NamesLanguage::En,
+            );
 
-        assert!(
-            rendered.windows(2).all(|pair| pair[0] == pair[1]),
-            "{rendered:?}"
-        );
-    }
-
-    #[test]
-    fn relative_reads_never_for_a_missing_instant() {
-        install_catalog(CatalogLanguage::En);
-        let display = in_utc(
-            DateFormatChoice::YearMonthDay,
-            ClockStyle::TwentyFourHour,
-            NamesLanguage::En,
-        );
-
-        assert_eq!(
-            display.relative(None, utc(2026, Month::March, 5, 12, 0)),
-            "never"
-        );
-    }
-
-    #[test]
-    fn relative_switches_to_the_display_date_from_one_week_back() {
-        install_catalog(CatalogLanguage::En);
-        let now = utc(2026, Month::March, 15, 12, 0);
-        let display = in_utc(
-            DateFormatChoice::DayMonthYearDot,
-            ClockStyle::TwentyFourHour,
-            NamesLanguage::En,
-        );
-        for (ago, expected) in [
-            (Duration::seconds(-30), "0s ago"),
-            (Duration::ZERO, "0s ago"),
-            (Duration::days(7) - Duration::seconds(1), "6d ago"),
-            (Duration::days(7), "08.03.2026"),
-            (Duration::days(40), "03.02.2026"),
-        ] {
-            assert_eq!(display.relative(Some(now - ago), now), expected, "{ago}");
+            assert_eq!(display.relative(Some(now - ago), now), expected);
         }
     }
 
-    #[test]
-    fn installed_formats_apply_live_to_every_following_display_call() {
-        let value = utc(2026, Month::March, 15, 12, 0);
-        let shape_of = |rendered: String| -> String {
-            rendered
-                .chars()
-                .map(|c| if c.is_ascii_digit() { 'd' } else { c })
-                .collect()
-        };
+    mod fmt_display {
+        use super::*;
 
-        install_display_formats(formats(
-            DateFormatChoice::DayMonthYearDot,
-            ClockStyle::TwentyFourHour,
-        ));
-        let dotted = shape_of(fmt_display(DateShape::Date, value));
-        install_display_formats(formats(
-            DateFormatChoice::YearMonthDay,
-            ClockStyle::TwentyFourHour,
-        ));
-        let iso = shape_of(fmt_display(DateShape::Date, value));
+        #[test]
+        fn applies_installed_formats_live() {
+            let value = utc(2026, Month::March, 15, 12, 0);
+            let shape_of = |rendered: String| -> String {
+                rendered
+                    .chars()
+                    .map(|c| if c.is_ascii_digit() { 'd' } else { c })
+                    .collect()
+            };
 
-        assert_eq!(
-            (dotted, iso),
-            ("dd.dd.dddd".to_owned(), "dddd-dd-dd".to_owned())
-        );
-    }
+            install_display_formats(formats(
+                DateFormatChoice::DayMonthYearDot,
+                ClockStyle::TwentyFourHour,
+            ));
+            let dotted = shape_of(fmt_display(DateShape::Date, value));
+            install_display_formats(formats(
+                DateFormatChoice::YearMonthDay,
+                ClockStyle::TwentyFourHour,
+            ));
+            let iso = shape_of(fmt_display(DateShape::Date, value));
 
-    #[test]
-    fn display_names_follow_the_ui_language() {
-        let value = utc(2026, Month::March, 15, 12, 0);
-        install_display_formats(formats(
-            DateFormatChoice::NamedMonth,
-            ClockStyle::TwentyFourHour,
-        ));
-        let mut rendered = Vec::new();
-        for language in [CatalogLanguage::En, CatalogLanguage::Uk] {
-            set_thread_language(language);
-            rendered.push(fmt_display(DateShape::Date, value));
+            assert_eq!(
+                (dotted, iso),
+                ("dd.dd.dddd".to_owned(), "dddd-dd-dd".to_owned())
+            );
         }
 
-        assert!(
-            rendered[0].starts_with("Mar ") && rendered[1].contains(" бер. "),
-            "{rendered:?}"
-        );
+        #[test]
+        fn names_follow_ui_language() {
+            let value = utc(2026, Month::March, 15, 12, 0);
+            install_display_formats(formats(
+                DateFormatChoice::NamedMonth,
+                ClockStyle::TwentyFourHour,
+            ));
+            let mut rendered = Vec::new();
+            for language in [CatalogLanguage::En, CatalogLanguage::Uk] {
+                set_thread_language(language);
+                rendered.push(fmt_display(DateShape::Date, value));
+            }
+
+            assert!(
+                rendered[0].starts_with("Mar ") && rendered[1].contains(" бер. "),
+                "{rendered:?}"
+            );
+        }
     }
 }

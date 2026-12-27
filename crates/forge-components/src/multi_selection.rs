@@ -115,7 +115,11 @@ impl<Id: Copy + Eq + Hash> MultiSelection<Id> {
 
 #[cfg(test)]
 mod tests {
+    use gpui::App;
+    use rstest::rstest;
+
     use super::*;
+    use crate::test_support::in_test_app;
 
     const ROWS: [u32; 6] = [1, 2, 3, 4, 5, 6];
 
@@ -125,144 +129,144 @@ mod tests {
         marked
     }
 
-    #[gpui::test]
-    fn modifiers_map_to_gestures_with_shift_winning_over_the_secondary_key(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(|cx| {
-            let shift_and_secondary = Modifiers {
-                shift: true,
-                ..Modifiers::secondary_key(cx)
-            };
-            let alt = Modifiers {
-                alt: true,
-                ..Modifiers::none()
-            };
-            for (modifiers, expected, case) in [
-                (Modifiers::none(), SelectGesture::Single, "none"),
-                (Modifiers::shift(), SelectGesture::Range, "shift"),
-                (
-                    Modifiers::secondary_key(cx),
-                    SelectGesture::Toggle,
-                    "secondary",
-                ),
-                (
-                    shift_and_secondary,
-                    SelectGesture::Range,
-                    "shift + secondary",
-                ),
-                (alt, SelectGesture::Single, "alt"),
-            ] {
-                assert_eq!(
-                    SelectGesture::from_modifiers(&modifiers, cx),
-                    expected,
-                    "{case}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn toggle_adds_an_unmarked_row_and_removes_a_marked_one() {
+    fn bulk_of_first_two() -> MultiSelection<u32> {
         let mut marked = marked_from(1);
-
-        marked.apply(3, SelectGesture::Toggle, &ROWS);
-        let added = marked.ids().to_vec();
-        marked.apply(1, SelectGesture::Toggle, &ROWS);
-
-        assert_eq!((added, marked.ids().to_vec()), (vec![1, 3], vec![3]));
-    }
-
-    #[test]
-    fn toggling_the_only_marked_row_off_leaves_nothing_marked() {
-        let mut marked = marked_from(2);
-
         marked.apply(2, SelectGesture::Toggle, &ROWS);
-
-        assert!(marked.is_empty());
+        marked
     }
 
-    #[test]
-    fn a_range_after_a_toggle_starts_at_the_toggled_row() {
-        let mut marked = marked_from(1);
-        marked.apply(3, SelectGesture::Toggle, &ROWS);
+    mod select_gesture {
+        use super::*;
 
-        marked.apply(5, SelectGesture::Range, &ROWS);
+        #[rstest]
+        #[case::none(|_: &App| Modifiers::none(), SelectGesture::Single)]
+        #[case::shift(|_: &App| Modifiers::shift(), SelectGesture::Range)]
+        #[case::secondary(|cx: &App| Modifiers::secondary_key(cx), SelectGesture::Toggle)]
+        #[case::shift_with_secondary(
+            |cx: &App| Modifiers { shift: true, ..Modifiers::secondary_key(cx) },
+            SelectGesture::Range
+        )]
+        #[case::alt(|_: &App| Modifiers { alt: true, ..Modifiers::none() }, SelectGesture::Single)]
+        fn follows_modifiers_with_shift_winning(
+            #[case] modifiers: fn(&App) -> Modifiers,
+            #[case] expected: SelectGesture,
+        ) {
+            in_test_app(move |cx| {
+                let gesture = cx.update(|cx| SelectGesture::from_modifiers(&modifiers(cx), cx));
 
-        assert_eq!(marked.ids(), [3, 4, 5]);
+                assert_eq!(gesture, expected);
+            });
+        }
     }
 
-    #[test]
-    fn a_range_covers_anchor_to_target_in_either_direction() {
-        for (anchor, target, expected) in [
-            (2, 4, vec![2, 3, 4]),
-            (4, 2, vec![2, 3, 4]),
-            (3, 3, vec![3]),
-            (1, 6, ROWS.to_vec()),
-        ] {
+    mod toggle {
+        use super::*;
+
+        #[test]
+        fn adds_unmarked_row() {
+            let mut marked = marked_from(1);
+
+            marked.apply(3, SelectGesture::Toggle, &ROWS);
+
+            assert_eq!(marked.ids(), [1, 3]);
+        }
+
+        #[test]
+        fn removes_marked_row() {
+            let mut marked = marked_from(1);
+            marked.apply(3, SelectGesture::Toggle, &ROWS);
+
+            marked.apply(1, SelectGesture::Toggle, &ROWS);
+
+            assert_eq!(marked.ids(), [3]);
+        }
+
+        #[test]
+        fn leaves_nothing_marked_when_only_row_toggled_off() {
+            let mut marked = marked_from(2);
+
+            marked.apply(2, SelectGesture::Toggle, &ROWS);
+
+            assert!(marked.is_empty());
+        }
+    }
+
+    mod range {
+        use super::*;
+
+        #[test]
+        fn starts_at_row_toggled_last() {
+            let mut marked = marked_from(1);
+            marked.apply(3, SelectGesture::Toggle, &ROWS);
+
+            marked.apply(5, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [3, 4, 5]);
+        }
+
+        #[rstest]
+        #[case::forward(2, 4, vec![2, 3, 4])]
+        #[case::backward(4, 2, vec![2, 3, 4])]
+        #[case::same_row(3, 3, vec![3])]
+        #[case::whole_list(1, 6, ROWS.to_vec())]
+        fn covers_anchor_to_target_in_either_direction(
+            #[case] anchor: u32,
+            #[case] target: u32,
+            #[case] expected: Vec<u32>,
+        ) {
             let mut marked = marked_from(anchor);
 
             marked.apply(target, SelectGesture::Range, &ROWS);
 
-            assert_eq!(marked.ids(), expected, "{anchor} -> {target}");
+            assert_eq!(marked.ids(), expected);
+        }
+
+        #[test]
+        fn spans_only_visible_rows_from_anchor_to_target() {
+            let visible = [1, 3, 5, 6];
+            let mut marked = marked_from(1);
+
+            marked.apply(5, SelectGesture::Range, &visible);
+
+            assert_eq!(marked.ids(), [1, 3, 5]);
+        }
+
+        #[test]
+        fn replaces_marked_rows_instead_of_adding_to_them() {
+            let mut marked = marked_from(6);
+            marked.apply(2, SelectGesture::Toggle, &ROWS);
+
+            marked.apply(3, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [2, 3]);
+        }
+
+        #[test]
+        fn repeated_ranges_measure_from_same_anchor() {
+            let mut marked = marked_from(2);
+            marked.apply(5, SelectGesture::Range, &ROWS);
+
+            marked.apply(1, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [1, 2]);
+        }
+
+        #[rstest]
+        #[case::never_anchored(MultiSelection::default(), 4)]
+        #[case::anchor_not_visible(marked_from(9), 4)]
+        #[case::target_not_visible(marked_from(1), 9)]
+        fn marks_only_target_without_usable_span(
+            #[case] mut marked: MultiSelection<u32>,
+            #[case] target: u32,
+        ) {
+            marked.apply(target, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [target]);
         }
     }
 
     #[test]
-    fn a_range_spans_only_the_visible_rows_between_anchor_and_target() {
-        let visible = [1, 3, 5, 6];
-        let mut marked = marked_from(1);
-
-        marked.apply(5, SelectGesture::Range, &visible);
-
-        assert_eq!(marked.ids(), [1, 3, 5]);
-    }
-
-    #[test]
-    fn a_range_replaces_the_marked_rows_instead_of_adding_to_them() {
-        let mut marked = marked_from(6);
-        marked.apply(2, SelectGesture::Toggle, &ROWS);
-
-        marked.apply(3, SelectGesture::Range, &ROWS);
-
-        assert_eq!(marked.ids(), [2, 3]);
-    }
-
-    #[test]
-    fn repeated_ranges_keep_measuring_from_the_same_anchor() {
-        let mut marked = marked_from(2);
-        marked.apply(5, SelectGesture::Range, &ROWS);
-
-        marked.apply(1, SelectGesture::Range, &ROWS);
-
-        assert_eq!(marked.ids(), [1, 2]);
-    }
-
-    #[test]
-    fn a_range_without_a_usable_anchor_marks_only_the_target() {
-        let mut never_anchored = MultiSelection::default();
-        let mut anchor_off_screen = marked_from(9);
-        for (marked, case) in [
-            (&mut never_anchored, "no anchor"),
-            (&mut anchor_off_screen, "anchor not visible"),
-        ] {
-            marked.apply(4, SelectGesture::Range, &ROWS);
-
-            assert_eq!(marked.ids(), [4], "{case}");
-        }
-    }
-
-    #[test]
-    fn a_range_target_that_is_not_visible_marks_only_the_target() {
-        let mut marked = marked_from(1);
-
-        marked.apply(9, SelectGesture::Range, &ROWS);
-
-        assert_eq!(marked.ids(), [9]);
-    }
-
-    #[test]
-    fn a_single_gesture_replaces_a_bulk_selection_with_the_clicked_row() {
+    fn single_gesture_replaces_bulk_selection_with_clicked_row() {
         let mut marked = marked_from(1);
         marked.apply(4, SelectGesture::Range, &ROWS);
 
@@ -271,40 +275,44 @@ mod tests {
         assert_eq!(marked.ids(), [6]);
     }
 
-    #[test]
-    fn retain_visible_drops_the_hidden_rows_and_keeps_the_order_of_the_rest() {
-        let mut marked = marked_from(1);
-        marked.apply(5, SelectGesture::Range, &ROWS);
+    mod retain_visible {
+        use super::*;
 
-        marked.retain_visible(&[5, 3, 1]);
+        #[test]
+        fn drops_hidden_rows_keeping_order_of_rest() {
+            let mut marked = marked_from(1);
+            marked.apply(5, SelectGesture::Range, &ROWS);
 
-        assert_eq!(marked.ids(), [1, 3, 5]);
+            marked.retain_visible(&[5, 3, 1]);
+
+            assert_eq!(marked.ids(), [1, 3, 5]);
+        }
+
+        #[test]
+        fn forgets_hidden_anchor_so_next_range_starts_fresh() {
+            let mut marked = marked_from(2);
+            marked.apply(4, SelectGesture::Toggle, &ROWS);
+
+            marked.retain_visible(&[1, 2, 3, 5, 6]);
+            marked.apply(6, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [6]);
+        }
+
+        #[test]
+        fn keeps_visible_anchor() {
+            let mut marked = marked_from(2);
+            marked.apply(5, SelectGesture::Toggle, &ROWS);
+
+            marked.retain_visible(&[2, 3, 4, 5]);
+            marked.apply(3, SelectGesture::Range, &ROWS);
+
+            assert_eq!(marked.ids(), [3, 4, 5]);
+        }
     }
 
     #[test]
-    fn retain_visible_forgets_a_hidden_anchor_so_the_next_range_starts_fresh() {
-        let mut marked = marked_from(2);
-        marked.apply(4, SelectGesture::Toggle, &ROWS);
-
-        marked.retain_visible(&[1, 2, 3, 5, 6]);
-        marked.apply(6, SelectGesture::Range, &ROWS);
-
-        assert_eq!(marked.ids(), [6]);
-    }
-
-    #[test]
-    fn retain_visible_keeps_a_visible_anchor() {
-        let mut marked = marked_from(2);
-        marked.apply(5, SelectGesture::Toggle, &ROWS);
-
-        marked.retain_visible(&[2, 3, 4, 5]);
-        marked.apply(3, SelectGesture::Range, &ROWS);
-
-        assert_eq!(marked.ids(), [3, 4, 5]);
-    }
-
-    #[test]
-    fn clear_forgets_the_anchor_too() {
+    fn clear_forgets_anchor_too() {
         let mut marked = marked_from(2);
 
         marked.clear();
@@ -313,31 +321,31 @@ mod tests {
         assert_eq!(marked.ids(), [4]);
     }
 
-    #[test]
-    fn a_selection_is_bulk_from_two_marked_rows() {
-        let mut marked = MultiSelection::default();
-        let mut seen = vec![marked.is_bulk()];
-        for id in [1, 2, 3] {
-            marked.apply(id, SelectGesture::Toggle, &ROWS);
-            seen.push(marked.is_bulk());
+    mod bulk {
+        use super::*;
+
+        #[test]
+        fn starts_at_two_marked_rows() {
+            let mut marked = MultiSelection::default();
+            let mut seen = vec![marked.is_bulk()];
+            for id in [1, 2, 3] {
+                marked.apply(id, SelectGesture::Toggle, &ROWS);
+                seen.push(marked.is_bulk());
+            }
+
+            assert_eq!(seen, [false, false, true, true]);
         }
 
-        assert_eq!(seen, [false, false, true, true]);
-    }
-
-    #[test]
-    fn bulk_contains_holds_only_for_members_of_a_bulk_selection() {
-        let single = marked_from(1);
-        let mut bulk = marked_from(1);
-        bulk.apply(2, SelectGesture::Toggle, &ROWS);
-
-        assert_eq!(
-            (
-                single.bulk_contains(&1),
-                bulk.bulk_contains(&1),
-                bulk.bulk_contains(&3)
-            ),
-            (false, true, false)
-        );
+        #[rstest]
+        #[case::single_selection_member(marked_from(1), 1, false)]
+        #[case::bulk_member(bulk_of_first_two(), 1, true)]
+        #[case::bulk_non_member(bulk_of_first_two(), 3, false)]
+        fn contains_only_members_of_bulk_selection(
+            #[case] marked: MultiSelection<u32>,
+            #[case] id: u32,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(marked.bulk_contains(&id), expected);
+        }
     }
 }

@@ -643,16 +643,18 @@ pub(crate) use forward_input_handler;
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::highlight::Language;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
     use crate::text_drag::ScrollAxis;
     use crate::{CodeEditor, TextArea, TextInput};
     use gpui::{Render, TestAppContext, point};
 
-    trait Harness: TextEditor + EntityInputHandler + Render + Sized + 'static {
-        const NAME: &'static str;
+    type Scenario = fn(&mut TestAppContext);
 
+    trait Harness: TextEditor + EntityInputHandler + Render + Sized + 'static {
         fn fresh(cx: &mut Context<Self>) -> Self;
 
         fn load(&mut self, content: &str, cx: &mut Context<Self>);
@@ -666,8 +668,6 @@ mod tests {
     }
 
     impl Harness for TextInput {
-        const NAME: &'static str = "text input";
-
         fn fresh(cx: &mut Context<Self>) -> Self {
             TextInput::new("placeholder", cx)
         }
@@ -682,8 +682,6 @@ mod tests {
     }
 
     impl Harness for TextArea {
-        const NAME: &'static str = "text area";
-
         fn fresh(cx: &mut Context<Self>) -> Self {
             TextArea::new("placeholder", cx)
         }
@@ -694,8 +692,6 @@ mod tests {
     }
 
     impl Harness for CodeEditor {
-        const NAME: &'static str = "code editor";
-
         fn fresh(cx: &mut Context<Self>) -> Self {
             CodeEditor::new(Language::Rhai, "placeholder", cx)
         }
@@ -739,160 +735,6 @@ mod tests {
             .unwrap()
     }
 
-    fn start_drag_at<T: Harness>(editor: &mut T, offset: usize, cx: &mut Context<T>) {
-        editor.move_to(offset, cx);
-        editor.motion().drag_selecting = true;
-    }
-
-    fn past_start(viewport: DragViewport) -> Point<Pixels> {
-        let center = viewport.bounds.center();
-        match viewport.axis {
-            ScrollAxis::Horizontal => point(viewport.bounds.left() - POINTER_OUTSIDE, center.y),
-            ScrollAxis::Vertical => point(center.x, viewport.bounds.top() - POINTER_OUTSIDE),
-        }
-    }
-
-    fn past_end(viewport: DragViewport) -> Point<Pixels> {
-        let center = viewport.bounds.center();
-        match viewport.axis {
-            ScrollAxis::Horizontal => point(viewport.bounds.right() + POINTER_OUTSIDE, center.y),
-            ScrollAxis::Vertical => point(center.x, viewport.bounds.bottom() + POINTER_OUTSIDE),
-        }
-    }
-
-    fn pointer_past_a_fitting_document<T: Harness>(cx: &mut TestAppContext) {
-        let selections = on_painted::<T, _>(cx, "abc def", |editor, cx| {
-            let viewport = editor.drag_viewport().expect("the field was painted");
-            start_drag_at(editor, 3, cx);
-            editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
-            let to_end = editor.buffer().selected_range().clone();
-            editor.drag_pointer_moved(past_start(viewport), Some(MouseButton::Left), cx);
-            let to_start = editor.buffer().selected_range().clone();
-            (to_end, to_start)
-        });
-
-        assert_eq!(selections, (3..7, 0..3), "{}", T::NAME);
-    }
-
-    #[gpui::test]
-    fn a_pointer_past_a_fitting_document_selects_up_to_that_edge(cx: &mut TestAppContext) {
-        pointer_past_a_fitting_document::<TextInput>(cx);
-        pointer_past_a_fitting_document::<TextArea>(cx);
-        pointer_past_a_fitting_document::<CodeEditor>(cx);
-    }
-
-    fn drag_outside_scrolls_to_the_end<T: Harness>(cx: &mut TestAppContext) {
-        let content = T::overflowing();
-        let (armed, ticks, settled, selected, ticker_left) =
-            on_painted::<T, _>(cx, &content, |editor, cx| {
-                start_drag_at(editor, 0, cx);
-                editor.set_drag_scroll(px(0.0));
-                let viewport = editor.drag_viewport().expect("the field was painted");
-                editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
-                let armed = editor.motion().drag_ticker.is_some();
-                let mut ticks = 0;
-                while editor.tick_drag_scroll(cx) && ticks < TICK_HANG_GUARD {
-                    ticks += 1;
-                }
-                (
-                    armed,
-                    ticks,
-                    editor.drag_viewport().expect("the field was painted"),
-                    editor.buffer().selected_range().clone(),
-                    editor.motion().drag_ticker.is_some(),
-                )
-            });
-
-        assert!(armed, "{}: no ticker", T::NAME);
-        assert!(ticks > 1, "{}: scrolled in {ticks} ticks", T::NAME);
-        assert_eq!(settled.scroll, settled.max_scroll, "{}", T::NAME);
-        assert_eq!(selected, 0..content.len(), "{}", T::NAME);
-        assert!(!ticker_left, "{}: ticker outlived the scroll", T::NAME);
-    }
-
-    #[gpui::test]
-    fn a_held_pointer_past_the_field_scrolls_to_the_end_and_selects_everything(
-        cx: &mut TestAppContext,
-    ) {
-        drag_outside_scrolls_to_the_end::<TextInput>(cx);
-        drag_outside_scrolls_to_the_end::<TextArea>(cx);
-        drag_outside_scrolls_to_the_end::<CodeEditor>(cx);
-    }
-
-    fn pointer_inside_arms_no_ticker<T: Harness>(cx: &mut TestAppContext) {
-        let content = T::overflowing();
-        let armed = on_painted::<T, _>(cx, &content, |editor, cx| {
-            let viewport = editor.drag_viewport().expect("the field was painted");
-            start_drag_at(editor, 0, cx);
-            editor.drag_pointer_moved(viewport.bounds.center(), Some(MouseButton::Left), cx);
-            editor.motion().drag_ticker.is_some()
-        });
-
-        assert!(!armed, "{}", T::NAME);
-    }
-
-    #[gpui::test]
-    fn a_pointer_in_the_middle_of_the_field_starts_no_scrolling(cx: &mut TestAppContext) {
-        pointer_inside_arms_no_ticker::<TextInput>(cx);
-        pointer_inside_arms_no_ticker::<TextArea>(cx);
-        pointer_inside_arms_no_ticker::<CodeEditor>(cx);
-    }
-
-    fn released_button_ends_the_drag<T: Harness>(cx: &mut TestAppContext) {
-        let content = T::overflowing();
-        let (selecting, pointer, ticker, selection_kept) =
-            on_painted::<T, _>(cx, &content, |editor, cx| {
-                let viewport = editor.drag_viewport().expect("the field was painted");
-                start_drag_at(editor, 0, cx);
-                editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
-                let held = editor.buffer().selected_range().clone();
-                editor.drag_pointer_moved(viewport.bounds.center(), None, cx);
-                let selection_kept = editor.buffer().selected_range() == &held;
-                let motion = editor.motion();
-                (
-                    motion.drag_selecting,
-                    motion.drag_pointer,
-                    motion.drag_ticker.is_some(),
-                    selection_kept,
-                )
-            });
-
-        assert!(!selecting, "{}", T::NAME);
-        assert_eq!(pointer, None, "{}", T::NAME);
-        assert!(!ticker, "{}", T::NAME);
-        assert!(selection_kept, "{}", T::NAME);
-    }
-
-    #[gpui::test]
-    fn a_button_released_outside_the_window_ends_the_drag_on_the_next_move(
-        cx: &mut TestAppContext,
-    ) {
-        released_button_ends_the_drag::<TextInput>(cx);
-        released_button_ends_the_drag::<TextArea>(cx);
-        released_button_ends_the_drag::<CodeEditor>(cx);
-    }
-
-    fn move_without_drag_is_ignored<T: Harness>(cx: &mut TestAppContext) {
-        let (selected, pointer) = on_painted::<T, _>(cx, "abc def", |editor, cx| {
-            let viewport = editor.drag_viewport().expect("the field was painted");
-            editor.move_to(3, cx);
-            editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
-            (
-                editor.buffer().selected_range().clone(),
-                editor.motion().drag_pointer,
-            )
-        });
-
-        assert_eq!((selected, pointer), (3..3, None), "{}", T::NAME);
-    }
-
-    #[gpui::test]
-    fn a_move_with_no_drag_started_leaves_the_selection_alone(cx: &mut TestAppContext) {
-        move_without_drag_is_ignored::<TextInput>(cx);
-        move_without_drag_is_ignored::<TextArea>(cx);
-        move_without_drag_is_ignored::<CodeEditor>(cx);
-    }
-
     #[derive(Debug, PartialEq)]
     struct Shape {
         text: String,
@@ -909,215 +751,434 @@ mod tests {
         }
     }
 
-    fn selection_is_sound(shape: &Shape) -> bool {
-        let Shape { text, selected, .. } = shape;
-        selected.start <= selected.end
-            && selected.end <= text.len()
-            && text.is_char_boundary(selected.start)
-            && text.is_char_boundary(selected.end)
+    mod insert_text {
+        use super::*;
+
+        fn lands_at_caret<T: Harness>(cx: &mut TestAppContext) {
+            let got = on::<T, _>(cx, "abcd", |editor, _window, cx| {
+                editor.move_to(3, cx);
+                editor.insert_text("%x%", cx);
+                shape(editor)
+            });
+
+            assert_eq!(
+                got,
+                Shape {
+                    text: "abc%x%d".to_owned(),
+                    selected: 6..6,
+                    marked: None,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::text_input(lands_at_caret::<TextInput> as Scenario)]
+        #[case::text_area(lands_at_caret::<TextArea> as Scenario)]
+        #[case::code_editor(lands_at_caret::<CodeEditor> as Scenario)]
+        fn lands_at_caret_advancing_it(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+
+        fn replaces_selection<T: Harness>(cx: &mut TestAppContext) {
+            let text = on::<T, _>(cx, "hello", |editor, _window, cx| {
+                editor.move_to(1, cx);
+                editor.select_to(4, cx);
+                editor.insert_text("%x%", cx);
+                editor.buffer().as_str().to_owned()
+            });
+
+            assert_eq!(text, "h%x%o");
+        }
+
+        #[rstest]
+        #[case::text_input(replaces_selection::<TextInput> as Scenario)]
+        #[case::text_area(replaces_selection::<TextArea> as Scenario)]
+        #[case::code_editor(replaces_selection::<CodeEditor> as Scenario)]
+        fn replaces_selected_text(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
     }
 
-    struct CompositionCase {
-        label: &'static str,
-        seed: &'static str,
-        caret: usize,
-        updates: &'static [(&'static str, Option<Range<usize>>)],
-        expected: (&'static str, Range<usize>, Option<Range<usize>>),
+    mod drag_select {
+        use super::*;
+
+        fn start_drag_at<T: Harness>(editor: &mut T, offset: usize, cx: &mut Context<T>) {
+            editor.move_to(offset, cx);
+            editor.motion().drag_selecting = true;
+        }
+
+        fn past_start(viewport: DragViewport) -> Point<Pixels> {
+            let center = viewport.bounds.center();
+            match viewport.axis {
+                ScrollAxis::Horizontal => point(viewport.bounds.left() - POINTER_OUTSIDE, center.y),
+                ScrollAxis::Vertical => point(center.x, viewport.bounds.top() - POINTER_OUTSIDE),
+            }
+        }
+
+        fn past_end(viewport: DragViewport) -> Point<Pixels> {
+            let center = viewport.bounds.center();
+            match viewport.axis {
+                ScrollAxis::Horizontal => {
+                    point(viewport.bounds.right() + POINTER_OUTSIDE, center.y)
+                }
+                ScrollAxis::Vertical => point(center.x, viewport.bounds.bottom() + POINTER_OUTSIDE),
+            }
+        }
+
+        fn pointer_past_fitting_document<T: Harness>(cx: &mut TestAppContext) {
+            let selections = on_painted::<T, _>(cx, "abc def", |editor, cx| {
+                let viewport = editor.drag_viewport().expect("the field was painted");
+                start_drag_at(editor, 3, cx);
+                editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
+                let to_end = editor.buffer().selected_range().clone();
+                editor.drag_pointer_moved(past_start(viewport), Some(MouseButton::Left), cx);
+                let to_start = editor.buffer().selected_range().clone();
+                (to_end, to_start)
+            });
+
+            assert_eq!(selections, (3..7, 0..3));
+        }
+
+        #[rstest]
+        #[case::text_input(pointer_past_fitting_document::<TextInput> as Scenario)]
+        #[case::text_area(pointer_past_fitting_document::<TextArea> as Scenario)]
+        #[case::code_editor(pointer_past_fitting_document::<CodeEditor> as Scenario)]
+        fn pointer_past_fitting_document_selects_up_to_edge(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+
+        fn drag_outside_scrolls_to_end<T: Harness>(cx: &mut TestAppContext) {
+            let content = T::overflowing();
+            let (armed, scrolled_in_steps, settled, selected, ticker_left) =
+                on_painted::<T, _>(cx, &content, |editor, cx| {
+                    start_drag_at(editor, 0, cx);
+                    editor.set_drag_scroll(px(0.0));
+                    let viewport = editor.drag_viewport().expect("the field was painted");
+                    editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
+                    let armed = editor.motion().drag_ticker.is_some();
+                    let mut ticks = 0;
+                    while editor.tick_drag_scroll(cx) && ticks < TICK_HANG_GUARD {
+                        ticks += 1;
+                    }
+                    (
+                        armed,
+                        ticks > 1,
+                        editor.drag_viewport().expect("the field was painted"),
+                        editor.buffer().selected_range().clone(),
+                        editor.motion().drag_ticker.is_some(),
+                    )
+                });
+
+            assert_eq!(
+                (
+                    armed,
+                    scrolled_in_steps,
+                    settled.scroll == settled.max_scroll,
+                    selected,
+                    ticker_left
+                ),
+                (true, true, true, 0..content.len(), false)
+            );
+        }
+
+        #[rstest]
+        #[case::text_input(drag_outside_scrolls_to_end::<TextInput> as Scenario)]
+        #[case::text_area(drag_outside_scrolls_to_end::<TextArea> as Scenario)]
+        #[case::code_editor(drag_outside_scrolls_to_end::<CodeEditor> as Scenario)]
+        fn held_pointer_past_field_scrolls_to_end_selecting_everything(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+
+        fn pointer_inside_arms_no_ticker<T: Harness>(cx: &mut TestAppContext) {
+            let content = T::overflowing();
+            let armed = on_painted::<T, _>(cx, &content, |editor, cx| {
+                let viewport = editor.drag_viewport().expect("the field was painted");
+                start_drag_at(editor, 0, cx);
+                editor.drag_pointer_moved(viewport.bounds.center(), Some(MouseButton::Left), cx);
+                editor.motion().drag_ticker.is_some()
+            });
+
+            assert!(!armed);
+        }
+
+        #[rstest]
+        #[case::text_input(pointer_inside_arms_no_ticker::<TextInput> as Scenario)]
+        #[case::text_area(pointer_inside_arms_no_ticker::<TextArea> as Scenario)]
+        #[case::code_editor(pointer_inside_arms_no_ticker::<CodeEditor> as Scenario)]
+        fn pointer_inside_field_starts_no_scrolling(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+
+        fn released_button_ends_drag<T: Harness>(cx: &mut TestAppContext) {
+            let content = T::overflowing();
+            let (selecting, pointer, ticker, selection_kept) =
+                on_painted::<T, _>(cx, &content, |editor, cx| {
+                    let viewport = editor.drag_viewport().expect("the field was painted");
+                    start_drag_at(editor, 0, cx);
+                    editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
+                    let held = editor.buffer().selected_range().clone();
+                    editor.drag_pointer_moved(viewport.bounds.center(), None, cx);
+                    let selection_kept = editor.buffer().selected_range() == &held;
+                    let motion = editor.motion();
+                    (
+                        motion.drag_selecting,
+                        motion.drag_pointer,
+                        motion.drag_ticker.is_some(),
+                        selection_kept,
+                    )
+                });
+
+            assert_eq!(
+                (selecting, pointer, ticker, selection_kept),
+                (false, None, false, true)
+            );
+        }
+
+        #[rstest]
+        #[case::text_input(released_button_ends_drag::<TextInput> as Scenario)]
+        #[case::text_area(released_button_ends_drag::<TextArea> as Scenario)]
+        #[case::code_editor(released_button_ends_drag::<CodeEditor> as Scenario)]
+        fn button_released_outside_window_ends_drag_on_next_move(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+
+        fn move_without_drag_is_ignored<T: Harness>(cx: &mut TestAppContext) {
+            let (selected, pointer) = on_painted::<T, _>(cx, "abc def", |editor, cx| {
+                let viewport = editor.drag_viewport().expect("the field was painted");
+                editor.move_to(3, cx);
+                editor.drag_pointer_moved(past_end(viewport), Some(MouseButton::Left), cx);
+                (
+                    editor.buffer().selected_range().clone(),
+                    editor.motion().drag_pointer,
+                )
+            });
+
+            assert_eq!((selected, pointer), (3..3, None));
+        }
+
+        #[rstest]
+        #[case::text_input(move_without_drag_is_ignored::<TextInput> as Scenario)]
+        #[case::text_area(move_without_drag_is_ignored::<TextArea> as Scenario)]
+        #[case::code_editor(move_without_drag_is_ignored::<CodeEditor> as Scenario)]
+        fn move_without_drag_leaves_selection_alone(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
     }
 
-    const COMPOSITIONS: &[CompositionCase] = &[
-        CompositionCase {
-            label: "kana replaces its latin pre-edit",
+    mod composition {
+        use super::*;
+
+        type Update = (&'static str, Option<Range<usize>>);
+        type Composer = fn(&mut TestAppContext, Composition) -> (Shape, bool);
+
+        const TEXT_INPUT: Composer = compose::<TextInput>;
+        const TEXT_AREA: Composer = compose::<TextArea>;
+        const CODE_EDITOR: Composer = compose::<CodeEditor>;
+
+        #[derive(Clone)]
+        struct Composition {
+            seed: &'static str,
+            caret: usize,
+            updates: &'static [Update],
+        }
+
+        fn selection_is_sound(shape: &Shape) -> bool {
+            let Shape { text, selected, .. } = shape;
+            selected.start <= selected.end
+                && selected.end <= text.len()
+                && text.is_char_boundary(selected.start)
+                && text.is_char_boundary(selected.end)
+        }
+
+        fn compose<T: Harness>(cx: &mut TestAppContext, case: Composition) -> (Shape, bool) {
+            on::<T, _>(cx, case.seed, |editor, window, cx| {
+                editor.move_to(case.caret, cx);
+                let mut sound = true;
+                for (text, selected) in case.updates {
+                    editor.replace_and_mark_text_in_range(None, text, selected.clone(), window, cx);
+                    sound &= selection_is_sound(&shape(editor));
+                }
+                (shape(editor), sound)
+            })
+        }
+
+        const KANA_OVER_LATIN: Composition = Composition {
             seed: "",
             caret: 0,
             updates: &[("k", Some(1..1)), ("\u{304B}", Some(1..1))],
-            expected: ("\u{304B}", 3..3, Some(0..3)),
-        },
-        CompositionCase {
-            label: "multi-char composition with an astral emoji after a prefix",
+        };
+        const ASTRAL_AFTER_PREFIX: Composition = Composition {
             seed: "ab",
             caret: 2,
             updates: &[("n", Some(1..1)), ("\u{65E5}\u{1F600}", Some(1..3))],
-            expected: ("ab\u{65E5}\u{1F600}", 5..9, Some(2..9)),
-        },
-        CompositionCase {
-            label: "composition in the middle selects inside the composed text",
+        };
+        const MID_TEXT: Composition = Composition {
             seed: "ab",
             caret: 1,
             updates: &[("s", Some(1..1)), ("\u{3059}", Some(0..1))],
-            expected: ("a\u{3059}b", 1..4, Some(1..4)),
-        },
-        CompositionCase {
-            label: "selection past the composed text clamps to its end",
+        };
+        const SELECTION_PAST_COMPOSED: Composition = Composition {
             seed: "",
             caret: 0,
             updates: &[("\u{304B}", Some(5..9))],
-            expected: ("\u{304B}", 3..3, Some(0..3)),
-        },
-        CompositionCase {
-            label: "reversed selection collapses at its start",
+        };
+        const REVERSED_SELECTION: Composition = Composition {
             seed: "",
             caret: 0,
             updates: &[("\u{65E5}\u{672C}", Some(Range { start: 2, end: 1 }))],
-            expected: ("\u{65E5}\u{672C}", 6..6, Some(0..6)),
-        },
-        CompositionCase {
-            label: "no selection leaves the caret after the composed text",
+        };
+        const NO_SELECTION: Composition = Composition {
             seed: "xy",
             caret: 1,
             updates: &[("\u{304B}", None)],
-            expected: ("x\u{304B}y", 4..4, Some(1..4)),
-        },
-    ];
-
-    fn compose_each<T: Harness>(cx: &mut TestAppContext) -> Vec<(&'static str, Shape, bool)> {
-        COMPOSITIONS
-            .iter()
-            .map(|case| {
-                on::<T, _>(cx, case.seed, |editor, window, cx| {
-                    editor.move_to(case.caret, cx);
-                    let mut sound = true;
-                    for (text, selected) in case.updates {
-                        editor.replace_and_mark_text_in_range(
-                            None,
-                            text,
-                            selected.clone(),
-                            window,
-                            cx,
-                        );
-                        sound &= selection_is_sound(&shape(editor));
-                    }
-                    (case.label, shape(editor), sound)
-                })
-            })
-            .collect()
-    }
-
-    #[gpui::test]
-    fn composition_selection_is_relative_to_the_composed_text_in_every_editor(
-        cx: &mut TestAppContext,
-    ) {
-        let runs = [
-            (TextInput::NAME, compose_each::<TextInput>(cx)),
-            (TextArea::NAME, compose_each::<TextArea>(cx)),
-            (CodeEditor::NAME, compose_each::<CodeEditor>(cx)),
-        ];
-        for (editor, outcomes) in runs {
-            for (case, (label, got, _)) in COMPOSITIONS.iter().zip(outcomes) {
-                let (text, selected, marked) = case.expected.clone();
-                let want = Shape {
-                    text: text.to_owned(),
-                    selected,
-                    marked,
-                };
-                assert_eq!(got, want, "{editor}: {label}");
-            }
-        }
-    }
-
-    #[gpui::test]
-    fn every_composition_update_keeps_the_selection_inside_the_text_on_char_boundaries(
-        cx: &mut TestAppContext,
-    ) {
-        let runs = [
-            (TextInput::NAME, compose_each::<TextInput>(cx)),
-            (TextArea::NAME, compose_each::<TextArea>(cx)),
-            (CodeEditor::NAME, compose_each::<CodeEditor>(cx)),
-        ];
-        for (editor, outcomes) in runs {
-            for (label, _, sound) in outcomes {
-                assert!(sound, "{editor}: {label}");
-            }
-        }
-    }
-
-    fn type_after_unmarked_composition<T: Harness>(cx: &mut TestAppContext) -> Shape {
-        on::<T, _>(cx, "", |editor, window, cx| {
-            editor.replace_and_mark_text_in_range(None, "k", Some(1..1), window, cx);
-            editor.replace_and_mark_text_in_range(None, "\u{304B}", Some(1..1), window, cx);
-            editor.unmark_text(window, cx);
-            editor.replace_text_in_range(None, "x", window, cx);
-            shape(editor)
-        })
-    }
-
-    #[gpui::test]
-    fn typing_after_an_unmarked_composition_appends_after_the_whole_char(cx: &mut TestAppContext) {
-        let want = Shape {
-            text: "\u{304B}x".to_owned(),
-            selected: 4..4,
-            marked: None,
         };
-        for (editor, got) in [
-            (
-                TextInput::NAME,
-                type_after_unmarked_composition::<TextInput>(cx),
-            ),
-            (
-                TextArea::NAME,
-                type_after_unmarked_composition::<TextArea>(cx),
-            ),
-            (
-                CodeEditor::NAME,
-                type_after_unmarked_composition::<CodeEditor>(cx),
-            ),
-        ] {
-            assert_eq!(got, want, "{editor}");
+
+        #[rstest]
+        #[case::kana_replaces_latin_pre_edit(KANA_OVER_LATIN, ("\u{304B}", 3..3, Some(0..3)))]
+        #[case::astral_emoji_after_prefix(
+            ASTRAL_AFTER_PREFIX,
+            ("ab\u{65E5}\u{1F600}", 5..9, Some(2..9))
+        )]
+        #[case::mid_text_selects_inside_composed(MID_TEXT, ("a\u{3059}b", 1..4, Some(1..4)))]
+        #[case::selection_past_composed_clamps_to_end(
+            SELECTION_PAST_COMPOSED,
+            ("\u{304B}", 3..3, Some(0..3))
+        )]
+        #[case::reversed_selection_collapses_at_start(
+            REVERSED_SELECTION,
+            ("\u{65E5}\u{672C}", 6..6, Some(0..6))
+        )]
+        #[case::no_selection_leaves_caret_after_composed(
+            NO_SELECTION,
+            ("x\u{304B}y", 4..4, Some(1..4))
+        )]
+        fn selection_is_relative_to_composed_text(
+            #[case] case: Composition,
+            #[case] expected: (&'static str, Range<usize>, Option<Range<usize>>),
+            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Composer,
+        ) {
+            in_test_app(move |cx| {
+                let (got, _) = editor(cx, case);
+                let (text, selected, marked) = expected;
+
+                assert_eq!(
+                    got,
+                    Shape {
+                        text: text.to_owned(),
+                        selected,
+                        marked,
+                    }
+                );
+            });
         }
-    }
 
-    type RangeRead = (Option<String>, Option<Range<usize>>);
+        #[rstest]
+        #[case::kana_replaces_latin_pre_edit(KANA_OVER_LATIN)]
+        #[case::astral_emoji_after_prefix(ASTRAL_AFTER_PREFIX)]
+        #[case::mid_text(MID_TEXT)]
+        #[case::selection_past_composed(SELECTION_PAST_COMPOSED)]
+        #[case::reversed_selection(REVERSED_SELECTION)]
+        #[case::no_selection(NO_SELECTION)]
+        fn every_update_keeps_selection_on_char_boundaries_inside_text(
+            #[case] case: Composition,
+            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Composer,
+        ) {
+            in_test_app(move |cx| {
+                let (_, sound) = editor(cx, case);
 
-    fn read_ranges<T: Harness>(cx: &mut TestAppContext) -> Vec<RangeRead> {
-        on::<T, _>(cx, "a\u{1F600}b", |editor, window, cx| {
-            [1..99, Range { start: 3, end: 1 }, 1..2, 7..9]
-                .into_iter()
-                .map(|range| {
-                    let mut actual = None;
-                    let text = editor.text_for_range(range, &mut actual, window, cx);
-                    (text, actual)
-                })
-                .collect()
-        })
-    }
-
-    #[gpui::test]
-    fn text_for_range_clamps_out_of_range_and_refuses_reversed_ranges_in_every_editor(
-        cx: &mut TestAppContext,
-    ) {
-        let want: Vec<RangeRead> = vec![
-            (Some("\u{1F600}b".to_owned()), Some(1..4)),
-            (None, Some(Range { start: 3, end: 1 })),
-            (Some("\u{1F600}".to_owned()), Some(1..3)),
-            (Some(String::new()), Some(4..4)),
-        ];
-        for (editor, got) in [
-            (TextInput::NAME, read_ranges::<TextInput>(cx)),
-            (TextArea::NAME, read_ranges::<TextArea>(cx)),
-            (CodeEditor::NAME, read_ranges::<CodeEditor>(cx)),
-        ] {
-            assert_eq!(got, want, "{editor}");
+                assert!(sound);
+            });
         }
-    }
 
-    #[test]
-    fn vertical_probe_lands_mid_row_and_stays_inside_the_content() {
-        let line = px(20.0);
-        for (caret_y, below, content_height, want) in [
-            (px(0.0), false, px(100.0), px(0.0)),
-            (px(40.0), false, px(100.0), px(30.0)),
-            (px(40.0), true, px(100.0), px(70.0)),
-            (px(60.0), true, px(100.0), px(90.0)),
-            (px(80.0), true, px(100.0), px(99.0)),
-            (px(0.0), true, px(20.0), px(19.0)),
-            (px(0.0), true, px(0.0), px(0.0)),
-            (px(0.0), true, px(0.5), px(0.0)),
-        ] {
+        fn type_after_unmarked_composition<T: Harness>(cx: &mut TestAppContext) {
+            let got = on::<T, _>(cx, "", |editor, window, cx| {
+                editor.replace_and_mark_text_in_range(None, "k", Some(1..1), window, cx);
+                editor.replace_and_mark_text_in_range(None, "\u{304B}", Some(1..1), window, cx);
+                editor.unmark_text(window, cx);
+                editor.replace_text_in_range(None, "x", window, cx);
+                shape(editor)
+            });
+
             assert_eq!(
-                vertical_probe_y(caret_y, line, below, content_height),
-                want,
-                "caret {caret_y:?} below {below} height {content_height:?}"
+                got,
+                Shape {
+                    text: "\u{304B}x".to_owned(),
+                    selected: 4..4,
+                    marked: None,
+                }
             );
         }
+
+        #[rstest]
+        #[case::text_input(type_after_unmarked_composition::<TextInput> as Scenario)]
+        #[case::text_area(type_after_unmarked_composition::<TextArea> as Scenario)]
+        #[case::code_editor(type_after_unmarked_composition::<CodeEditor> as Scenario)]
+        fn typing_after_unmark_appends_after_whole_char(#[case] scenario: Scenario) {
+            in_test_app(scenario);
+        }
+    }
+
+    mod text_for_range {
+        use super::*;
+
+        type RangeRead = (Option<String>, Option<Range<usize>>);
+        type Reader = fn(&mut TestAppContext, Range<usize>) -> RangeRead;
+
+        const TEXT_INPUT: Reader = read_range::<TextInput>;
+        const TEXT_AREA: Reader = read_range::<TextArea>;
+        const CODE_EDITOR: Reader = read_range::<CodeEditor>;
+
+        fn read_range<T: Harness>(cx: &mut TestAppContext, range: Range<usize>) -> RangeRead {
+            on::<T, _>(cx, "a\u{1F600}b", |editor, window, cx| {
+                let mut actual = None;
+                let text = editor.text_for_range(range, &mut actual, window, cx);
+                (text, actual)
+            })
+        }
+
+        #[rstest]
+        #[case::end_past_text(1..99, "\u{1F600}b", 1..4)]
+        #[case::inside_astral_char(1..2, "\u{1F600}", 1..3)]
+        #[case::start_past_text(7..9, "", 4..4)]
+        fn clamps_out_of_range(
+            #[case] range: Range<usize>,
+            #[case] text: &'static str,
+            #[case] actual: Range<usize>,
+            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Reader,
+        ) {
+            in_test_app(move |cx| {
+                assert_eq!(editor(cx, range), (Some(text.to_owned()), Some(actual)));
+            });
+        }
+
+        #[rstest]
+        fn refuses_reversed_range(#[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Reader) {
+            in_test_app(move |cx| {
+                let reversed = Range { start: 3, end: 1 };
+
+                assert_eq!(editor(cx, reversed.clone()), (None, Some(reversed)));
+            });
+        }
+    }
+
+    #[rstest]
+    #[case::above_first_row(px(0.0), false, px(100.0), px(0.0))]
+    #[case::above_mid_row(px(40.0), false, px(100.0), px(30.0))]
+    #[case::below_mid_row(px(40.0), true, px(100.0), px(70.0))]
+    #[case::below_near_end(px(60.0), true, px(100.0), px(90.0))]
+    #[case::below_last_row_clamps_inside(px(80.0), true, px(100.0), px(99.0))]
+    #[case::below_single_row(px(0.0), true, px(20.0), px(19.0))]
+    #[case::empty_content(px(0.0), true, px(0.0), px(0.0))]
+    #[case::content_thinner_than_inset(px(0.0), true, px(0.5), px(0.0))]
+    fn vertical_probe_lands_mid_row_inside_content(
+        #[case] caret_y: Pixels,
+        #[case] below: bool,
+        #[case] content_height: Pixels,
+        #[case] want: Pixels,
+    ) {
+        assert_eq!(
+            vertical_probe_y(caret_y, px(20.0), below, content_height),
+            want
+        );
     }
 }

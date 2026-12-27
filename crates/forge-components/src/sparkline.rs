@@ -192,61 +192,64 @@ impl RenderOnce for Sparkline {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn samples_scale_for_each_baseline_mode() {
-        for (label, input, expected) in [
-            (
-                "samples_scale_between_the_series_extremes_without_a_baseline",
-                &[2.0, 4.0, 3.0][..],
-                vec![0.0, 1.0, 0.5],
-            ),
-            (
-                "a_non_finite_sample_draws_flat_and_leaves_the_scale_of_its_neighbours",
-                &[0.0, f32::NAN, 10.0, f32::INFINITY][..],
-                vec![0.0, FLAT_SERIES_FRACTION, 1.0, FLAT_SERIES_FRACTION],
-            ),
-        ] {
-            assert_eq!(vertical_fractions(input, false), expected, "{label}");
-        }
-    }
+    mod vertical_fractions {
+        use super::*;
 
-    #[test]
-    fn a_zero_baseline_measures_positive_samples_from_zero() {
-        assert_eq!(vertical_fractions(&[2.0, 4.0], true), vec![0.5, 1.0]);
-    }
-
-    #[test]
-    fn a_negative_sample_lowers_the_zero_baseline_floor() {
-        assert_eq!(
-            vertical_fractions(&[-2.0, 0.0, 2.0], true),
-            vec![0.0, 0.5, 1.0]
-        );
-    }
-
-    #[test]
-    fn a_series_without_a_measurable_span_draws_at_its_flat_level() {
-        let cases: [(&[f32], bool, f32); 7] = [
-            (&[3.0, 3.0], false, FLAT_SERIES_FRACTION),
-            (&[7.0], false, FLAT_SERIES_FRACTION),
-            (&[f32::NAN, f32::INFINITY], false, FLAT_SERIES_FRACTION),
-            (&[f32::MIN, f32::MAX], false, FLAT_SERIES_FRACTION),
-            (&[0.0, 0.0], true, 0.0),
-            (&[f32::NEG_INFINITY], true, 0.0),
-            (&[f32::NAN, f32::NAN], true, 0.0),
-        ];
-        for (samples, zero_baseline, level) in cases {
+        #[test]
+        fn scale_between_extremes_without_baseline() {
             assert_eq!(
-                vertical_fractions(samples, zero_baseline),
-                vec![level; samples.len()],
-                "{samples:?} baseline {zero_baseline}"
+                vertical_fractions(&[2.0, 4.0, 3.0], false),
+                vec![0.0, 1.0, 0.5]
             );
         }
-    }
 
-    #[test]
-    fn an_empty_series_yields_no_points() {
-        assert!(vertical_fractions(&[], false).is_empty());
+        #[test]
+        fn draw_non_finite_sample_flat_keeping_neighbours_scale() {
+            assert_eq!(
+                vertical_fractions(&[0.0, f32::NAN, 10.0, f32::INFINITY], false),
+                vec![0.0, FLAT_SERIES_FRACTION, 1.0, FLAT_SERIES_FRACTION]
+            );
+        }
+
+        #[test]
+        fn measure_positive_samples_from_zero_baseline() {
+            assert_eq!(vertical_fractions(&[2.0, 4.0], true), vec![0.5, 1.0]);
+        }
+
+        #[test]
+        fn lower_zero_baseline_floor_for_negative_sample() {
+            assert_eq!(
+                vertical_fractions(&[-2.0, 0.0, 2.0], true),
+                vec![0.0, 0.5, 1.0]
+            );
+        }
+
+        #[rstest]
+        #[case::equal_samples(&[3.0, 3.0], false, FLAT_SERIES_FRACTION)]
+        #[case::single_sample(&[7.0], false, FLAT_SERIES_FRACTION)]
+        #[case::only_non_finite(&[f32::NAN, f32::INFINITY], false, FLAT_SERIES_FRACTION)]
+        #[case::span_overflows(&[f32::MIN, f32::MAX], false, FLAT_SERIES_FRACTION)]
+        #[case::zeros_on_baseline(&[0.0, 0.0], true, 0.0)]
+        #[case::negative_infinity_on_baseline(&[f32::NEG_INFINITY], true, 0.0)]
+        #[case::nan_on_baseline(&[f32::NAN, f32::NAN], true, 0.0)]
+        fn draw_series_without_span_at_flat_level(
+            #[case] samples: &[f32],
+            #[case] zero_baseline: bool,
+            #[case] level: f32,
+        ) {
+            assert_eq!(
+                vertical_fractions(samples, zero_baseline),
+                vec![level; samples.len()]
+            );
+        }
+
+        #[test]
+        fn yield_no_points_for_empty_series() {
+            assert!(vertical_fractions(&[], false).is_empty());
+        }
     }
 }

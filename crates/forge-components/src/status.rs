@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_glyph_sits_beside_the_label_at_its_size_on_the_same_line(cx: &mut TestAppContext) {
+    fn glyph_sits_beside_label_on_same_line(cx: &mut TestAppContext) {
         let plain = painted(cx, None);
         let with_glyph = painted(cx, Some(Icon::Clock));
 

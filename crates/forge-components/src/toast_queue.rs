@@ -317,69 +317,81 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_zero_duration_two_action_toast_survives_any_amount_of_time(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Toasts::new()));
-        push_pair(cx, Duration::ZERO);
+    mod two_action_toast {
+        use super::*;
 
-        cx.executor().advance_clock(LONG_AFTER);
-        cx.run_until_parked();
+        #[gpui::test]
+        fn survives_any_time_with_zero_duration(cx: &mut TestAppContext) {
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            push_pair(cx, Duration::ZERO);
 
-        assert_eq!(
-            action_labels(cx),
-            vec![(Some("Download".to_owned()), Some("Skip".to_owned()))],
-        );
+            cx.executor().advance_clock(LONG_AFTER);
+            cx.run_until_parked();
+
+            assert_eq!(
+                action_labels(cx),
+                vec![(Some("Download".to_owned()), Some("Skip".to_owned()))],
+            );
+        }
+
+        #[gpui::test]
+        fn expires_once_timed_duration_elapses(cx: &mut TestAppContext) {
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            push_pair(cx, TIMED);
+
+            cx.executor().advance_clock(TIMED);
+            cx.run_until_parked();
+
+            assert_eq!(action_labels(cx), Vec::new());
+        }
     }
 
-    #[gpui::test]
-    fn a_timed_two_action_toast_expires_once_its_duration_elapses(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Toasts::new()));
-        push_pair(cx, TIMED);
+    mod replace {
+        use super::*;
 
-        cx.executor().advance_clock(TIMED);
-        cx.run_until_parked();
+        #[test]
+        fn does_not_revive_dismissed_toast() {
+            let mut toasts = Toasts::new();
+            let id = toasts.show(ToastData::new(0, ToastKind::Info, "downloading"));
+            toasts.dismiss(id);
 
-        assert_eq!(action_labels(cx), Vec::new());
+            assert!(!toasts.replace(id, ToastData::new(0, ToastKind::Info, "42%")));
+            assert!(toasts.items().is_empty());
+        }
+
+        #[test]
+        fn keeps_toast_id_with_position() {
+            let mut toasts = Toasts::new();
+            let first = toasts.show(ToastData::new(0, ToastKind::Info, "first"));
+            let second = toasts.show(ToastData::new(0, ToastKind::Info, "second"));
+            toasts.replace(first, ToastData::new(99, ToastKind::Info, "first, updated"));
+
+            let shown: Vec<(u64, String)> = toasts
+                .items()
+                .iter()
+                .map(|t| (t.id, t.message.to_string()))
+                .collect();
+            assert_eq!(
+                shown,
+                vec![
+                    (first, "first, updated".to_owned()),
+                    (second, "second".to_owned())
+                ]
+            );
+        }
     }
 
-    #[test]
-    fn replacing_a_dismissed_toast_does_not_bring_it_back() {
-        let mut toasts = Toasts::new();
-        let id = toasts.show(ToastData::new(0, ToastKind::Info, "downloading"));
-        toasts.dismiss(id);
+    mod take {
+        use super::*;
 
-        assert!(!toasts.replace(id, ToastData::new(0, ToastKind::Info, "42%")));
-        assert!(toasts.items().is_empty());
-    }
+        #[test]
+        fn removes_toast_so_its_action_cannot_run_twice() {
+            let mut toasts = Toasts::new();
+            let id = toasts.show(ToastData::new(0, ToastKind::Info, "saved"));
 
-    #[test]
-    fn replace_keeps_the_toast_id_and_position() {
-        let mut toasts = Toasts::new();
-        let first = toasts.show(ToastData::new(0, ToastKind::Info, "first"));
-        let second = toasts.show(ToastData::new(0, ToastKind::Info, "second"));
-        toasts.replace(first, ToastData::new(99, ToastKind::Info, "first, updated"));
-
-        let shown: Vec<(u64, String)> = toasts
-            .items()
-            .iter()
-            .map(|t| (t.id, t.message.to_string()))
-            .collect();
-        assert_eq!(
-            shown,
-            vec![
-                (first, "first, updated".to_owned()),
-                (second, "second".to_owned())
-            ]
-        );
-    }
-
-    #[test]
-    fn taking_a_toast_removes_it_so_its_action_cannot_run_a_second_time() {
-        let mut toasts = Toasts::new();
-        let id = toasts.show(ToastData::new(0, ToastKind::Info, "saved"));
-
-        assert!(toasts.take(id).is_some());
-        assert!(toasts.take(id).is_none());
-        assert!(toasts.items().is_empty());
+            assert!(toasts.take(id).is_some());
+            assert!(toasts.take(id).is_none());
+            assert!(toasts.items().is_empty());
+        }
     }
 }

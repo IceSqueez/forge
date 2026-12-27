@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 
 use forge_types::RecoverMutex;
+use rstest::rstest;
 use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard};
 
@@ -15,7 +16,6 @@ static PROCESS_STATE: Mutex<()> = Mutex::new(());
 const KIT_KEY: &str = "widget_save_saving";
 
 type Localized = (String, String);
-type Runner = fn(fn() -> Localized) -> Localized;
 
 fn serialized() -> MutexGuard<'static, ()> {
     PROCESS_STATE.lock_recover()
@@ -47,53 +47,77 @@ fn on_tokio_worker<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static)
         .unwrap()
 }
 
-#[test]
-fn process_language_resolves_text_and_numbers_on_tokio_workers_and_std_threads() {
-    let _guard = serialized();
-    let runners: [(&str, Runner); 2] = [
-        ("tokio worker", |body| on_tokio_worker(body)),
-        ("std thread", |body| on_std_thread(body)),
-    ];
-    for language in [CatalogLanguage::En, CatalogLanguage::Uk] {
+fn tokio_runner<T: Send + 'static>(body: fn() -> T) -> T {
+    on_tokio_worker(body)
+}
+
+fn std_runner<T: Send + 'static>(body: fn() -> T) -> T {
+    on_std_thread(body)
+}
+
+fn formats(date_format: DateFormatChoice, clock: ClockStyle) -> DisplayFormats {
+    DisplayFormats {
+        date_format,
+        clock,
+        first_day: FirstWeekday::Monday,
+    }
+}
+
+mod process_language {
+    use super::*;
+
+    #[rstest]
+    #[case::en_tokio_worker(CatalogLanguage::En, tokio_runner::<Localized>)]
+    #[case::en_std_thread(CatalogLanguage::En, std_runner::<Localized>)]
+    #[case::uk_tokio_worker(CatalogLanguage::Uk, tokio_runner::<Localized>)]
+    #[case::uk_std_thread(CatalogLanguage::Uk, std_runner::<Localized>)]
+    fn resolves_text_with_numbers_on_other_thread(
+        #[case] language: CatalogLanguage,
+        #[case] run: fn(fn() -> Localized) -> Localized,
+    ) {
+        let _guard = serialized();
         install_process_language(language, &[]);
-        for (runner_name, run) in runners {
-            assert_eq!(
-                run(localized),
-                expected(language),
-                "{language:?} on {runner_name}"
-            );
+
+        assert_eq!(run(localized), expected(language));
+    }
+
+    #[test]
+    fn switch_reaches_thread_already_running() {
+        let _guard = serialized();
+        let (ask, asked) = mpsc::channel::<()>();
+        let (answer, answers) = mpsc::channel::<Localized>();
+        let worker = std::thread::spawn(move || {
+            while asked.recv().is_ok() {
+                answer.send(localized()).unwrap();
+            }
+        });
+
+        let mut seen = Vec::new();
+        for language in [CatalogLanguage::Uk, CatalogLanguage::En] {
+            install_process_language(language, &[]);
+            ask.send(()).unwrap();
+            seen.push(answers.recv().unwrap());
         }
+        drop(ask);
+        worker.join().unwrap();
+
+        assert_eq!(
+            seen,
+            vec![expected(CatalogLanguage::Uk), expected(CatalogLanguage::En)]
+        );
+    }
+
+    #[test]
+    fn app_source_wins_over_kit_catalog_on_duplicate_message_id() {
+        let _guard = serialized();
+        install_process_language(CatalogLanguage::En, &["widget_save_saving = Busy\n"]);
+
+        assert_eq!(on_tokio_worker(|| tr!(KIT_KEY)), "Busy");
     }
 }
 
 #[test]
-fn a_language_switch_is_seen_by_a_thread_that_was_already_running() {
-    let _guard = serialized();
-    let (ask, asked) = mpsc::channel::<()>();
-    let (answer, answers) = mpsc::channel::<Localized>();
-    let worker = std::thread::spawn(move || {
-        while asked.recv().is_ok() {
-            answer.send(localized()).unwrap();
-        }
-    });
-
-    let mut seen = Vec::new();
-    for language in [CatalogLanguage::Uk, CatalogLanguage::En] {
-        install_process_language(language, &[]);
-        ask.send(()).unwrap();
-        seen.push(answers.recv().unwrap());
-    }
-    drop(ask);
-    worker.join().unwrap();
-
-    assert_eq!(
-        seen,
-        vec![expected(CatalogLanguage::Uk), expected(CatalogLanguage::En)]
-    );
-}
-
-#[test]
-fn a_thread_override_applies_only_to_the_thread_that_installed_it() {
+fn thread_override_applies_only_to_thread_that_installed_it() {
     let _guard = serialized();
     install_process_language(CatalogLanguage::Uk, &[]);
 
@@ -110,7 +134,7 @@ fn a_thread_override_applies_only_to_the_thread_that_installed_it() {
 }
 
 #[test]
-fn resolve_in_language_changes_neither_the_thread_nor_the_process_language() {
+fn resolve_in_language_changes_neither_thread_nor_process_language() {
     let _guard = serialized();
     install_process_language(CatalogLanguage::En, &[]);
 
@@ -133,138 +157,109 @@ fn resolve_in_language_changes_neither_the_thread_nor_the_process_language() {
     );
 }
 
-#[test]
-fn an_app_source_wins_over_the_kit_catalog_on_a_duplicate_message_id() {
-    let _guard = serialized();
-    install_process_language(CatalogLanguage::En, &["widget_save_saving = Busy\n"]);
+mod process_display_formats {
+    use super::*;
 
-    assert_eq!(on_tokio_worker(|| tr!(KIT_KEY)), "Busy");
-}
-
-fn formats(date_format: DateFormatChoice, clock: ClockStyle) -> DisplayFormats {
-    DisplayFormats {
-        date_format,
-        clock,
-        first_day: FirstWeekday::Monday,
-    }
-}
-
-#[test]
-fn process_display_formats_are_seen_on_tokio_workers_and_std_threads() {
-    let _guard = serialized();
-    let installed = formats(DateFormatChoice::YearMonthDay, ClockStyle::TwelveHour);
-    install_process_display_formats(installed);
-
-    assert_eq!(
-        (
-            on_tokio_worker(active_display_formats),
-            on_std_thread(active_display_formats)
-        ),
-        (installed, installed)
-    );
-}
-
-#[test]
-fn reinstalling_process_display_formats_reaches_a_thread_that_was_already_running() {
-    let _guard = serialized();
-    let first = formats(
-        DateFormatChoice::DayMonthYearDot,
-        ClockStyle::TwentyFourHour,
-    );
-    let second = formats(DateFormatChoice::MonthDayYearSlash, ClockStyle::TwelveHour);
-    let (ask, asked) = mpsc::channel::<()>();
-    let (answer, answers) = mpsc::channel::<DisplayFormats>();
-    let worker = std::thread::spawn(move || {
-        while asked.recv().is_ok() {
-            answer.send(active_display_formats()).unwrap();
-        }
-    });
-
-    let mut seen = Vec::new();
-    for installed in [first, second] {
+    #[rstest]
+    #[case::tokio_worker(tokio_runner::<DisplayFormats>)]
+    #[case::std_thread(std_runner::<DisplayFormats>)]
+    fn reach_other_thread(#[case] run: fn(fn() -> DisplayFormats) -> DisplayFormats) {
+        let _guard = serialized();
+        let installed = formats(DateFormatChoice::YearMonthDay, ClockStyle::TwelveHour);
         install_process_display_formats(installed);
-        ask.send(()).unwrap();
-        seen.push(answers.recv().unwrap());
+
+        assert_eq!(run(active_display_formats), installed);
     }
-    drop(ask);
-    worker.join().unwrap();
 
-    assert_eq!(seen, vec![first, second]);
-}
+    #[test]
+    fn reinstall_reaches_thread_already_running() {
+        let _guard = serialized();
+        let first = formats(
+            DateFormatChoice::DayMonthYearDot,
+            ClockStyle::TwentyFourHour,
+        );
+        let second = formats(DateFormatChoice::MonthDayYearSlash, ClockStyle::TwelveHour);
+        let (ask, asked) = mpsc::channel::<()>();
+        let (answer, answers) = mpsc::channel::<DisplayFormats>();
+        let worker = std::thread::spawn(move || {
+            while asked.recv().is_ok() {
+                answer.send(active_display_formats()).unwrap();
+            }
+        });
 
-#[test]
-fn a_thread_display_format_override_shadows_only_the_thread_that_installed_it() {
-    let _guard = serialized();
-    let process = formats(
-        DateFormatChoice::DayMonthYearSlash,
-        ClockStyle::TwentyFourHour,
-    );
-    let thread = formats(DateFormatChoice::NamedMonth, ClockStyle::TwelveHour);
-    install_process_display_formats(process);
+        let mut seen = Vec::new();
+        for installed in [first, second] {
+            install_process_display_formats(installed);
+            ask.send(()).unwrap();
+            seen.push(answers.recv().unwrap());
+        }
+        drop(ask);
+        worker.join().unwrap();
 
-    let overridden = on_std_thread(move || {
-        install_display_formats(thread);
-        active_display_formats()
-    });
-    let other = on_tokio_worker(active_display_formats);
+        assert_eq!(seen, vec![first, second]);
+    }
 
-    assert_eq!((overridden, other), (thread, process));
-}
+    #[test]
+    fn thread_override_shadows_only_thread_that_installed_it() {
+        let _guard = serialized();
+        let process = formats(
+            DateFormatChoice::DayMonthYearSlash,
+            ClockStyle::TwentyFourHour,
+        );
+        let thread = formats(DateFormatChoice::NamedMonth, ClockStyle::TwelveHour);
+        install_process_display_formats(process);
 
-#[test]
-fn duplicate_message_ids_reports_every_collision_source() {
-    for (label, ids, input) in [
-        (
-            "duplicate_message_ids_reports_each_id_defined_twice_across_app_fragments",
-            forge_components::duplicate_message_ids(
-                CatalogLanguage::En,
-                &["same_id = A\nonly_a = A\n", "same_id = B\nonly_b = B\n"],
-            ),
-            "same_id",
-        ),
-        (
-            "duplicate_message_ids_reports_an_id_defined_twice_inside_one_fragment",
-            forge_components::duplicate_message_ids(
-                CatalogLanguage::Uk,
-                &["twice = A\ntwice = B\n"],
-            ),
-            "twice",
-        ),
-        (
-            "duplicate_message_ids_reports_an_app_id_that_collides_with_the_kit_catalog",
-            forge_components::duplicate_message_ids(
-                CatalogLanguage::En,
-                &["widget_save_saving = Mine\n"],
-            ),
-            KIT_KEY,
-        ),
-    ] {
-        assert_eq!(ids, vec![input.to_owned()], "{label}");
+        let overridden = on_std_thread(move || {
+            install_display_formats(thread);
+            active_display_formats()
+        });
+        let other = on_tokio_worker(active_display_formats);
+
+        assert_eq!((overridden, other), (thread, process));
     }
 }
 
-#[test]
-fn duplicate_message_ids_is_empty_when_every_id_is_unique() {
-    let ids = forge_components::duplicate_message_ids(
+mod duplicate_message_ids {
+    use super::*;
+
+    #[rstest]
+    #[case::across_app_fragments(
         CatalogLanguage::En,
-        &["unique_one = A\n", "unique_two = B\n"],
-    );
+        &["same_id = A\nonly_a = A\n", "same_id = B\nonly_b = B\n"],
+        "same_id"
+    )]
+    #[case::inside_one_fragment(CatalogLanguage::Uk, &["twice = A\ntwice = B\n"], "twice")]
+    #[case::app_against_kit_catalog(CatalogLanguage::En, &["widget_save_saving = Mine\n"], KIT_KEY)]
+    fn reports_each_collision(
+        #[case] language: CatalogLanguage,
+        #[case] sources: &[&str],
+        #[case] id: &str,
+    ) {
+        assert_eq!(
+            forge_components::duplicate_message_ids(language, sources),
+            vec![id.to_owned()]
+        );
+    }
 
-    assert!(ids.is_empty());
+    #[test]
+    fn is_empty_when_every_id_unique() {
+        let ids = forge_components::duplicate_message_ids(
+            CatalogLanguage::En,
+            &["unique_one = A\n", "unique_two = B\n"],
+        );
+
+        assert!(ids.is_empty());
+    }
 }
 
-#[test]
-fn tr_find_warned_returns_the_text_of_a_present_key_and_none_for_a_missing_one() {
+#[rstest]
+#[case::present_key(KIT_KEY, Some("Saving..."))]
+#[case::missing_key("absent_for_find_warned", None)]
+fn tr_find_warned_returns_text_of_present_key_only(#[case] key: &str, #[case] text: Option<&str>) {
     let _guard = serialized();
     install_process_language(CatalogLanguage::En, &[]);
 
-    assert_eq!(
-        (
-            tr_find_warned(KIT_KEY, None),
-            tr_find_warned("absent_for_find_warned", None)
-        ),
-        (Some("Saving...".to_owned()), None)
-    );
+    assert_eq!(tr_find_warned(key, None).as_deref(), text);
 }
 
 #[cfg(debug_assertions)]
@@ -351,7 +346,7 @@ mod missing_key_warnings {
     }
 
     #[test]
-    fn a_process_missing_key_warns_once_across_all_threads() {
+    fn process_missing_key_warns_once_across_all_threads() {
         let _guard = serialized();
         install_process_language(CatalogLanguage::En, &[]);
 
@@ -368,7 +363,7 @@ mod missing_key_warnings {
     }
 
     #[test]
-    fn installing_a_process_language_lets_an_already_warned_key_warn_again() {
+    fn process_language_install_lets_warned_key_warn_again() {
         let _guard = serialized();
         install_process_language(CatalogLanguage::En, &[]);
         let before = warnings_on_a_new_thread(|| miss("absent_across_installs"));
@@ -386,7 +381,7 @@ mod missing_key_warnings {
     }
 
     #[test]
-    fn a_thread_override_dedupes_missing_keys_apart_from_the_process_and_resets_on_reinstall() {
+    fn thread_override_dedupes_missing_keys_apart_from_process() {
         let _guard = serialized();
         install_process_language(CatalogLanguage::En, &[]);
 
@@ -395,21 +390,40 @@ mod missing_key_warnings {
             install_thread_language(CatalogLanguage::Uk, &[]);
             miss("absent_per_scope");
             miss("absent_per_scope");
-            install_thread_language(CatalogLanguage::Uk, &[]);
-            miss("absent_per_scope");
         });
 
         assert_eq!(
             (process, overridden),
             (
                 vec![not_found("absent_per_scope")],
-                vec![not_found("absent_per_scope"), not_found("absent_per_scope")],
+                vec![not_found("absent_per_scope")],
             )
         );
     }
 
     #[test]
-    fn tr_find_warned_warns_once_per_missing_key_and_never_returns_the_raw_key() {
+    fn thread_override_reinstall_resets_missing_key_dedupe() {
+        let _guard = serialized();
+        install_process_language(CatalogLanguage::En, &[]);
+
+        let overridden = warnings_on_a_new_thread(|| {
+            install_thread_language(CatalogLanguage::Uk, &[]);
+            miss("absent_across_reinstall");
+            install_thread_language(CatalogLanguage::Uk, &[]);
+            miss("absent_across_reinstall");
+        });
+
+        assert_eq!(
+            overridden,
+            vec![
+                not_found("absent_across_reinstall"),
+                not_found("absent_across_reinstall")
+            ]
+        );
+    }
+
+    #[test]
+    fn tr_find_warned_warns_once_per_missing_key_returning_none() {
         let _guard = serialized();
         install_process_language(CatalogLanguage::En, &[]);
 

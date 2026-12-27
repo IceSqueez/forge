@@ -73,6 +73,8 @@ pub(crate) fn range_from_utf16(text: &str, range_utf16: &Range<usize>) -> Range<
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const FAMILY_ZWJ: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
@@ -81,59 +83,57 @@ mod tests {
         format!("a{FAMILY_ZWJ}e\u{301}z")
     }
 
-    #[test]
-    fn a_mask_shows_one_glyph_per_user_perceived_character() {
-        for (text, clusters) in [
-            ("", 0),
-            ("abc", 3),
-            (FAMILY_ZWJ, 1),
-            ("e\u{301}", 1),
-            ("\r\n", 1),
-        ] {
-            assert_eq!(mask_graphemes(text).chars().count(), clusters, "{text:?}");
-        }
+    #[rstest]
+    #[case::empty("", 0)]
+    #[case::ascii("abc", 3)]
+    #[case::zwj_family(FAMILY_ZWJ, 1)]
+    #[case::combining_accent("e\u{301}", 1)]
+    #[case::crlf("\r\n", 1)]
+    fn mask_shows_one_glyph_per_perceived_character(#[case] text: &str, #[case] clusters: usize) {
+        assert_eq!(mask_graphemes(text).chars().count(), clusters);
     }
 
     #[test]
-    fn every_grapheme_boundary_round_trips_through_the_mask_offset() {
+    fn every_grapheme_boundary_round_trips_through_mask_offset() {
         let text = mixed();
-        let boundaries = text
+        let boundaries: Vec<usize> = text
             .grapheme_indices(true)
             .map(|(at, _)| at)
-            .chain([text.len()]);
-        for boundary in boundaries {
-            assert_eq!(
-                content_offset_for_mask(&text, mask_offset(&text, boundary)),
-                boundary
-            );
+            .chain([text.len()])
+            .collect();
+
+        let round_tripped: Vec<usize> = boundaries
+            .iter()
+            .map(|&boundary| content_offset_for_mask(&text, mask_offset(&text, boundary)))
+            .collect();
+
+        assert_eq!(round_tripped, boundaries);
+    }
+
+    mod mask_offset {
+        use super::*;
+
+        #[rstest]
+        #[case::at_start(0, 0)]
+        #[case::after_one_cluster(1, 1)]
+        #[case::after_zwj_family(1 + FAMILY_ZWJ.len(), 2)]
+        #[case::inside_zwj_family(1 + "\u{1F468}".len(), 2)]
+        fn counts_clusters_up_to_caret_cluster_end(#[case] caret: usize, #[case] glyphs: usize) {
+            assert_eq!(mask_offset(&mixed(), caret), glyphs * MASK_GLYPH.len());
         }
     }
 
-    #[test]
-    fn a_mask_offset_counts_the_clusters_before_the_caret() {
-        let text = mixed();
-        let after_family = 1 + FAMILY_ZWJ.len();
+    mod content_offset_for_mask {
+        use super::*;
 
-        assert_eq!(mask_offset(&text, 0), 0);
-        assert_eq!(mask_offset(&text, 1), MASK_GLYPH.len());
-        assert_eq!(mask_offset(&text, after_family), 2 * MASK_GLYPH.len());
-    }
+        #[test]
+        fn offset_inside_glyph_lands_on_its_cluster() {
+            assert_eq!(content_offset_for_mask("abc", MASK_GLYPH.len() + 1), 1);
+        }
 
-    #[test]
-    fn a_caret_inside_a_cluster_masks_to_the_end_of_that_cluster() {
-        let text = mixed();
-        let inside_family = 1 + "\u{1F468}".len();
-
-        assert_eq!(mask_offset(&text, inside_family), 2 * MASK_GLYPH.len());
-    }
-
-    #[test]
-    fn a_mask_offset_inside_a_glyph_lands_on_the_cluster_it_belongs_to() {
-        assert_eq!(content_offset_for_mask("abc", MASK_GLYPH.len() + 1), 1);
-    }
-
-    #[test]
-    fn a_mask_offset_past_the_end_lands_at_the_end_of_the_text() {
-        assert_eq!(content_offset_for_mask("ab", 99 * MASK_GLYPH.len()), 2);
+        #[test]
+        fn offset_past_end_lands_at_text_end() {
+            assert_eq!(content_offset_for_mask("ab", 99 * MASK_GLYPH.len()), 2);
+        }
     }
 }

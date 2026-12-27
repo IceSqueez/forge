@@ -354,13 +354,15 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use rstest::rstest;
+
     use gpui::{
         Bounds, Entity, InteractiveElement, Modifiers, Point, TestAppContext, VisualTestContext,
         point,
     };
 
     use super::*;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
     use crate::text_input::bind_text_input_keys;
 
     const TARGET: &str = "bind to LAN";
@@ -433,62 +435,91 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn enter_confirms_only_the_exact_text_and_only_once(cx: &mut TestAppContext) {
-        let mut card = mount(cx);
-        for near_miss in ["bind to LA", "Bind to LAN", "bind to LAN ", " bind to LAN"] {
-            card.press("ctrl-a");
-            card.type_text(near_miss);
+    mod enter {
+        use super::*;
+
+        #[rstest]
+        #[case::missing_char("bind to LA")]
+        #[case::wrong_case("Bind to LAN")]
+        #[case::trailing_space("bind to LAN ")]
+        #[case::leading_space(" bind to LAN")]
+        fn ignores_near_miss(#[case] near_miss: &'static str) {
+            in_test_app(move |cx| {
+                let mut card = mount(cx);
+                card.type_text(near_miss);
+
+                card.press("enter");
+
+                assert_eq!(card.typed(), near_miss);
+                assert!(!card.matched());
+                assert!(card.seen.borrow().is_empty());
+            });
+        }
+
+        #[gpui::test]
+        fn confirms_exact_text_once(cx: &mut TestAppContext) {
+            let mut card = mount(cx);
+            card.type_text(TARGET);
 
             card.press("enter");
 
-            assert_eq!(card.typed(), near_miss);
-            assert!(!card.matched(), "{near_miss:?}");
-            assert!(card.seen.borrow().is_empty(), "{near_miss:?}");
+            assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
         }
 
-        card.press("ctrl-a");
-        card.type_text(TARGET);
-        card.press("enter");
+        #[gpui::test]
+        fn ignored_after_erasing_matched_text(cx: &mut TestAppContext) {
+            let mut card = mount(cx);
+            card.type_text(TARGET);
 
-        assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
+            card.press("backspace");
+            card.press("enter");
+
+            assert!(!card.matched());
+            assert!(card.seen.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn confirms_once_erased_text_retyped(cx: &mut TestAppContext) {
+            let mut card = mount(cx);
+            card.type_text(TARGET);
+            card.press("backspace");
+
+            card.type_text("N");
+            card.press("enter");
+
+            assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
+        }
+    }
+
+    mod confirm_button {
+        use super::*;
+
+        #[gpui::test]
+        fn stays_inert_until_exact_text_typed(cx: &mut TestAppContext) {
+            let mut card = mount(cx);
+            let confirm = card.confirm_button_center();
+
+            card.click(confirm);
+            card.type_text("bind to LA");
+            card.click(confirm);
+
+            assert!(card.seen.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn confirms_once_exact_text_typed(cx: &mut TestAppContext) {
+            let mut card = mount(cx);
+            let confirm = card.confirm_button_center();
+            card.type_text(TARGET);
+
+            card.click(confirm);
+
+            assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
+        }
     }
 
     #[gpui::test]
-    fn erasing_after_a_match_closes_the_gate_again(cx: &mut TestAppContext) {
-        let mut card = mount(cx);
-        card.type_text(TARGET);
-
-        card.press("backspace");
-        card.press("enter");
-
-        assert!(!card.matched());
-        assert!(card.seen.borrow().is_empty());
-
-        card.type_text("N");
-        card.press("enter");
-
-        assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
-    }
-
-    #[gpui::test]
-    fn the_confirm_button_is_inert_until_the_exact_text_is_typed(cx: &mut TestAppContext) {
-        let mut card = mount(cx);
-        let confirm = card.confirm_button_center();
-
-        card.click(confirm);
-        card.type_text("bind to LA");
-        card.click(confirm);
-        assert!(card.seen.borrow().is_empty());
-
-        card.type_text("N");
-        card.click(confirm);
-
-        assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Confirmed]);
-    }
-
-    #[gpui::test]
-    fn the_cancel_button_cancels_whatever_was_typed(cx: &mut TestAppContext) {
+    fn cancel_button_cancels_whatever_was_typed(cx: &mut TestAppContext) {
         let mut card = mount(cx);
         card.type_text(TARGET);
 
@@ -498,23 +529,18 @@ mod tests {
         assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Cancelled]);
     }
 
-    #[gpui::test]
-    fn escape_on_an_empty_field_cancels(cx: &mut TestAppContext) {
-        let mut card = mount(cx);
+    #[rstest]
+    #[case::empty_field("")]
+    #[case::matching_text(TARGET)]
+    fn escape_cancels(#[case] typed: &'static str) {
+        in_test_app(move |cx| {
+            let mut card = mount(cx);
+            card.type_text(typed);
 
-        card.press("escape");
+            card.press("escape");
 
-        assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Cancelled]);
-    }
-
-    #[gpui::test]
-    fn escape_cancels_even_when_the_text_matches(cx: &mut TestAppContext) {
-        let mut card = mount(cx);
-        card.type_text(TARGET);
-
-        card.press("escape");
-
-        assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Cancelled]);
+            assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Cancelled]);
+        });
     }
 
     struct LongLabelCard {
@@ -532,7 +558,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn labels_too_long_for_one_line_stay_inside_the_card(cx: &mut TestAppContext) {
+    fn labels_too_long_for_one_line_stay_inside_card(cx: &mut TestAppContext) {
         install_presentation(cx);
         cx.update(bind_text_input_keys);
         let (_, vcx) = cx.add_window_view(|_, cx| LongLabelCard {

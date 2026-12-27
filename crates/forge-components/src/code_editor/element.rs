@@ -598,12 +598,13 @@ impl Element for CodeEditorElement {
 #[cfg(test)]
 mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, font};
+    use rstest::rstest;
 
     use super::*;
     use crate::code_editor::layout::TextMetrics;
     use crate::highlight::Language;
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
 
     const LINE_HEIGHT: Pixels = px(20.0);
     const VIEW_HEIGHT: Pixels = px(100.0);
@@ -649,43 +650,33 @@ mod tests {
         vec!["x"; count].join("\n")
     }
 
-    #[gpui::test]
-    fn the_scroll_moves_only_as_far_as_the_caret_row_needs(cx: &mut TestAppContext) {
-        let (editor, vcx) = laid_out(cx, &numbered_lines(20));
+    #[rstest]
+    #[case::caret_on_top_row(0, 0.0, 0.0)]
+    #[case::caret_inside_view(3, 0.0, 0.0)]
+    #[case::caret_one_row_below_view(4, 0.0, 20.0)]
+    #[case::caret_far_below_view(10, 0.0, 140.0)]
+    #[case::caret_above_view(2, 100.0, 40.0)]
+    #[case::caret_inside_scrolled_view(5, 100.0, 100.0)]
+    fn scroll_moves_only_as_far_as_caret_row_needs(
+        #[case] line: usize,
+        #[case] scroll: f32,
+        #[case] expected: f32,
+    ) {
+        in_test_app(move |cx| {
+            let (editor, vcx) = laid_out(cx, &numbered_lines(20));
 
-        let scrolled: Vec<(f32, f32)> = vcx.update(|_window, cx| {
-            let editor = editor.read(cx);
-            [
-                (0, px(0.0)),
-                (3, px(0.0)),
-                (4, px(0.0)),
-                (10, px(0.0)),
-                (2, px(100.0)),
-                (5, px(100.0)),
-            ]
-            .map(|(line, scroll)| {
+            let after = vcx.update(|_window, cx| {
+                let editor = editor.read(cx);
                 let cursor = offset_of_line(editor, line);
-                let after = editor.scroll_to_caret(scroll, cursor, VIEW_HEIGHT);
-                (f32::from(scroll), f32::from(after))
-            })
-            .to_vec()
-        });
+                editor.scroll_to_caret(px(scroll), cursor, VIEW_HEIGHT)
+            });
 
-        assert_eq!(
-            scrolled,
-            [
-                (0.0, 0.0),
-                (0.0, 0.0),
-                (0.0, 20.0),
-                (0.0, 140.0),
-                (100.0, 40.0),
-                (100.0, 100.0),
-            ]
-        );
+            assert_eq!(after, px(expected));
+        });
     }
 
     #[gpui::test]
-    fn a_caret_on_an_unmeasured_document_leaves_the_scroll_alone(cx: &mut TestAppContext) {
+    fn caret_on_unmeasured_document_leaves_scroll_alone(cx: &mut TestAppContext) {
         install_presentation(cx);
         let editor = cx.new(|cx| CodeEditor::new(Language::Rhai, "", cx));
 
@@ -696,19 +687,26 @@ mod tests {
         assert_eq!(after, px(37.0));
     }
 
-    #[gpui::test]
-    fn the_painted_lines_cover_the_view_plus_overscan_clamped_to_the_document(
-        cx: &mut TestAppContext,
+    #[rstest]
+    #[case::top(0.0, 0..=6)]
+    #[case::middle(1000.0, 47..=56)]
+    #[case::near_end(1990.0, 97..=99)]
+    #[case::past_end(5000.0, 97..=99)]
+    fn painted_lines_cover_view_plus_overscan_clamped_to_document(
+        #[case] scroll: f32,
+        #[case] expected: std::ops::RangeInclusive<usize>,
     ) {
-        let (editor, vcx) = laid_out(cx, &numbered_lines(100));
+        in_test_app(move |cx| {
+            let (editor, vcx) = laid_out(cx, &numbered_lines(100));
 
-        let cases = vcx.update(|_window, cx| {
-            let editor = editor.read(cx);
-            [px(0.0), px(1000.0), px(1990.0), px(5000.0)]
-                .map(|scroll| editor.visible_lines(scroll, VIEW_HEIGHT, OVERSCAN))
+            let painted = vcx.update(|_window, cx| {
+                editor
+                    .read(cx)
+                    .visible_lines(px(scroll), VIEW_HEIGHT, OVERSCAN)
+            });
+
+            assert_eq!(painted, expected);
         });
-
-        assert_eq!(cases, [0..=6, 47..=56, 97..=99, 97..=99]);
     }
 
     fn rows_of(
@@ -737,27 +735,32 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_selection_paints_one_row_per_line_it_touches(cx: &mut TestAppContext) {
-        let (editor, vcx) = laid_out(cx, "aa\nbb\ncc");
+    mod range_rows {
+        use super::*;
 
-        assert_eq!(rows_of(vcx, &editor, 1..4, false), [0.0, 20.0]);
-    }
+        #[rstest]
+        #[case::without_newline(false, &[0.0, 20.0])]
+        #[case::with_newline(true, &[0.0, 0.0, 20.0])]
+        fn rows_per_selected_line(#[case] cover_newline: bool, #[case] expected: &'static [f32]) {
+            in_test_app(move |cx| {
+                let (editor, vcx) = laid_out(cx, "aa\nbb\ncc");
 
-    #[gpui::test]
-    fn a_selection_across_a_newline_marks_it_only_when_asked_to(cx: &mut TestAppContext) {
-        let (editor, vcx) = laid_out(cx, "aa\nbb\ncc");
+                assert_eq!(rows_of(vcx, &editor, 1..4, cover_newline), expected);
+            });
+        }
 
-        assert_eq!(rows_of(vcx, &editor, 1..4, true), [0.0, 0.0, 20.0]);
-    }
+        #[gpui::test]
+        fn empty_range_paints_nothing(cx: &mut TestAppContext) {
+            let (editor, vcx) = laid_out(cx, "\u{439}\u{439}\nb");
 
-    #[gpui::test]
-    fn an_empty_range_paints_nothing_and_a_multibyte_line_is_cut_on_its_end(
-        cx: &mut TestAppContext,
-    ) {
-        let (editor, vcx) = laid_out(cx, "\u{439}\u{439}\nb");
+            assert_eq!(rows_of(vcx, &editor, 2..2, true), Vec::<f32>::new());
+        }
 
-        assert!(rows_of(vcx, &editor, 2..2, true).is_empty());
-        assert_eq!(rows_of(vcx, &editor, 0..4, false), [0.0]);
+        #[gpui::test]
+        fn multibyte_row_ends_at_line_end(cx: &mut TestAppContext) {
+            let (editor, vcx) = laid_out(cx, "\u{439}\u{439}\nb");
+
+            assert_eq!(rows_of(vcx, &editor, 0..4, false), [0.0]);
+        }
     }
 }

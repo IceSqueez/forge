@@ -290,76 +290,83 @@ pub fn readonly_mono_field(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn parse_int_in_range_accepts_whole_numbers_within_the_bounds() {
-        for (min, max, raw, expected) in [
-            (1_i64, 10_i64, "5", 5_i64),
-            (1, 10, "1", 1),
-            (1, 10, "10", 10),
-            (1, 10, "  7  ", 7),
-            (1, 10, "+3", 3),
-            (-10, -1, "-10", -10),
-            (-10, -1, "-1", -1),
-            (-5, 5, "0", 0),
-            (0, 0, "0", 0),
-        ] {
-            assert_eq!(
-                parse_int_in_range(raw, min, max),
-                Some(expected),
-                "expected {raw:?} to parse inside {min}..={max}",
-            );
+    mod parse_int_in_range {
+        use super::*;
+
+        #[rstest]
+        #[case::inside(1, 10, "5", 5)]
+        #[case::at_min(1, 10, "1", 1)]
+        #[case::at_max(1, 10, "10", 10)]
+        #[case::padded(1, 10, "  7  ", 7)]
+        #[case::plus_sign(1, 10, "+3", 3)]
+        #[case::negative_min(-10, -1, "-10", -10)]
+        #[case::negative_max(-10, -1, "-1", -1)]
+        #[case::zero_inside(-5, 5, "0", 0)]
+        #[case::single_value_range(0, 0, "0", 0)]
+        fn accepts_whole_numbers_within_bounds(
+            #[case] min: i64,
+            #[case] max: i64,
+            #[case] raw: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(parse_int_in_range(raw, min, max), Some(expected));
+        }
+
+        #[rstest]
+        #[case::below_min(1, 10, "0")]
+        #[case::above_max(1, 10, "11")]
+        #[case::below_negative_min(-10, -1, "-11")]
+        #[case::above_negative_max(-10, -1, "0")]
+        #[case::empty(1, 10, "")]
+        #[case::blank(1, 10, "   ")]
+        #[case::letters(1, 10, "abc")]
+        #[case::decimal(1, 5000, "5.5")]
+        #[case::exponent(1, 5000, "1e3")]
+        #[case::inner_space(1, 5000, "5 5")]
+        #[case::overflow(1, i64::MAX, "9223372036854775808")]
+        fn rejects_out_of_range_or_non_integer(
+            #[case] min: i64,
+            #[case] max: i64,
+            #[case] raw: &str,
+        ) {
+            assert_eq!(parse_int_in_range(raw, min, max), None);
         }
     }
 
-    #[test]
-    fn parse_int_in_range_rejects_out_of_range_and_non_integer_entries() {
-        for (min, max, raw) in [
-            (1_i64, 10_i64, "0"),
-            (1, 10, "11"),
-            (-10, -1, "-11"),
-            (-10, -1, "0"),
-            (1, 10, ""),
-            (1, 10, "   "),
-            (1, 10, "abc"),
-            (1, 5000, "5.5"),
-            (1, 5000, "1e3"),
-            (1, 5000, "5 5"),
-            (1, i64::MAX, "9223372036854775808"),
-        ] {
-            assert_eq!(
-                parse_int_in_range(raw, min, max),
-                None,
-                "expected {raw:?} to be rejected for {min}..={max}",
-            );
-        }
-    }
+    mod int_entry_invalid {
+        use super::*;
 
-    #[test]
-    fn int_entry_invalid_flags_a_blank_entry_only_when_the_field_is_required() {
-        for raw in ["", "   ", "\t\n"] {
-            assert!(
-                int_entry_invalid(raw, 1, 10, true),
-                "expected {raw:?} to be invalid for a required field",
-            );
-            assert!(
-                !int_entry_invalid(raw, 1, 10, false),
-                "expected {raw:?} to be accepted for an optional field",
-            );
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::tab_newline("\t\n")]
+        fn flags_blank_when_required(#[case] raw: &str) {
+            assert!(int_entry_invalid(raw, 1, 10, true));
         }
-    }
 
-    #[test]
-    fn int_entry_invalid_judges_non_blank_entries_the_same_whether_or_not_required() {
-        for required in [true, false] {
-            for (raw, invalid) in [("abc", true), ("11", true), ("0", true), ("5", false)] {
-                assert_eq!(
-                    int_entry_invalid(raw, 1, 10, required),
-                    invalid,
-                    "expected {raw:?} invalid={invalid} with required={required}",
-                );
-            }
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::tab_newline("\t\n")]
+        fn accepts_blank_when_optional(#[case] raw: &str) {
+            assert!(!int_entry_invalid(raw, 1, 10, false));
+        }
+
+        #[rstest]
+        #[case::letters("abc", true)]
+        #[case::above_max("11", true)]
+        #[case::below_min("0", true)]
+        #[case::in_range("5", false)]
+        fn judges_non_blank_entry_regardless_of_required(
+            #[case] raw: &str,
+            #[case] invalid: bool,
+            #[values(true, false)] required: bool,
+        ) {
+            assert_eq!(int_entry_invalid(raw, 1, 10, required), invalid);
         }
     }
 }

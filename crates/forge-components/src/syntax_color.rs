@@ -64,11 +64,19 @@ pub fn highlighted_text(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+    use gpui::Rgba;
+
     use crate::palette::{AccentColor, FORGE_DEFAULT, ThemeId};
 
-    #[test]
-    fn code_classes_paint_the_design_colors_of_the_default_theme_in_every_code_language() {
+    #[rstest]
+    #[case::html(Language::Html)]
+    #[case::css(Language::Css)]
+    #[case::javascript(Language::JavaScript)]
+    #[case::rhai(Language::Rhai)]
+    fn code_language_paints_default_theme_design_colors(#[case] language: Language) {
         let expected = [
             (TokenClass::Keyword, 0x00c9_a6f0),
             (TokenClass::Function, 0x008b_e9fd),
@@ -78,43 +86,34 @@ mod tests {
             (TokenClass::Variable, 0x00ff_b86c),
             (TokenClass::Plain, 0x00f0_eef8),
             (TokenClass::Punctuation, 0x00c9_c4dd),
-        ];
-        for language in [
-            Language::Html,
-            Language::Css,
-            Language::JavaScript,
-            Language::Rhai,
-        ] {
-            for (class, color) in expected {
-                assert_eq!(
-                    token_color(language, class, &FORGE_DEFAULT),
-                    Hsla::from(gpui::rgb(color)),
-                    "{language:?} {class:?}"
-                );
-            }
-        }
+        ]
+        .map(|(class, color)| (class, Hsla::from(gpui::rgb(color))));
+
+        let painted =
+            expected.map(|(class, _)| (class, token_color(language, class, &FORGE_DEFAULT)));
+
+        assert_eq!(painted, expected);
     }
 
-    #[test]
-    fn json_classes_use_data_viewer_colors_in_every_theme_whatever_the_accent() {
+    #[rstest]
+    #[case::variable(TokenClass::Variable, |base: &ForgePalette| base.info)]
+    #[case::string(TokenClass::String, |base: &ForgePalette| base.success)]
+    #[case::number(TokenClass::Number, |base: &ForgePalette| base.accent_peach)]
+    #[case::keyword(TokenClass::Keyword, |base: &ForgePalette| base.theme_brand)]
+    #[case::plain(TokenClass::Plain, |base: &ForgePalette| base.text_primary)]
+    #[case::punctuation(TokenClass::Punctuation, |base: &ForgePalette| base.text_secondary)]
+    fn json_class_uses_data_viewer_color_in_every_theme_ignoring_accent(
+        #[case] class: TokenClass,
+        #[case] expected: fn(&ForgePalette) -> Rgba,
+    ) {
         for theme in ThemeId::ALL {
             let base = theme.palette();
             for accent in AccentColor::ALL {
-                let palette = theme.accented_palette(accent);
-                for (class, expected) in [
-                    (TokenClass::Variable, base.info),
-                    (TokenClass::String, base.success),
-                    (TokenClass::Number, base.accent_peach),
-                    (TokenClass::Keyword, base.theme_brand),
-                    (TokenClass::Plain, base.text_primary),
-                    (TokenClass::Punctuation, base.text_secondary),
-                ] {
-                    assert_eq!(
-                        token_color(Language::Json, class, &palette),
-                        Hsla::from(expected),
-                        "{theme:?} {accent:?} {class:?}"
-                    );
-                }
+                assert_eq!(
+                    token_color(Language::Json, class, &theme.accented_palette(accent)),
+                    Hsla::from(expected(&base)),
+                    "{theme:?} {accent:?}"
+                );
             }
         }
     }

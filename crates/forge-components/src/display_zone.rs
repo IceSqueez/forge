@@ -90,6 +90,7 @@ fn utc_offset(offset: Offset) -> Option<UtcOffset> {
 #[cfg(test)]
 mod tests {
     use forge_types::datetime_from_text;
+    use rstest::rstest;
     use time::{Date, Month, Time};
 
     use super::*;
@@ -136,167 +137,158 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn ordinary_wall_times_resolve_to_one_instant_including_the_minutes_around_each_transition() {
-        for (zone, name, wall_time, instant) in [
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::October, 21, 14, 30),
-                "2026-10-21T14:30:00+03:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::March, 29, 2, 59),
-                "2026-03-29T02:59:00+02:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::March, 29, 4, 0),
-                "2026-03-29T04:00:00+03:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::October, 25, 2, 59),
-                "2026-10-25T02:59:00+03:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::October, 25, 4, 0),
-                "2026-10-25T04:00:00+02:00",
-            ),
-            (
-                new_york(),
-                "new_york",
-                wall(Month::March, 8, 1, 59),
-                "2026-03-08T01:59:00-05:00",
-            ),
-            (
-                new_york(),
-                "new_york",
-                wall(Month::November, 1, 2, 0),
-                "2026-11-01T02:00:00-05:00",
-            ),
-        ] {
+    mod resolve {
+        use super::*;
+
+        #[rstest]
+        #[case::kyiv_ordinary(
+            kyiv(),
+            wall(Month::October, 21, 14, 30),
+            "2026-10-21T14:30:00+03:00"
+        )]
+        #[case::kyiv_before_spring_gap(
+            kyiv(),
+            wall(Month::March, 29, 2, 59),
+            "2026-03-29T02:59:00+02:00"
+        )]
+        #[case::kyiv_after_spring_gap(
+            kyiv(),
+            wall(Month::March, 29, 4, 0),
+            "2026-03-29T04:00:00+03:00"
+        )]
+        #[case::kyiv_before_autumn_overlap(
+            kyiv(),
+            wall(Month::October, 25, 2, 59),
+            "2026-10-25T02:59:00+03:00"
+        )]
+        #[case::kyiv_after_autumn_overlap(
+            kyiv(),
+            wall(Month::October, 25, 4, 0),
+            "2026-10-25T04:00:00+02:00"
+        )]
+        #[case::new_york_before_spring_gap(
+            new_york(),
+            wall(Month::March, 8, 1, 59),
+            "2026-03-08T01:59:00-05:00"
+        )]
+        #[case::new_york_after_autumn_overlap(
+            new_york(),
+            wall(Month::November, 1, 2, 0),
+            "2026-11-01T02:00:00-05:00"
+        )]
+        fn maps_ordinary_wall_time_to_one_instant(
+            #[case] zone: DisplayZone,
+            #[case] wall_time: PrimitiveDateTime,
+            #[case] instant: &str,
+        ) {
             assert_eq!(
                 with_offsets(zone.resolve(wall_time).unwrap()),
-                expected(&[instant]),
-                "{name} {wall_time}"
+                expected(&[instant])
+            );
+        }
+
+        #[rstest]
+        #[case::kyiv_overlap_start(
+            kyiv(),
+            wall(Month::October, 25, 3, 0),
+            "2026-10-25T03:00:00+03:00",
+            "2026-10-25T03:00:00+02:00"
+        )]
+        #[case::kyiv_overlap_end(
+            kyiv(),
+            wall(Month::October, 25, 3, 59),
+            "2026-10-25T03:59:00+03:00",
+            "2026-10-25T03:59:00+02:00"
+        )]
+        #[case::new_york_overlap(
+            new_york(),
+            wall(Month::November, 1, 1, 30),
+            "2026-11-01T01:30:00-04:00",
+            "2026-11-01T01:30:00-05:00"
+        )]
+        fn maps_repeated_wall_time_to_both_instants_earlier_first(
+            #[case] zone: DisplayZone,
+            #[case] wall_time: PrimitiveDateTime,
+            #[case] earlier: &str,
+            #[case] later: &str,
+        ) {
+            assert_eq!(
+                with_offsets(zone.resolve(wall_time).unwrap()),
+                expected(&[earlier, later])
+            );
+        }
+
+        #[rstest]
+        #[case::kyiv_gap_start(
+            kyiv(),
+            wall(Month::March, 29, 3, 0),
+            "2026-03-29T04:00:00+03:00",
+            "2026-03-29T02:59:00+02:00"
+        )]
+        #[case::kyiv_gap_end(
+            kyiv(),
+            wall(Month::March, 29, 3, 59),
+            "2026-03-29T04:00:00+03:00",
+            "2026-03-29T02:59:00+02:00"
+        )]
+        #[case::new_york_gap(
+            new_york(),
+            wall(Month::March, 8, 2, 30),
+            "2026-03-08T03:00:00-04:00",
+            "2026-03-08T01:59:00-05:00"
+        )]
+        fn maps_skipped_wall_time_to_first_valid_then_last_earlier_minute(
+            #[case] zone: DisplayZone,
+            #[case] wall_time: PrimitiveDateTime,
+            #[case] first_valid: &str,
+            #[case] last_before: &str,
+        ) {
+            assert_eq!(
+                with_offsets(zone.resolve(wall_time).unwrap()),
+                expected(&[first_valid, last_before])
             );
         }
     }
 
-    #[test]
-    fn repeated_autumn_wall_time_resolves_to_both_instants_earlier_first() {
-        for (zone, name, wall_time, earlier, later) in [
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::October, 25, 3, 0),
-                "2026-10-25T03:00:00+03:00",
-                "2026-10-25T03:00:00+02:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::October, 25, 3, 59),
-                "2026-10-25T03:59:00+03:00",
-                "2026-10-25T03:59:00+02:00",
-            ),
-            (
-                new_york(),
-                "new_york",
-                wall(Month::November, 1, 1, 30),
-                "2026-11-01T01:30:00-04:00",
-                "2026-11-01T01:30:00-05:00",
-            ),
-        ] {
-            assert_eq!(
-                with_offsets(zone.resolve(wall_time).unwrap()),
-                expected(&[earlier, later]),
-                "{name} {wall_time}"
-            );
-        }
-    }
+    mod wall_clock {
+        use super::*;
 
-    #[test]
-    fn skipped_spring_wall_time_resolves_to_the_first_valid_and_the_last_earlier_minute() {
-        for (zone, name, wall_time, first_valid, last_before) in [
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::March, 29, 3, 0),
-                "2026-03-29T04:00:00+03:00",
-                "2026-03-29T02:59:00+02:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                wall(Month::March, 29, 3, 59),
-                "2026-03-29T04:00:00+03:00",
-                "2026-03-29T02:59:00+02:00",
-            ),
-            (
-                new_york(),
-                "new_york",
-                wall(Month::March, 8, 2, 30),
-                "2026-03-08T03:00:00-04:00",
-                "2026-03-08T01:59:00-05:00",
-            ),
-        ] {
-            assert_eq!(
-                with_offsets(zone.resolve(wall_time).unwrap()),
-                expected(&[first_valid, last_before]),
-                "{name} {wall_time}"
-            );
-        }
-    }
-
-    #[test]
-    fn wall_clock_shows_an_instant_in_the_zone_offset_in_force_at_that_instant() {
-        for (zone, name, instant, shown) in [
-            (
-                kyiv(),
-                "kyiv",
-                "2026-10-25T00:59:00Z",
-                "2026-10-25T03:59:00+03:00",
-            ),
-            (
-                kyiv(),
-                "kyiv",
-                "2026-10-25T01:00:00Z",
-                "2026-10-25T03:00:00+02:00",
-            ),
-            (
-                new_york(),
-                "new_york",
-                "2026-03-08T07:00:00Z",
-                "2026-03-08T03:00:00-04:00",
-            ),
-            (
-                DisplayZone::fixed(UtcOffset::from_hms(5, 30, 0).unwrap()),
-                "fixed",
-                "2026-10-21T00:00:00Z",
-                "2026-10-21T05:30:00+05:30",
-            ),
-        ] {
+        #[rstest]
+        #[case::kyiv_before_fallback(kyiv(), "2026-10-25T00:59:00Z", "2026-10-25T03:59:00+03:00")]
+        #[case::kyiv_after_fallback(kyiv(), "2026-10-25T01:00:00Z", "2026-10-25T03:00:00+02:00")]
+        #[case::new_york_after_spring_forward(
+            new_york(),
+            "2026-03-08T07:00:00Z",
+            "2026-03-08T03:00:00-04:00"
+        )]
+        #[case::fixed_offset(
+            DisplayZone::fixed(UtcOffset::from_hms(5, 30, 0).unwrap()),
+            "2026-10-21T00:00:00Z",
+            "2026-10-21T05:30:00+05:30"
+        )]
+        fn shows_instant_in_offset_in_force_at_that_instant(
+            #[case] zone: DisplayZone,
+            #[case] instant: &str,
+            #[case] shown: &str,
+        ) {
             let wall_clock = zone.wall_clock(at(instant));
+
             assert_eq!(
                 (wall_clock, wall_clock.offset()),
-                (at(shown), at(shown).offset()),
-                "{name} {instant}"
+                (at(shown), at(shown).offset())
             );
         }
     }
 
-    #[test]
-    fn named_rejects_a_zone_name_the_database_does_not_know() {
-        for name in ["", "Mars/Olympus_Mons", "europe/kyiv "] {
-            assert!(DisplayZone::named(name).is_none(), "{name:?}");
+    mod named {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::unknown("Mars/Olympus_Mons")]
+        #[case::wrong_case_trailing_space("europe/kyiv ")]
+        fn rejects_zone_name_unknown_to_database(#[case] name: &str) {
+            assert!(DisplayZone::named(name).is_none());
         }
     }
 }

@@ -771,9 +771,13 @@ impl Render for TextArea {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::palette::FORGE_DEFAULT;
-    use crate::test_support::install_presentation;
+    use crate::test_support::{in_test_app, install_presentation};
+
+    type AreaOp = fn(&mut TextArea, &mut Window, &mut Context<TextArea>);
 
     fn with_area<R>(
         cx: &mut gpui::TestAppContext,
@@ -808,168 +812,6 @@ mod tests {
             .unwrap()
     }
 
-    #[gpui::test]
-    fn enter_inserts_a_newline_at_the_cursor_instead_of_submitting(cx: &mut gpui::TestAppContext) {
-        let (content, cursor) = with_area(cx, "abcd", |area, window, cx| {
-            area.move_to(2, cx);
-            area.insert_newline(&InsertNewline, window, cx);
-            (area.content().to_string(), area.cursor_offset())
-        });
-        assert_eq!(content, "ab\ncd");
-        assert_eq!(cursor, 3);
-    }
-
-    #[gpui::test]
-    fn down_holds_the_goal_column_across_a_shorter_intervening_line(cx: &mut gpui::TestAppContext) {
-        let stops = with_painted_area(cx, "long line\nx\nanother line", |area, window, cx| {
-            area.move_to(6, cx);
-            let mut seen = Vec::new();
-            area.down(&Down, window, cx);
-            seen.push(area.cursor_offset());
-            area.down(&Down, window, cx);
-            seen.push(area.cursor_offset());
-            seen
-        });
-        assert_eq!(stops, vec![11usize, 18]);
-    }
-
-    #[gpui::test]
-    fn up_holds_the_goal_column_across_a_shorter_intervening_line(cx: &mut gpui::TestAppContext) {
-        let stops = with_painted_area(cx, "long line\nx\nanother line", |area, window, cx| {
-            area.move_to(18, cx);
-            let mut seen = Vec::new();
-            area.up(&Up, window, cx);
-            seen.push(area.cursor_offset());
-            area.up(&Up, window, cx);
-            seen.push(area.cursor_offset());
-            seen
-        });
-        assert_eq!(stops, vec![11usize, 6]);
-    }
-
-    #[gpui::test]
-    fn paste_preserves_embedded_newlines(cx: &mut gpui::TestAppContext) {
-        let (content, cursor) = with_area(cx, "", |area, window, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string("a\nb\nc".to_string()));
-            area.paste(&Paste, window, cx);
-            (area.content().to_string(), area.cursor_offset())
-        });
-        assert_eq!(content, "a\nb\nc");
-        assert_eq!(cursor, 5);
-    }
-
-    #[gpui::test]
-    fn home_moves_to_the_start_of_the_current_hard_line(cx: &mut gpui::TestAppContext) {
-        let cursor = with_area(cx, "first\nsecond\nthird", |area, window, cx| {
-            area.move_to(9, cx);
-            area.home(&Home, window, cx);
-            area.cursor_offset()
-        });
-        assert_eq!(cursor, 6);
-    }
-
-    #[gpui::test]
-    fn end_moves_to_the_end_of_the_current_hard_line(cx: &mut gpui::TestAppContext) {
-        let cursor = with_area(cx, "first\nsecond\nthird", |area, window, cx| {
-            area.move_to(9, cx);
-            area.end(&End, window, cx);
-            area.cursor_offset()
-        });
-        assert_eq!(cursor, 12);
-    }
-
-    fn changes_after(
-        cx: &mut gpui::TestAppContext,
-        f: impl FnOnce(&mut TextArea, &mut Window, &mut Context<TextArea>),
-    ) -> (String, Vec<String>) {
-        install_presentation(cx);
-        let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
-        let area = window.root(cx).unwrap();
-        window
-            .update(cx, |area, window, cx| {
-                area.replace_text_in_range(None, "ab", window, cx);
-            })
-            .unwrap();
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = cx.update(|cx| {
-            cx.subscribe(&area, move |_, event: &InputEvent, _| {
-                if let InputEvent::Changed(text) = event {
-                    sink.borrow_mut().push(text.to_string());
-                }
-            })
-        });
-        let content = window
-            .update(cx, |area, window, cx| {
-                f(area, window, cx);
-                area.content().to_string()
-            })
-            .unwrap();
-        let changes = heard.borrow().clone();
-        (content, changes)
-    }
-
-    #[gpui::test]
-    fn deleting_past_either_end_of_the_text_announces_no_change(cx: &mut gpui::TestAppContext) {
-        let (content, changes) = changes_after(cx, |area, window, cx| {
-            area.delete(&Delete, window, cx);
-            area.move_to(0, cx);
-            area.backspace(&Backspace, window, cx);
-        });
-        assert_eq!((content.as_str(), changes), ("ab", Vec::<String>::new()));
-    }
-
-    #[gpui::test]
-    fn undo_and_redo_announce_the_restored_content(cx: &mut gpui::TestAppContext) {
-        let (_, changes) = changes_after(cx, |area, window, cx| {
-            area.undo(&Undo, window, cx);
-            area.redo(&Redo, window, cx);
-        });
-        assert_eq!(changes, vec!["".to_string(), "ab".to_string()]);
-    }
-
-    #[gpui::test]
-    fn undo_with_nothing_to_undo_announces_no_change(cx: &mut gpui::TestAppContext) {
-        let (_, changes) = changes_after(cx, |area, window, cx| {
-            area.undo(&Undo, window, cx);
-            area.undo(&Undo, window, cx);
-            area.redo(&Redo, window, cx);
-            area.redo(&Redo, window, cx);
-        });
-        assert_eq!(changes, vec!["".to_string(), "ab".to_string()]);
-    }
-
-    #[gpui::test]
-    fn insert_at_caret_lands_at_the_cursor_and_advances_it(cx: &mut gpui::TestAppContext) {
-        let (content, cursor) = with_area(cx, "ab\ncd", |area, _window, cx| {
-            area.move_to(4, cx);
-            area.insert_at_caret("%x%", cx);
-            (area.content().to_string(), area.cursor_offset())
-        });
-        assert_eq!((content.as_str(), cursor), ("ab\nc%x%d", 7));
-    }
-
-    #[gpui::test]
-    fn insert_at_caret_replaces_the_selection(cx: &mut gpui::TestAppContext) {
-        let content = with_area(cx, "hello", |area, _window, cx| {
-            area.move_to(1, cx);
-            area.select_to(4, cx);
-            area.insert_at_caret("%x%", cx);
-            area.content().to_string()
-        });
-        assert_eq!(content, "h%x%o");
-    }
-
-    #[gpui::test]
-    fn an_inserted_token_is_one_undo_step_apart_from_typing(cx: &mut gpui::TestAppContext) {
-        let (_, changes) = changes_after(cx, |area, window, cx| {
-            area.insert_at_caret("%x%", cx);
-            area.undo(&Undo, window, cx);
-            area.redo(&Redo, window, cx);
-        });
-        assert_eq!(changes, vec!["ab%x%", "ab", "ab%x%"]);
-    }
-
     fn tall_content() -> String {
         (0..200)
             .map(|n| format!("line {n}"))
@@ -978,36 +820,211 @@ mod tests {
     }
 
     #[gpui::test]
-    fn set_content_shows_the_top_with_the_caret_at_the_end(cx: &mut gpui::TestAppContext) {
-        let content = tall_content();
-        let (scroll, cursor) = with_painted_area(cx, &content, |area, _window, _cx| {
-            (area.scroll_offset, area.cursor_offset())
+    fn enter_inserts_newline_at_cursor_instead_of_submitting(cx: &mut gpui::TestAppContext) {
+        let edited = with_area(cx, "abcd", |area, window, cx| {
+            area.move_to(2, cx);
+            area.insert_newline(&InsertNewline, window, cx);
+            (area.content().to_string(), area.cursor_offset())
         });
-        assert_eq!((scroll, cursor), (px(0.0), content.len()));
+
+        assert_eq!(edited, ("ab\ncd".to_string(), 3));
+    }
+
+    #[rstest]
+    #[case::down(6, |area: &mut TextArea, window: &mut Window, cx: &mut Context<TextArea>| area.down(&Down, window, cx), [11, 18])]
+    #[case::up(18, |area: &mut TextArea, window: &mut Window, cx: &mut Context<TextArea>| area.up(&Up, window, cx), [11, 6])]
+    fn goal_column_holds_across_shorter_line(
+        #[case] start: usize,
+        #[case] step: AreaOp,
+        #[case] expected: [usize; 2],
+    ) {
+        in_test_app(move |cx| {
+            let stops = with_painted_area(cx, "long line\nx\nanother line", |area, window, cx| {
+                area.move_to(start, cx);
+                [(); 2].map(|()| {
+                    step(area, window, cx);
+                    area.cursor_offset()
+                })
+            });
+
+            assert_eq!(stops, expected);
+        });
     }
 
     #[gpui::test]
-    fn set_content_on_a_scrolled_area_returns_to_the_top(cx: &mut gpui::TestAppContext) {
-        let content = tall_content();
-        install_presentation(cx);
-        let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
-        window
-            .update(cx, |area, _window, cx| {
-                area.set_content(content.clone(), cx);
-                area.insert_at_caret("x", cx);
-            })
-            .unwrap();
-        cx.run_until_parked();
-        let scrolled = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
-        window
-            .update(cx, |area, _, cx| area.set_content(content.clone(), cx))
-            .unwrap();
-        cx.run_until_parked();
-        let after = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
-        assert!(
-            scrolled > px(0.0) && after == px(0.0),
-            "{scrolled:?} -> {after:?}"
-        );
+    fn paste_keeps_embedded_newlines(cx: &mut gpui::TestAppContext) {
+        let pasted = with_area(cx, "", |area, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("a\nb\nc".to_string()));
+            area.paste(&Paste, window, cx);
+            (area.content().to_string(), area.cursor_offset())
+        });
+
+        assert_eq!(pasted, ("a\nb\nc".to_string(), 5));
+    }
+
+    #[rstest]
+    #[case::home_to_start(|area: &mut TextArea, window: &mut Window, cx: &mut Context<TextArea>| area.home(&Home, window, cx), 6)]
+    #[case::end_to_end(|area: &mut TextArea, window: &mut Window, cx: &mut Context<TextArea>| area.end(&End, window, cx), 12)]
+    fn line_key_stays_on_current_hard_line(#[case] key: AreaOp, #[case] expected: usize) {
+        in_test_app(move |cx| {
+            let cursor = with_area(cx, "first\nsecond\nthird", |area, window, cx| {
+                area.move_to(9, cx);
+                key(area, window, cx);
+                area.cursor_offset()
+            });
+
+            assert_eq!(cursor, expected);
+        });
+    }
+
+    mod announcement {
+        use super::*;
+
+        fn changes_after(
+            cx: &mut gpui::TestAppContext,
+            f: impl FnOnce(&mut TextArea, &mut Window, &mut Context<TextArea>),
+        ) -> (String, Vec<String>) {
+            install_presentation(cx);
+            let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
+            let area = window.root(cx).unwrap();
+            window
+                .update(cx, |area, window, cx| {
+                    area.replace_text_in_range(None, "ab", window, cx);
+                })
+                .unwrap();
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = cx.update(|cx| {
+                cx.subscribe(&area, move |_, event: &InputEvent, _| {
+                    if let InputEvent::Changed(text) = event {
+                        sink.borrow_mut().push(text.to_string());
+                    }
+                })
+            });
+            let content = window
+                .update(cx, |area, window, cx| {
+                    f(area, window, cx);
+                    area.content().to_string()
+                })
+                .unwrap();
+            let changes = heard.borrow().clone();
+            (content, changes)
+        }
+
+        #[gpui::test]
+        fn deleting_past_either_end_announces_nothing(cx: &mut gpui::TestAppContext) {
+            let (content, changes) = changes_after(cx, |area, window, cx| {
+                area.delete(&Delete, window, cx);
+                area.move_to(0, cx);
+                area.backspace(&Backspace, window, cx);
+            });
+
+            assert_eq!((content.as_str(), changes), ("ab", Vec::<String>::new()));
+        }
+
+        #[gpui::test]
+        fn undo_redo_announce_restored_content(cx: &mut gpui::TestAppContext) {
+            let (_, changes) = changes_after(cx, |area, window, cx| {
+                area.undo(&Undo, window, cx);
+                area.redo(&Redo, window, cx);
+            });
+
+            assert_eq!(changes, vec!["".to_string(), "ab".to_string()]);
+        }
+
+        #[gpui::test]
+        fn undo_with_nothing_left_announces_nothing(cx: &mut gpui::TestAppContext) {
+            let (_, changes) = changes_after(cx, |area, window, cx| {
+                area.undo(&Undo, window, cx);
+                area.undo(&Undo, window, cx);
+                area.redo(&Redo, window, cx);
+                area.redo(&Redo, window, cx);
+            });
+
+            assert_eq!(changes, vec!["".to_string(), "ab".to_string()]);
+        }
+
+        #[gpui::test]
+        fn inserted_token_is_own_undo_step_apart_from_typing(cx: &mut gpui::TestAppContext) {
+            let (_, changes) = changes_after(cx, |area, window, cx| {
+                area.insert_at_caret("%x%", cx);
+                area.undo(&Undo, window, cx);
+                area.redo(&Redo, window, cx);
+            });
+
+            assert_eq!(changes, vec!["ab%x%", "ab", "ab%x%"]);
+        }
+    }
+
+    mod set_content {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_top_with_caret_at_end(cx: &mut gpui::TestAppContext) {
+            let content = tall_content();
+            let (scroll, cursor) = with_painted_area(cx, &content, |area, _window, _cx| {
+                (area.scroll_offset, area.cursor_offset())
+            });
+
+            assert_eq!((scroll, cursor), (px(0.0), content.len()));
+        }
+
+        #[gpui::test]
+        fn returns_scrolled_area_to_top(cx: &mut gpui::TestAppContext) {
+            let content = tall_content();
+            install_presentation(cx);
+            let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
+            window
+                .update(cx, |area, _window, cx| {
+                    area.set_content(content.clone(), cx);
+                    area.insert_at_caret("x", cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let scrolled = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
+
+            window
+                .update(cx, |area, _, cx| area.set_content(content.clone(), cx))
+                .unwrap();
+            cx.run_until_parked();
+
+            let after = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
+            assert_eq!((scrolled > px(0.0), after), (true, px(0.0)));
+        }
+
+        #[gpui::test]
+        fn plain_content_drops_replaced_tints(cx: &mut gpui::TestAppContext) {
+            let tints = with_area(cx, "abcd", |area, _window, cx| {
+                area.set_tinted_content("abcd", vec![success(0..4)], cx);
+                area.set_content("abcd", cx);
+                area.tints.len()
+            });
+
+            assert_eq!(tints, 0);
+        }
+
+        #[gpui::test]
+        fn tinted_content_keeps_reader_scroll_position(cx: &mut gpui::TestAppContext) {
+            let content = tall_content();
+            install_presentation(cx);
+            let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
+            window
+                .update(cx, |area, _, cx| area.set_content(content.clone(), cx))
+                .unwrap();
+            cx.run_until_parked();
+            let reading = px(30.0);
+
+            window
+                .update(cx, |area, _, cx| {
+                    area.scroll_offset = reading;
+                    area.set_tinted_content(content.clone(), vec![success(0..4)], cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+
+            let scroll = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
+            assert_eq!(scroll, reading);
+        }
     }
 
     const RUN_TEXT_BYTES: usize = 10;
@@ -1039,113 +1056,129 @@ mod tests {
         }
     }
 
-    fn tinted(tints: &[TextTint]) -> Vec<(Range<usize>, Hsla, FontWeight)> {
-        let runs = tinted_runs(&base_run(), tints, &FORGE_DEFAULT);
-        let mut pos = 0;
-        runs.iter()
-            .filter(|run| run.len > 0)
-            .map(|run| {
-                let start = pos;
-                pos += run.len;
-                (start..pos, run.color, run.font.weight)
-            })
-            .collect()
-    }
+    mod tinted_runs {
+        use super::*;
 
-    #[test]
-    fn untinted_text_is_one_run_in_the_base_style() {
-        let base = base_run();
+        fn tinted(tints: &[TextTint]) -> Vec<(Range<usize>, Hsla, FontWeight)> {
+            let runs = tinted_runs(&base_run(), tints, &FORGE_DEFAULT);
+            let mut pos = 0;
+            runs.iter()
+                .filter(|run| run.len > 0)
+                .map(|run| {
+                    let start = pos;
+                    pos += run.len;
+                    (start..pos, run.color, run.font.weight)
+                })
+                .collect()
+        }
 
-        assert_eq!(tinted(&[]), vec![(0..10, base.color, base.font.weight)]);
-    }
+        #[test]
+        fn untinted_text_is_one_base_run() {
+            let base = base_run();
 
-    #[test]
-    fn each_tint_paints_only_its_range_and_keeps_the_base_font_unless_it_names_a_weight() {
-        let base = base_run();
-        let red = Hsla::from(FORGE_DEFAULT.danger);
-        let green = Hsla::from(FORGE_DEFAULT.success);
+            assert_eq!(tinted(&[]), vec![(0..10, base.color, base.font.weight)]);
+        }
 
-        assert_eq!(
-            tinted(&[danger(2..4, Some(FontWeight::MEDIUM)), success(6..8)]),
-            vec![
-                (0..2, base.color, base.font.weight),
-                (2..4, red, FontWeight::MEDIUM),
-                (4..6, base.color, base.font.weight),
-                (6..8, green, base.font.weight),
-                (8..10, base.color, base.font.weight),
-            ],
-        );
-    }
+        #[test]
+        fn tint_paints_only_its_range_with_base_font_unless_weight_named() {
+            let base = base_run();
+            let red = Hsla::from(FORGE_DEFAULT.danger);
+            let green = Hsla::from(FORGE_DEFAULT.success);
 
-    #[test]
-    fn tints_touching_both_ends_and_each_other_cover_the_text_with_no_base_gap() {
-        let base = base_run();
-        let red = Hsla::from(FORGE_DEFAULT.danger);
-        let green = Hsla::from(FORGE_DEFAULT.success);
-
-        assert_eq!(
-            tinted(&[danger(0..4, None), success(4..10)]),
-            vec![
-                (0..4, red, base.font.weight),
-                (4..10, green, base.font.weight),
-            ],
-        );
-    }
-
-    #[test]
-    fn a_tint_overlapping_the_previous_one_or_past_the_text_is_skipped_and_the_text_stays_covered()
-    {
-        let base = base_run();
-        let red = Hsla::from(FORGE_DEFAULT.danger);
-        let expected = vec![
-            (0..2, base.color, base.font.weight),
-            (2..4, red, base.font.weight),
-            (4..10, base.color, base.font.weight),
-        ];
-
-        for skipped in [3..5, 8..11, 0..1] {
             assert_eq!(
-                tinted(&[danger(2..4, None), success(skipped.clone())]),
-                expected,
-                "{skipped:?}",
+                tinted(&[danger(2..4, Some(FontWeight::MEDIUM)), success(6..8)]),
+                vec![
+                    (0..2, base.color, base.font.weight),
+                    (2..4, red, FontWeight::MEDIUM),
+                    (4..6, base.color, base.font.weight),
+                    (6..8, green, base.font.weight),
+                    (8..10, base.color, base.font.weight),
+                ],
+            );
+        }
+
+        #[test]
+        fn adjoining_tints_cover_text_without_base_gap() {
+            let base = base_run();
+            let red = Hsla::from(FORGE_DEFAULT.danger);
+            let green = Hsla::from(FORGE_DEFAULT.success);
+
+            assert_eq!(
+                tinted(&[danger(0..4, None), success(4..10)]),
+                vec![
+                    (0..4, red, base.font.weight),
+                    (4..10, green, base.font.weight),
+                ],
+            );
+        }
+
+        #[rstest]
+        #[case::overlaps_previous(3..5)]
+        #[case::past_text(8..11)]
+        #[case::before_previous(0..1)]
+        fn skips_invalid_tint_keeping_text_covered(#[case] skipped: Range<usize>) {
+            let base = base_run();
+            let red = Hsla::from(FORGE_DEFAULT.danger);
+
+            assert_eq!(
+                tinted(&[danger(2..4, None), success(skipped)]),
+                vec![
+                    (0..2, base.color, base.font.weight),
+                    (2..4, red, base.font.weight),
+                    (4..10, base.color, base.font.weight),
+                ],
             );
         }
     }
 
-    #[test]
-    fn a_selection_over_a_tint_splits_it_without_losing_bytes_or_the_tint_color() {
-        let text = SharedString::from("0123456789");
-        let tints = [danger(2..6, None)];
-        let base = base_run();
-        let selection_bg = Hsla::from(FORGE_DEFAULT.brand);
+    mod selection_over_tint {
+        use super::*;
 
-        let runs = build_runs(
-            &text,
-            RunStyle {
-                base_color: base.color,
-                font: base.font.clone(),
-                tints: &tints,
-                palette: &FORGE_DEFAULT,
-            },
-            &(4..8),
-            selection_bg,
-            None,
-        );
+        fn selected_runs() -> (Vec<TextRun>, Hsla) {
+            let text = SharedString::from("0123456789");
+            let tints = [danger(2..6, None)];
+            let base = base_run();
+            let selection_bg = Hsla::from(FORGE_DEFAULT.brand);
+            let runs = build_runs(
+                &text,
+                RunStyle {
+                    base_color: base.color,
+                    font: base.font.clone(),
+                    tints: &tints,
+                    palette: &FORGE_DEFAULT,
+                },
+                &(4..8),
+                selection_bg,
+                None,
+            );
+            (runs, selection_bg)
+        }
 
-        let selected: Vec<(usize, Hsla)> = runs
-            .iter()
-            .filter(|run| run.len > 0 && run.background_color == Some(selection_bg))
-            .map(|run| (run.len, run.color))
-            .collect();
-        assert_eq!(runs.iter().map(|run| run.len).sum::<usize>(), text.len());
-        assert_eq!(
-            selected,
-            vec![(2, Hsla::from(FORGE_DEFAULT.danger)), (2, base.color)],
-        );
+        #[test]
+        fn keeps_every_byte() {
+            let (runs, _) = selected_runs();
+
+            assert_eq!(runs.iter().map(|run| run.len).sum::<usize>(), 10);
+        }
+
+        #[test]
+        fn splits_tint_keeping_its_color() {
+            let (runs, selection_bg) = selected_runs();
+
+            let selected: Vec<(usize, Hsla)> = runs
+                .iter()
+                .filter(|run| run.len > 0 && run.background_color == Some(selection_bg))
+                .map(|run| (run.len, run.color))
+                .collect();
+            assert_eq!(
+                selected,
+                vec![(2, Hsla::from(FORGE_DEFAULT.danger)), (2, base_run().color)],
+            );
+        }
     }
 
     #[gpui::test]
-    fn scrolling_to_the_end_settles_on_the_last_row_after_paint(cx: &mut gpui::TestAppContext) {
+    fn scroll_to_end_settles_on_last_row_after_paint(cx: &mut gpui::TestAppContext) {
         let content = tall_content();
         install_presentation(cx);
         let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
@@ -1163,77 +1196,46 @@ mod tests {
             .update(cx, |area, _, cx| area.scroll_to_end(cx))
             .unwrap();
         cx.run_until_parked();
-        let scroll = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
-
-        assert!(!top_is_near_end);
-        assert!(max_scroll > px(0.0));
-        assert_eq!(scroll, max_scroll);
-    }
-
-    #[gpui::test]
-    fn near_the_end_means_within_the_slack_inclusive(cx: &mut gpui::TestAppContext) {
-        let content = tall_content();
-        let verdicts = with_painted_area(cx, &content, |area, _window, _cx| {
-            let distance = px(40.0);
-            area.scroll_offset = area.max_scroll() - distance;
-            [
-                area.is_near_end(distance),
-                area.is_near_end(distance - px(1.0)),
-            ]
-        });
-
-        assert_eq!(verdicts, [true, false]);
-    }
-
-    #[gpui::test]
-    fn new_tinted_content_keeps_the_scroll_position_the_reader_left(cx: &mut gpui::TestAppContext) {
-        let content = tall_content();
-        install_presentation(cx);
-        let window = cx.add_window(|_window, cx| TextArea::new("placeholder", cx));
-        window
-            .update(cx, |area, _, cx| area.set_content(content.clone(), cx))
-            .unwrap();
-        cx.run_until_parked();
-        let reading = px(30.0);
-
-        window
-            .update(cx, |area, _, cx| {
-                area.scroll_offset = reading;
-                area.set_tinted_content(content.clone(), vec![success(0..4)], cx);
-            })
-            .unwrap();
-        cx.run_until_parked();
 
         let scroll = window.update(cx, |area, _, _| area.scroll_offset).unwrap();
-        assert_eq!(scroll, reading);
+        assert_eq!(
+            (top_is_near_end, max_scroll > px(0.0), scroll),
+            (false, true, max_scroll)
+        );
     }
 
-    #[gpui::test]
-    fn plain_content_drops_the_tints_of_the_text_it_replaces(cx: &mut gpui::TestAppContext) {
-        let tints = with_area(cx, "abcd", |area, _window, cx| {
-            area.set_tinted_content("abcd", vec![success(0..4)], cx);
-            area.set_content("abcd", cx);
-            area.tints.len()
+    #[rstest]
+    #[case::at_slack(px(0.0), true)]
+    #[case::one_px_under_slack(px(1.0), false)]
+    fn near_end_includes_slack_boundary(#[case] shrink: Pixels, #[case] expected: bool) {
+        in_test_app(move |cx| {
+            let content = tall_content();
+            let near = with_painted_area(cx, &content, |area, _window, _cx| {
+                let distance = px(40.0);
+                area.scroll_offset = area.max_scroll() - distance;
+                area.is_near_end(distance - shrink)
+            });
+
+            assert_eq!(near, expected);
         });
-
-        assert_eq!(tints, 0);
     }
 
-    #[gpui::test]
-    fn a_selection_counts_as_in_progress_while_dragging_and_while_it_stays_on_screen(
-        cx: &mut gpui::TestAppContext,
+    #[rstest]
+    #[case::idle(|area: &mut TextArea, cx: &mut Context<TextArea>| area.move_to(0, cx), false)]
+    #[case::dragging(|area: &mut TextArea, _cx: &mut Context<TextArea>| area.motion.drag_selecting = true, true)]
+    #[case::kept_selection(|area: &mut TextArea, _cx: &mut Context<TextArea>| area.buffer.select_to(2), true)]
+    fn selection_in_progress_while_dragging_or_kept(
+        #[case] prepare: fn(&mut TextArea, &mut Context<TextArea>),
+        #[case] expected: bool,
     ) {
-        let phases = with_area(cx, "abcd", |area, _window, cx| {
-            area.move_to(0, cx);
-            let idle = area.selection_in_progress();
-            area.motion.drag_selecting = true;
-            let dragging = area.selection_in_progress();
-            area.motion.drag_selecting = false;
-            area.buffer.select_to(2);
-            let kept = area.selection_in_progress();
-            (idle, dragging, kept)
-        });
+        in_test_app(move |cx| {
+            let in_progress = with_area(cx, "abcd", |area, _window, cx| {
+                area.move_to(0, cx);
+                prepare(area, cx);
+                area.selection_in_progress()
+            });
 
-        assert_eq!(phases, (false, true, true));
+            assert_eq!(in_progress, expected);
+        });
     }
 }

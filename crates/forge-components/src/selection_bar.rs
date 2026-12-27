@@ -144,9 +144,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_long_count_keeps_every_button_on_one_line_inside_the_bar_docked_at_the_pane_bottom(
-        cx: &mut TestAppContext,
-    ) {
+    fn long_count_keeps_buttons_inside_bar_docked_at_pane_bottom(cx: &mut TestAppContext) {
         install_presentation(cx);
         let (_pane, vcx) = cx.add_window_view(|_, _| Pane);
         vcx.run_until_parked();

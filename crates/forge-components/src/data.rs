@@ -426,26 +426,26 @@ impl<'a> VirtualTable<'a> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn column_flex_maps_each_width_to_its_flexbox_spec() {
-        let cases = [
-            (
-                ColumnWidth::Fixed(px(120.0).into()),
-                0.0_f32,
-                0.0_f32,
-                Some(px(120.0).into()),
-            ),
-            (ColumnWidth::Flex(1.0), 1.0, 1.0, None),
-            (ColumnWidth::Flex(2.0), 2.0, 1.0, None),
-        ];
+    mod column_flex {
+        use super::*;
 
-        for (width, grow, shrink, fixed) in cases {
+        #[rstest]
+        #[case::fixed(ColumnWidth::Fixed(px(120.0).into()), 0.0, 0.0, Some(px(120.0).into()))]
+        #[case::flex_one(ColumnWidth::Flex(1.0), 1.0, 1.0, None)]
+        #[case::flex_two(ColumnWidth::Flex(2.0), 2.0, 1.0, None)]
+        fn maps_width_to_flexbox_spec(
+            #[case] width: ColumnWidth,
+            #[case] grow: f32,
+            #[case] shrink: f32,
+            #[case] fixed: Option<AbsoluteLength>,
+        ) {
             let spec = column_flex(width);
-            assert_eq!(spec.grow, grow, "grow for {width:?}");
-            assert_eq!(spec.shrink, shrink, "shrink for {width:?}");
-            assert_eq!(spec.fixed, fixed, "fixed for {width:?}");
+
+            assert_eq!((spec.grow, spec.shrink, spec.fixed), (grow, shrink, fixed));
         }
     }
 }

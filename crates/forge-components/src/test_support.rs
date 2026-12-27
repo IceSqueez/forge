@@ -23,3 +23,23 @@ pub(crate) fn install_catalog(language: CatalogLanguage) {
     install_source(catalog_source(language));
     set_thread_language(language);
 }
+
+pub(crate) fn in_test_app(test: impl FnOnce(&mut gpui::TestAppContext) + 'static) {
+    let test = std::panic::AssertUnwindSafe(test);
+    gpui::run_test_once(
+        0,
+        Box::new(move |dispatcher| {
+            let wrapped = test;
+            let std::panic::AssertUnwindSafe(test) = wrapped;
+            let mut cx = gpui::TestAppContext::build(dispatcher, None);
+            let _entity_refcounts = cx.app.borrow().ref_counts_drop_handle();
+            test(&mut cx);
+            cx.run_until_parked();
+            cx.update(|cx| {
+                cx.background_executor().forbid_parking();
+                cx.quit();
+            });
+            cx.run_until_parked();
+        }),
+    );
+}

@@ -595,6 +595,8 @@ mod tests {
         TestAppContext, Window, div, px, size,
     };
 
+    use rstest::rstest;
+
     use super::{Icon, IconAssets, spinner};
     use crate::palette::FORGE_DEFAULT;
 
@@ -619,7 +621,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn spinners_without_ids_each_paint_at_their_requested_size(cx: &mut TestAppContext) {
+    fn spinners_without_ids_paint_at_requested_size(cx: &mut TestAppContext) {
         let (_, vcx) = cx.add_window_view(|_, _| Spinners);
         vcx.run_until_parked();
 
@@ -629,48 +631,58 @@ mod tests {
         assert_eq!(painted, [expected, expected]);
     }
 
-    #[test]
-    fn from_name_collapses_aliases_and_falls_back_to_info_circle() {
-        for (name, expected) in [
-            ("home", Icon::Home),
-            ("bolt", Icon::Bolt),
-            ("lightning", Icon::Bolt),
-            ("x", Icon::X),
-            ("close", Icon::X),
-            ("edit", Icon::Edit),
-            ("gear", Icon::Settings),
-            ("", Icon::InfoCircle),
-            ("definitely-not-a-real-icon", Icon::InfoCircle),
-        ] {
-            assert_eq!(Icon::from_name(name), expected, "from_name({name:?})");
+    mod from_name {
+        use super::*;
+
+        #[rstest]
+        #[case::home("home", Icon::Home)]
+        #[case::bolt("bolt", Icon::Bolt)]
+        #[case::lightning_alias("lightning", Icon::Bolt)]
+        #[case::x("x", Icon::X)]
+        #[case::close_alias("close", Icon::X)]
+        #[case::edit("edit", Icon::Edit)]
+        #[case::gear_alias("gear", Icon::Settings)]
+        fn resolves_name_or_alias(#[case] name: &str, #[case] expected: Icon) {
+            assert_eq!(Icon::from_name(name), expected);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::unknown("definitely-not-a-real-icon")]
+        fn falls_back_to_info_circle_when_unknown(#[case] name: &str) {
+            assert_eq!(Icon::from_name(name), Icon::InfoCircle);
         }
     }
 
-    #[test]
-    fn load_resolves_known_icon_path_to_bytes() {
-        let loaded = IconAssets.load(Icon::Home.path()).unwrap();
-        assert!(
-            matches!(loaded, Some(bytes) if !bytes.is_empty()),
-            "known icon path did not resolve to non-empty bytes"
-        );
-    }
+    mod icon_assets {
+        use super::*;
 
-    #[test]
-    fn load_returns_none_for_unknown_path() {
-        let loaded = IconAssets.load("tabler/does-not-exist.svg").unwrap();
-        assert!(loaded.is_none());
-    }
-
-    #[test]
-    fn no_two_icon_variants_claim_the_same_asset_path() {
-        let mut seen: std::collections::HashMap<&str, Icon> = std::collections::HashMap::new();
-        for icon in Icon::ALL {
-            let clash = seen.insert(icon.path(), *icon);
+        #[test]
+        fn load_returns_bytes_for_known_path() {
+            let loaded = IconAssets.load(Icon::Home.path()).unwrap();
             assert!(
-                clash.is_none(),
-                "{icon:?} reuses the asset path of {clash:?}: {}",
-                icon.path(),
+                matches!(loaded, Some(bytes) if !bytes.is_empty()),
+                "known icon path did not resolve to non-empty bytes"
             );
+        }
+
+        #[test]
+        fn load_returns_none_for_unknown_path() {
+            let loaded = IconAssets.load("tabler/does-not-exist.svg").unwrap();
+            assert!(loaded.is_none());
+        }
+
+        #[test]
+        fn no_two_icons_share_asset_path() {
+            let mut seen: std::collections::HashMap<&str, Icon> = std::collections::HashMap::new();
+            for icon in Icon::ALL {
+                let clash = seen.insert(icon.path(), *icon);
+                assert!(
+                    clash.is_none(),
+                    "{icon:?} reuses the asset path of {clash:?}: {}",
+                    icon.path(),
+                );
+            }
         }
     }
 }

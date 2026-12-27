@@ -1,13 +1,15 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::harness::{FROM, Fixture, NEW_BUILD, OLD_BUILD, SCHEMA, Spawn, TO, candidate_args};
+use super::harness::{
+    FROM, Fixture, NEW_BUILD, OLD_BUILD, SCHEMA, Spawn, TO, candidate_args, start_action,
+};
 use crate::apply_state::{ApplyPhase, ApplyState};
 use crate::journal::UpdateJournal;
 use crate::{
     ApplyFailure, ApplyMode, CANDIDATE_FLAG, ChildExit, HealthMarker, InstallLayout, LaunchRole,
-    SUPERVISOR_FLAG, StartAction, SupervisorOutcome, UpdateReport, launch_role,
-    pending_start_action, take_update_report, write_health_marker,
+    SUPERVISOR_FLAG, StartAction, SupervisorOutcome, UpdateReport, launch_role, take_update_report,
+    write_health_marker,
 };
 
 fn on_quit_applied() -> Fixture {
@@ -36,7 +38,7 @@ mod on_quit {
     fn first_start_hands_off() {
         let fixture = on_quit_applied();
 
-        let action = pending_start_action(&fixture.data_dir, TO).unwrap();
+        let action = start_action(&fixture.data_dir, TO).unwrap();
 
         assert_eq!(action, StartAction::HandOff);
     }
@@ -44,7 +46,7 @@ mod on_quit {
     #[test]
     fn rolls_back_when_first_start_crashes() {
         let fixture = on_quit_applied();
-        pending_start_action(&fixture.data_dir, TO).unwrap();
+        start_action(&fixture.data_dir, TO).unwrap();
         let mut host = fixture.host([Spawn::exits(ChildExit::Code(134))]);
 
         let outcome = fixture.supervise(&mut host, Some(SCHEMA)).unwrap();
@@ -61,7 +63,7 @@ mod handed_off {
     #[test]
     fn waits_for_starter() {
         let fixture = on_quit_applied();
-        pending_start_action(&fixture.data_dir, TO).unwrap();
+        start_action(&fixture.data_dir, TO).unwrap();
         let mut host = fixture.host([Spawn::reports_healthy_at(fixture.data_dir.clone(), 1)]);
 
         fixture.supervise(&mut host, Some(SCHEMA)).unwrap();
@@ -72,7 +74,7 @@ mod handed_off {
     #[test]
     fn supervises_candidate_to_updated() {
         let fixture = on_quit_applied();
-        pending_start_action(&fixture.data_dir, TO).unwrap();
+        start_action(&fixture.data_dir, TO).unwrap();
         let mut host = fixture.host([Spawn::reports_healthy_at(fixture.data_dir.clone(), 1)]);
 
         let outcome = fixture.supervise(&mut host, Some(SCHEMA)).unwrap();
@@ -111,7 +113,7 @@ mod stale_update {
     fn hands_off_when_on_target_version(#[case] phase: ApplyPhase) {
         let fixture = stale_at(phase);
 
-        let action = pending_start_action(&fixture.data_dir, TO).unwrap();
+        let action = start_action(&fixture.data_dir, TO).unwrap();
 
         assert_eq!(action, StartAction::HandOff);
         assert_eq!(fixture.phase(), Some(ApplyPhase::AwaitingFirstStart));
@@ -121,7 +123,7 @@ mod stale_update {
     fn reported_interrupted_when_on_other_version() {
         let fixture = stale_at(ApplyPhase::Applying);
 
-        let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let action = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert_eq!(
@@ -141,7 +143,7 @@ mod interrupted_update {
     fn drops_staged_file_with_records() {
         let fixture = stale_at(ApplyPhase::Applying);
 
-        pending_start_action(&fixture.data_dir, FROM).unwrap();
+        start_action(&fixture.data_dir, FROM).unwrap();
 
         assert!(!fixture.staged.exists());
         assert!(fixture.records_cleared());
@@ -152,7 +154,7 @@ mod interrupted_update {
         let fixture = stale_at(ApplyPhase::Applying);
         std::fs::rename(&fixture.target, fixture.previous()).unwrap();
 
-        pending_start_action(&fixture.data_dir, FROM).unwrap();
+        start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(fixture.running_build(), OLD_BUILD);
         assert!(!fixture.previous().exists());
@@ -179,7 +181,7 @@ mod half_written_records {
             Survivor::State => UpdateJournal::clear_blocking(&fixture.data_dir).unwrap(),
         }
 
-        let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let action = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert!(fixture.records_cleared());
@@ -207,7 +209,7 @@ mod start {
     fn continues_without_records() {
         let data = tempfile::tempdir().unwrap();
 
-        let action = pending_start_action(data.path(), TO).unwrap();
+        let action = start_action(data.path(), TO).unwrap();
 
         assert_eq!(action, StartAction::Continue);
     }

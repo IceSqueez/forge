@@ -10,8 +10,9 @@ use crate::journal::UpdateJournal;
 use crate::supervisor_lock::SupervisorLock;
 use crate::{
     ApplyMode, ChildExit, ChildProcess, DatabaseUnit, HandoffPlan, HandoffRequest, HealthMarker,
-    InstallLayout, ProcessHost, SchemaProbe, StagedArtifact, SupervisorContext, SupervisorOutcome,
-    SupervisorSettings, UpdatableInstall, UpdateError, run_supervisor,
+    InstallLayout, ProcessHost, SchemaProbe, StagedArtifact, StartAction, SupervisorContext,
+    SupervisorOutcome, SupervisorSettings, UpdatableInstall, UpdateError, pending_start_action,
+    run_supervisor,
 };
 use tempfile::TempDir;
 
@@ -257,6 +258,13 @@ impl SchemaProbe for FixedSchema {
     fn current_schema_version(&self, _data_dir: &Path) -> Option<u32> {
         self.0
     }
+}
+
+pub(crate) fn start_action(
+    data_dir: &Path,
+    running_version: &str,
+) -> Result<StartAction, UpdateError> {
+    pending_start_action(data_dir, running_version, &FakeClock::new(), settings())
 }
 
 pub(crate) fn settings() -> SupervisorSettings {

@@ -5,12 +5,12 @@ use rstest::rstest;
 use super::harness::{
     DB_MAIN, DB_SHM, DB_WAL, FROM, FakeClock, FakeHost, FixedSchema, Fixture, LIVE_DB, NEW_BUILD,
     OLD_BUILD, SCHEMA, SNAPSHOT_DB, Spawn, TO, candidate_args, database_unit, settings,
+    start_action,
 };
 use crate::apply_state::ApplyPhase;
 use crate::{
     ApplyMode, ChildExit, DatabaseRestore, InstallLayout, OUTCOME_FILE, OUTCOME_FORMAT,
-    RollbackReason, StartAction, SupervisorOutcome, UpdateError, UpdateReport,
-    pending_start_action, take_update_report,
+    RollbackReason, StartAction, SupervisorOutcome, UpdateError, UpdateReport, take_update_report,
 };
 
 const CRASH_CODE: i32 = 101;
@@ -361,7 +361,7 @@ mod unhealthy {
 
         assert!(fixture.records_cleared());
         assert_eq!(
-            pending_start_action(&fixture.data_dir, FROM).unwrap(),
+            start_action(&fixture.data_dir, FROM).unwrap(),
             StartAction::Continue
         );
     }
@@ -626,7 +626,7 @@ mod supervisor_lock {
         let sink = Arc::clone(&seen);
         let data_dir = fixture.data_dir.clone();
         let mut host = fixture.host([Spawn::child(move |_| {
-            *sink.lock().unwrap() = Some(pending_start_action(&data_dir, TO).unwrap());
+            *sink.lock().unwrap() = Some(start_action(&data_dir, TO).unwrap());
             Some(ChildExit::Code(0))
         })]);
 

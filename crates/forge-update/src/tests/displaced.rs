@@ -1,17 +1,16 @@
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use rstest::rstest;
 
 use super::apply::{msi_installer, valid_bundle};
 use super::harness::{
     DB_MAIN, FROM, FakeClock, Fixture, LIVE_DB, NEW_BUILD, OLD_BUILD, SCHEMA, SNAPSHOT_DB, Spawn,
-    TO, bundle_binary, candidate_args, set_writable,
+    TO, bundle_binary, candidate_args, set_writable, settings, start_action,
 };
 use crate::apply_state::ApplyPhase;
 use crate::{
     ApplyFailure, ApplyMode, ChildExit, InstallLayout, RollbackReason, StartAction,
-    SupervisorOutcome, SupervisorSettings, UpdateReport, pending_start_action, take_update_report,
+    SupervisorOutcome, UpdateReport, pending_start_action, take_update_report,
 };
 
 const OS_ERROR_MARK: &str = "os error";
@@ -190,7 +189,7 @@ mod undoable_swap {
         displaced.unlock();
         let fixture = &displaced.fixture;
 
-        let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let action = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert_eq!(std::fs::read(&fixture.target).unwrap(), OLD_BUILD);
@@ -205,7 +204,7 @@ mod undoable_swap {
         displaced.unlock();
         let fixture = &displaced.fixture;
 
-        pending_start_action(&fixture.data_dir, FROM).unwrap();
+        start_action(&fixture.data_dir, FROM).unwrap();
 
         let detail = file_operation_detail(&fixture.data_dir);
         assert_eq!(os_errors_in(&detail), 2, "{detail}");
@@ -271,7 +270,7 @@ mod undoable_rollback {
         displaced.unlock();
         let fixture = &displaced.fixture;
 
-        let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let action = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert_eq!(
@@ -357,16 +356,17 @@ mod interrupted_restore {
         let fixture = Fixture::file_layout(InstallLayout::LinuxAppImage, ApplyMode::Restart);
         std::fs::rename(&fixture.target, fixture.previous()).unwrap();
         set_writable(&fixture.install_dir, false);
-        let defaults = SupervisorSettings::default();
-        let least_wait = defaults.file_retry_delay * (defaults.file_retry_attempts - 1);
-        let started = Instant::now();
+        let budget = settings();
+        let clock = FakeClock::new();
 
-        let result = pending_start_action(&fixture.data_dir, FROM);
-        let waited = started.elapsed();
+        let result = pending_start_action(&fixture.data_dir, FROM, &clock, budget);
         set_writable(&fixture.install_dir, true);
 
         assert!(result.is_err());
-        assert!(waited >= least_wait, "gave up after {waited:?}");
+        assert_eq!(
+            clock.elapsed(),
+            budget.file_retry_delay * (budget.file_retry_attempts - 1)
+        );
         assert!(fixture.records_kept());
         assert!(fixture.previous().exists());
     }

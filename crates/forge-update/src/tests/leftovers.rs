@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use super::harness::{FROM, Fixture, NEW_BUILD, OLD_BUILD, SCHEMA, Spawn, TO, set_writable};
+use super::harness::{
+    FROM, Fixture, NEW_BUILD, OLD_BUILD, SCHEMA, Spawn, TO, set_writable, start_action,
+};
 use crate::apply::files::failed_build_path;
 use crate::apply_state::ApplyPhase;
 use crate::leftovers::remember_leftovers;
 use crate::supervisor_lock::SupervisorLock;
-use crate::{ApplyMode, InstallLayout, StartAction, SupervisorOutcome, pending_start_action};
+use crate::{ApplyMode, InstallLayout, StartAction, SupervisorOutcome};
 
 const RECORD_FILE: &str = "update-leftovers.json";
 const LEFTOVER_BYTES: &[u8] = b"leftover";
@@ -63,7 +65,7 @@ mod previous_build {
         let (fixture, locked) = confirmed_with_a_locked_previous_build();
         set_writable(&locked, true);
 
-        let action = pending_start_action(&fixture.data_dir, TO).unwrap();
+        let action = start_action(&fixture.data_dir, TO).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert!(!fixture.previous().exists());
@@ -85,11 +87,11 @@ mod record {
         remember_leftovers(root.path(), [stuck.clone(), removable.clone()]).unwrap();
         set_writable(&locked, false);
 
-        pending_start_action(root.path(), FROM).unwrap();
+        start_action(root.path(), FROM).unwrap();
         set_writable(&locked, true);
         let after_blocked_start = (stuck.exists(), removable.exists());
         std::fs::write(&removable, LEFTOVER_BYTES).unwrap();
-        pending_start_action(root.path(), FROM).unwrap();
+        start_action(root.path(), FROM).unwrap();
 
         assert_eq!(after_blocked_start, (true, false));
         assert!(!stuck.exists());
@@ -104,7 +106,7 @@ mod record {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(record_path(root.path()), record).unwrap();
 
-        let action = pending_start_action(root.path(), FROM).unwrap();
+        let action = start_action(root.path(), FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
     }
@@ -116,7 +118,7 @@ mod record {
         let record = serde_json::json!({ "format": 2, "paths": [named] });
         std::fs::write(record_path(root.path()), record.to_string()).unwrap();
 
-        let action = pending_start_action(root.path(), FROM).unwrap();
+        let action = start_action(root.path(), FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert!(named.exists());
@@ -129,7 +131,7 @@ mod record {
         let leftover = leftover_in(&root.path().join("free"));
 
         remember_leftovers(root.path(), [leftover.clone()]).unwrap();
-        pending_start_action(root.path(), FROM).unwrap();
+        start_action(root.path(), FROM).unwrap();
 
         assert!(!leftover.exists());
     }
@@ -154,7 +156,7 @@ mod leftover {
         let leftover = leftover_in(&fixture.root.path().join("free"));
         remember_leftovers(&fixture.data_dir, [leftover.clone()]).unwrap();
 
-        let action = pending_start_action(&fixture.data_dir, running).unwrap();
+        let action = start_action(&fixture.data_dir, running).unwrap();
 
         assert_eq!(action, StartAction::HandOff);
         assert!(leftover.exists());
@@ -168,7 +170,7 @@ mod leftover {
         remember_leftovers(root.path(), [leftover.clone()]).unwrap();
         let _lock = SupervisorLock::try_acquire(root.path()).unwrap().unwrap();
 
-        pending_start_action(root.path(), FROM).unwrap();
+        start_action(root.path(), FROM).unwrap();
 
         assert!(leftover.exists());
     }
@@ -201,7 +203,7 @@ mod failed_build {
             Install::NoOtherBuild => std::fs::remove_file(&fixture.target).unwrap(),
         }
 
-        let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let action = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(action, StartAction::Continue);
         assert_eq!(failed.exists(), kept);
@@ -222,7 +224,7 @@ mod failed_build {
         let fixture = restart_fixture();
         let failed = unremovable_failed_build(&fixture);
 
-        let blocked = pending_start_action(&fixture.data_dir, FROM);
+        let blocked = start_action(&fixture.data_dir, FROM);
         let records_kept = fixture.records_kept();
         set_writable(&failed, true);
 
@@ -234,10 +236,10 @@ mod failed_build {
     fn next_start_retries_removal() {
         let fixture = restart_fixture();
         let failed = unremovable_failed_build(&fixture);
-        pending_start_action(&fixture.data_dir, FROM).unwrap_err();
+        start_action(&fixture.data_dir, FROM).unwrap_err();
         set_writable(&failed, true);
 
-        let retried = pending_start_action(&fixture.data_dir, FROM).unwrap();
+        let retried = start_action(&fixture.data_dir, FROM).unwrap();
 
         assert_eq!(retried, StartAction::Continue);
         assert!(!failed.exists());

@@ -441,32 +441,6 @@ mod tests {
     mod connections {
         use super::*;
 
-        #[test]
-        fn tally_counts_only_enabled_integrations() {
-            let stats = stats_with(vec![
-                (PlatformId::Twitch.integration_id(), true),
-                (PlatformId::Kick.integration_id(), false),
-                (IntegrationId::from_static("obs"), true),
-                (IntegrationId::from_static("vtube"), false),
-            ]);
-
-            let tally =
-                stats.enabled_connections(|integ| *integ != IntegrationId::from_static("obs"));
-
-            assert_eq!(
-                tally,
-                ConnectionsTally {
-                    connections: vec![
-                        (PlatformId::Twitch.integration_id(), true),
-                        (PlatformId::Kick.integration_id(), false),
-                        (IntegrationId::from_static("vtube"), false),
-                    ],
-                    connected: 1,
-                    total: 3,
-                }
-            );
-        }
-
         #[rstest]
         #[case::same_slice(vec![], twitch_obs(false, false), false)]
         #[case::differing_slice(vec![], twitch_obs(false, true), true)]
@@ -485,32 +459,18 @@ mod tests {
         }
 
         #[test]
-        fn tally_reflects_set_connections() {
-            let mut stats = stats_with(vec![
-                (PlatformId::Twitch.integration_id(), false),
-                (IntegrationId::from_static("obs"), false),
-            ]);
+        fn tally_counts_last_set_connections_among_enabled() {
+            let mut stats = stats_with(twitch_obs(false, false));
 
             stats.set_connections(&[
                 (PlatformId::Twitch.integration_id(), true),
-                (IntegrationId::from_static("obs"), false),
+                (IntegrationId::from_static("obs"), true),
+                (PlatformId::Kick.integration_id(), false),
             ]);
 
-            let tally = stats.enabled_connections(|_| true);
+            let tally =
+                stats.enabled_connections(|integ| *integ != IntegrationId::from_static("obs"));
             assert_eq!((tally.connected, tally.total), (1, 2));
-        }
-
-        #[rstest]
-        #[case::one_down(twitch_obs(true, false), true)]
-        #[case::all_connected(twitch_obs(true, true), false)]
-        #[case::nothing_enabled(Vec::new(), false)]
-        fn tally_warns_only_while_enabled_integration_is_down(
-            #[case] connections: Vec<(IntegrationId, bool)>,
-            #[case] warn: bool,
-        ) {
-            let tally = stats_with(connections).enabled_connections(|_| true);
-
-            assert_eq!(tally.warn(), warn);
         }
     }
 

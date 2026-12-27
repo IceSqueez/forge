@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use crate::event_categories::EventCategories;
 use crate::event_log::EventLog;
 use crate::feed_kind::FeedKind;
-use forge_integration_presence::connection_roster;
+use forge_integration_presence::{ConnectionsTally, connection_roster};
 
 const NO_DATA: &str = "-";
 
@@ -155,19 +155,6 @@ impl ObsHealth {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ConnectionsTally {
-    pub(crate) connections: Vec<(IntegrationId, bool)>,
-    pub(crate) connected: usize,
-    pub(crate) total: usize,
-}
-
-impl ConnectionsTally {
-    pub(crate) fn warn(&self) -> bool {
-        self.connected < self.total
-    }
-}
-
 pub struct HomeStats {
     live_viewers: Option<u64>,
     actions_count: Option<usize>,
@@ -300,17 +287,7 @@ impl HomeStats {
         &self,
         is_enabled: impl Fn(&IntegrationId) -> bool,
     ) -> ConnectionsTally {
-        let connections: Vec<(IntegrationId, bool)> = self
-            .connections
-            .iter()
-            .filter(|(integ, _)| is_enabled(integ))
-            .cloned()
-            .collect();
-        ConnectionsTally {
-            connected: connections.iter().filter(|(_, ok)| *ok).count(),
-            total: connections.len(),
-            connections,
-        }
+        ConnectionsTally::of_enabled(&self.connections, is_enabled)
     }
 
     pub(crate) fn is_connected(&self, integration: &IntegrationId) -> bool {

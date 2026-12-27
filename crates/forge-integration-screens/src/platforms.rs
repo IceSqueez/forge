@@ -63,15 +63,6 @@ impl PlatformConnectivity {
         }
     }
 
-    pub fn tally_enabled(&self, is_enabled: impl Fn(&IntegrationId) -> bool) -> (usize, usize) {
-        self.connections()
-            .iter()
-            .filter(|(id, _)| is_enabled(id))
-            .fold((0, 0), |(connected, total), (_, ok)| {
-                (connected + usize::from(*ok), total + 1)
-            })
-    }
-
     pub fn seed_from_builtins(&mut self, builtins: &BuiltinRegistry) {
         let roster_len = self.roster_len;
         for (id, connected) in self.connections[..roster_len].iter_mut() {

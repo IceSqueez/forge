@@ -20,9 +20,9 @@ use gpui::{
 
 use crate::event_loss::EventLoss;
 use crate::event_loss_card::event_loss_card;
-use crate::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
+use crate::home_stats::{HomeEvent, HomeStats, ObsHealth};
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
-use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_presence::{ConnectionsTally, IntegrationLifecycle};
 use forge_types::IntegrationId;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;

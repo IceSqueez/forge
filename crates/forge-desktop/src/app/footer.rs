@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div,
 use crate::app::runtime_status::RuntimeStatus;
 use forge_audience_screens::{EventLoss, breakdown, consumer_label, tier_label};
 use forge_components::{ActivePresentation, Presentation};
-use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_presence::{ConnectionsTally, IntegrationLifecycle};
 use forge_integration_screens::PlatformConnectivity;
 use forge_ui_base::{AwakeState, AwakeTone};
 
@@ -114,10 +114,11 @@ impl Render for Footer {
         let uptime = self.status.read(cx).uptime_human();
 
         let lifecycle = self.lifecycle.read(cx);
-        let (connected, total) = self
-            .connectivity
-            .read(cx)
-            .tally_enabled(|integ| lifecycle.is_on(integ));
+        let ConnectionsTally {
+            connected, total, ..
+        } = ConnectionsTally::of_enabled(self.connectivity.read(cx).connections(), |integ| {
+            lifecycle.is_on(integ)
+        });
         let connected_label = tr!(
             "footer_connected",
             connected = i64::try_from(connected).unwrap_or(i64::MAX),

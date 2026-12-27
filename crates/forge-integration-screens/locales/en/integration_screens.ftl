@@ -102,6 +102,7 @@ collection_failure_capacity = The limit is reached - delete an item first
 collection_failure_not_eligible = This channel isn't eligible for this feature - Twitch channel point rewards need Affiliate or Partner status
 collection_failure_rate_limited = Rate limited - try again shortly
 collection_failure_transport = Connection error - try again
+collection_failure_unsupported = This integration does not offer that here
 integration_state_connecting_title = Connecting...
 integration_state_connecting_detail = Establishing a session with this integration.
 integration_state_reconnecting_title = Reconnecting...

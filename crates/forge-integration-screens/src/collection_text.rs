@@ -13,5 +13,6 @@ pub(crate) fn collection_failure_message(failure: &CollectionFailure) -> String 
         CollectionFailure::InvalidInput { message, .. } => resolve_message(message).inline(),
         CollectionFailure::RateLimited => tr!("collection_failure_rate_limited"),
         CollectionFailure::Transport => tr!("collection_failure_transport"),
+        CollectionFailure::Unsupported => tr!("collection_failure_unsupported"),
     }
 }

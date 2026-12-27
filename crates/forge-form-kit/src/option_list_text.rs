@@ -10,7 +10,8 @@ pub fn option_failure_message(failure: &CollectionFailure) -> String {
         CollectionFailure::Transport => tr!("integration_qa_options_transport"),
         CollectionFailure::NotOwned
         | CollectionFailure::CapacityReached
-        | CollectionFailure::NotEligible => tr!("integration_qa_options_not_listable"),
+        | CollectionFailure::NotEligible
+        | CollectionFailure::Unsupported => tr!("integration_qa_options_not_listable"),
     }
 }
 

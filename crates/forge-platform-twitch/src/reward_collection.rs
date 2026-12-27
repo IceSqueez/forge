@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use async_trait::async_trait;
 use forge_platform_core::{
-    BuiltinCollections, CollectionFailure, CollectionField, CollectionId, CollectionItem,
-    CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,
+    BuiltinCollections, CollectionFailure, CollectionField, CollectionFieldAccess, CollectionId,
+    CollectionItem, CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,
     CollectionRevisions, CollectionToggle, QuickActionField, QuickActionFieldValue, SectionIcon,
 };
 
@@ -346,6 +346,8 @@ fn rewards_metadata() -> CollectionMetadata {
                     .with_placeholder(labels::REWARD_TITLE_PLACEHOLDER)
                     .required(),
                 max_chars: Some(MAX_TITLE_CHARS),
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::int(
@@ -357,11 +359,15 @@ fn rewards_metadata() -> CollectionMetadata {
                 )
                 .required(),
                 max_chars: None,
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::text(PROMPT_KEY, labels::PROMPT)
                     .with_placeholder(labels::OPTIONAL),
                 max_chars: Some(MAX_PROMPT_CHARS),
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::toggle(
@@ -370,11 +376,15 @@ fn rewards_metadata() -> CollectionMetadata {
                     false,
                 ),
                 max_chars: None,
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::text(BACKGROUND_COLOR_KEY, labels::BACKGROUND_COLOR)
                     .with_placeholder(VerbatimText::new("#9147FF")),
                 max_chars: Some(HEX_COLOR_LEN),
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::int(
@@ -385,6 +395,8 @@ fn rewards_metadata() -> CollectionMetadata {
                     i64::MAX,
                 ),
                 max_chars: None,
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::int(
@@ -395,6 +407,8 @@ fn rewards_metadata() -> CollectionMetadata {
                     i64::MAX,
                 ),
                 max_chars: None,
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField::int(
@@ -405,6 +419,8 @@ fn rewards_metadata() -> CollectionMetadata {
                     i64::MAX,
                 ),
                 max_chars: None,
+                secret: None,
+                access: CollectionFieldAccess::Editable,
             },
         ],
         toggles: vec![
@@ -417,6 +433,9 @@ fn rewards_metadata() -> CollectionMetadata {
                 label: labels::PAUSED.into(),
             },
         ],
+        operations: Vec::new(),
+        texts: None,
+        item_choices: None,
     }
 }
 

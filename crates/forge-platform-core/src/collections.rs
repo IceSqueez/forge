@@ -8,6 +8,8 @@ use tokio::sync::watch;
 use forge_types::{MessageRef, UserText};
 
 use crate::builtin::{QuickActionField, QuickActionFieldValue, SectionIcon};
+use crate::option_source::OptionListId;
+use crate::setup::{SetupActionText, SetupSecret};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -49,16 +51,49 @@ impl fmt::Display for CollectionItemId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CollectionFieldAccess {
+    Editable,
+    FixedAfterCreate { reason: UserText },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectionField {
     pub field: QuickActionField,
     pub max_chars: Option<usize>,
+    pub secret: Option<SetupSecret>,
+    pub access: CollectionFieldAccess,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionToggle {
     pub key: String,
     pub label: UserText,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionOperationScope {
+    Saved,
+    Draft,
+    SavedAndDraft,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionOperation {
+    pub key: String,
+    pub label: SetupActionText,
+    pub scope: CollectionOperationScope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionTexts {
+    pub add: UserText,
+    pub create_title: UserText,
+    pub edit_title: UserText,
+    pub form_note: UserText,
+    pub empty: UserText,
+    pub delete_title: UserText,
+    pub delete_body: UserText,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +104,9 @@ pub struct CollectionMetadata {
     pub capacity: Option<usize>,
     pub fields: Vec<CollectionField>,
     pub toggles: Vec<CollectionToggle>,
+    pub operations: Vec<CollectionOperation>,
+    pub texts: Option<CollectionTexts>,
+    pub item_choices: Option<OptionListId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +124,15 @@ pub struct CollectionItem {
     pub access: CollectionItemAccess,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum CollectionSubject {
+    Saved(CollectionItemId),
+    Draft {
+        editing: Option<CollectionItemId>,
+        values: BTreeMap<String, QuickActionFieldValue>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CollectionFailure {
     NotConnected,
@@ -99,6 +146,7 @@ pub enum CollectionFailure {
     },
     RateLimited,
     Transport,
+    Unsupported,
 }
 
 impl fmt::Display for CollectionFailure {
@@ -115,6 +163,7 @@ impl fmt::Display for CollectionFailure {
             Self::InvalidInput { .. } => "invalid input",
             Self::RateLimited => "rate limited, try again shortly",
             Self::Transport => "connection transport error",
+            Self::Unsupported => "operation is not offered by this collection",
         };
         f.write_str(reason)
     }
@@ -207,6 +256,16 @@ pub trait BuiltinCollections: Send + Sync {
         toggle: &str,
         on: bool,
     ) -> CollectionOutcome<CollectionItem>;
+
+    async fn run_operation(
+        &self,
+        collection: &CollectionId,
+        operation: &str,
+        subject: CollectionSubject,
+    ) -> CollectionOutcome<UserText> {
+        let _ = (collection, operation, subject);
+        Err(CollectionFailure::Unsupported)
+    }
 }
 
 #[cfg(test)]

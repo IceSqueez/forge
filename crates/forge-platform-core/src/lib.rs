@@ -57,9 +57,10 @@ pub use chat_emote_book::ChatEmoteBook;
 pub use chat_send_outcome::{ChatSendFailure, ChatSendOutcome, SentFlag};
 pub use chat_send_transcript::ChatSendTranscript;
 pub use collections::{
-    BuiltinCollections, CollectionFailure, CollectionField, CollectionId, CollectionItem,
-    CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,
-    CollectionRevisionSignal, CollectionRevisions, CollectionToggle, RevisionWait,
+    BuiltinCollections, CollectionFailure, CollectionField, CollectionFieldAccess, CollectionId,
+    CollectionItem, CollectionItemAccess, CollectionItemId, CollectionMetadata,
+    CollectionOperation, CollectionOperationScope, CollectionOutcome, CollectionRevisionSignal,
+    CollectionRevisions, CollectionSubject, CollectionTexts, CollectionToggle, RevisionWait,
 };
 pub use connect_failure_source::ConnectFailureSource;
 pub use credential_errors::{credential_storage_error, reauth_required};

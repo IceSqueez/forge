@@ -103,6 +103,7 @@ collection_failure_capacity = Ліміт вичерпано - спершу ви�
 collection_failure_not_eligible = Цей канал не відповідає вимогам для цієї функції - нагороди за бали каналу Twitch доступні лише партнерам і компаньйонам (Affiliate / Partner)
 collection_failure_rate_limited = Забагато запитів - спробуйте трохи згодом
 collection_failure_transport = Помилка з'єднання - спробуйте ще раз
+collection_failure_unsupported = Ця інтеграція тут цього не пропонує
 integration_state_connecting_title = Підключення...
 integration_state_connecting_detail = Встановлення сеансу з цією інтеграцією.
 integration_state_reconnecting_title = Повторне підключення...

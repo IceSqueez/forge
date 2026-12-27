@@ -346,6 +346,8 @@ async fn linger<I: BatchIntake>(
 mod tests {
     use std::sync::Mutex;
 
+    use rstest::rstest;
+
     use super::*;
 
     const DEADLINE: Duration = Duration::from_secs(30);
@@ -388,33 +390,33 @@ mod tests {
         (tx, rx)
     }
 
+    #[rstest]
+    #[case::one_row(|_| 1, |_| vec![1])]
+    #[case::one_below_cap(|max| max - 1, |max| vec![max - 1])]
+    #[case::at_cap(|max| max, |max| vec![max])]
+    #[case::one_past_cap(|max| max + 1, |max| vec![max, 1])]
     #[tokio::test]
-    async fn a_queued_backlog_commits_in_batches_capped_at_max_rows() {
+    async fn queued_backlog_commits_in_batches_capped_at_max_rows(
+        #[case] depth: fn(usize) -> usize,
+        #[case] expected: fn(usize) -> Vec<usize>,
+    ) {
         let max = default_policy().max_rows;
-        for (depth, expected) in [
-            (1, vec![1]),
-            (max - 1, vec![max - 1]),
-            (max, vec![max]),
-            (max + 1, vec![max, 1]),
-        ] {
-            let (tx, rx) = queued(depth).await;
-            drop(tx);
-            let sink = RecordingSink::default();
-            let (_stop, ticket, _done) = ticket();
+        let (tx, rx) = queued(depth(max)).await;
+        drop(tx);
+        let sink = RecordingSink::default();
+        let (_stop, ticket, _done) = ticket();
 
-            tokio::time::timeout(
-                DEADLINE,
-                run_batched(rx, sink.clone(), default_policy(), ticket),
-            )
-            .await
-            .unwrap();
+        tokio::time::timeout(
+            DEADLINE,
+            run_batched(rx, sink.clone(), default_policy(), ticket),
+        )
+        .await
+        .unwrap();
 
-            assert_eq!(sink.sizes(), expected, "queue depth {depth}");
-        }
+        assert_eq!(sink.sizes(), expected(max));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn rows_arriving_within_the_linger_share_a_commit_and_later_rows_do_not() {
+    async fn commit_sizes_of_rows_around_linger() -> Vec<usize> {
         let policy = BatchPolicy {
             max_rows: 16,
             linger: Duration::from_millis(50),
@@ -431,12 +433,24 @@ mod tests {
         tx.send(3).await.unwrap();
         drop(tx);
         done.await.unwrap();
+        sink.sizes()
+    }
 
-        assert_eq!(sink.sizes(), vec![2, 1]);
+    #[tokio::test(start_paused = true)]
+    async fn rows_arriving_within_linger_share_commit() {
+        assert_eq!(commit_sizes_of_rows_around_linger().await.first(), Some(&2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn row_arriving_after_linger_gets_its_own_commit() {
+        assert_eq!(
+            commit_sizes_of_rows_around_linger().await.get(1..),
+            Some(&[1][..])
+        );
     }
 
     #[tokio::test]
-    async fn a_stop_drains_every_queued_row_in_capped_batches_then_reports_done() {
+    async fn stop_drains_every_queued_row_in_capped_batches_then_reports_done() {
         let max = default_policy().max_rows;
         let (_tx, rx) = queued(2 * max + 1).await;
         let sink = RecordingSink::default();
@@ -457,7 +471,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stop_while_idle_ends_the_writer_though_its_producer_is_alive() {
+    async fn stop_while_idle_ends_writer_though_its_producer_is_alive() {
         let (_tx, rx) = queued(0).await;
         let sink = RecordingSink::default();
         let (stop, ticket, done) = ticket();
@@ -472,7 +486,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stop_during_the_linger_commits_the_pending_row_at_once() {
+    async fn stop_during_linger_commits_pending_row_at_once() {
         let policy = BatchPolicy {
             max_rows: 16,
             linger: Duration::from_secs(60),
@@ -510,7 +524,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_abandon_during_a_stuck_commit_counts_the_batch_the_queue_and_what_the_sink_holds() {
+    async fn abandon_during_stuck_commit_counts_batch_queue_and_what_sink_holds() {
         let policy = BatchPolicy {
             max_rows: 2,
             linger: Duration::ZERO,
@@ -561,7 +575,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_barrier_is_acknowledged_only_after_every_queued_row_is_committed() {
+    async fn barrier_is_acknowledged_only_after_every_queued_row_is_committed() {
         let max = default_policy().max_rows;
         let (_tx, rx) = queued(2 * max + 1).await;
         let sink = RecordingSink::default();
@@ -578,7 +592,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_writer_keeps_committing_rows_that_arrive_after_a_barrier() {
+    async fn writer_keeps_committing_rows_that_arrive_after_barrier() {
         let (tx, rx) = queued(0).await;
         let sink = RecordingSink::default();
         let (barriers, _stop, ticket, done) = answering_ticket();

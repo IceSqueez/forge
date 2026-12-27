@@ -100,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn indexed_lookup_matches_a_linear_scan_of_the_retained_window() {
+    fn indexed_lookup_matches_linear_scan_of_retained_window() {
         for retention in 1..=MAX_RETENTION {
             for pushes in 0..=MAX_PUSHES {
                 let pushed: Vec<Arc<Event>> = (0..pushes).map(|_| event()).collect();
@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn evicting_an_older_copy_of_an_id_keeps_the_newer_copy_reachable() {
+    fn evicting_older_copy_of_id_keeps_newer_copy_reachable() {
         let repeated = event();
         let mut ring = EventRing::new(3);
         for event in [

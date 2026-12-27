@@ -30,7 +30,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn dropping_a_task_group_aborts_its_tasks_including_absorbed_ones() {
+    async fn dropping_task_group_aborts_its_tasks_including_absorbed_ones() {
         let (tracked_alive, tracked_gone) = tokio::sync::oneshot::channel::<()>();
         let (absorbed_alive, absorbed_gone) = tokio::sync::oneshot::channel::<()>();
         let mut absorbed = TaskGroup::default();

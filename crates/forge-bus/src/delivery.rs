@@ -239,6 +239,7 @@ mod tests {
         TriggerKindDescriptor,
     };
     use forge_types::{EventId, TriggerConfig};
+    use rstest::rstest;
     use tracing::Level;
 
     use super::*;
@@ -344,9 +345,8 @@ mod tests {
         lines.iter().filter(|line| line.mentions(needle)).collect()
     }
 
-    #[test]
-    fn lane_of_sheds_only_core_run_telemetry_and_declared_flood_kinds() {
-        let table = LaneTable::from_registry(&registry(vec![
+    fn declared_lane_table() -> LaneTable {
+        LaneTable::from_registry(&registry(vec![
             LaneDescriptor {
                 source: Some(EventSource::Twitch),
                 kind_prefix: "twitch.channel.chat.message",
@@ -362,56 +362,63 @@ mod tests {
                 kind_prefix: "twitch.channel.cheer",
                 lane: DeliveryLane::Priority,
             },
-        ]));
+        ]))
+    }
 
-        for (source, kind, expected) in [
-            (
-                EventSource::Twitch,
-                "twitch.channel.chat.message",
-                DeliveryLane::Bulk,
-            ),
-            (
-                EventSource::Twitch,
-                "twitch.channel.chat.message.extra",
-                DeliveryLane::Bulk,
-            ),
-            (
-                EventSource::Twitch,
-                "twitch.channel.chat.message_delete",
-                DeliveryLane::Priority,
-            ),
-            (
-                EventSource::YouTube,
-                "twitch.channel.chat.message",
-                DeliveryLane::Priority,
-            ),
-            (EventSource::Server, "custom.flood", DeliveryLane::Bulk),
-            (EventSource::Rhai, "custom.flood", DeliveryLane::Bulk),
-            (
-                EventSource::Twitch,
-                "twitch.channel.cheer",
-                DeliveryLane::Priority,
-            ),
-            (
-                EventSource::Twitch,
-                "twitch.never.declared",
-                DeliveryLane::Priority,
-            ),
-            (EventSource::Core, "action.start", DeliveryLane::Bulk),
-            (EventSource::Core, "subaction.run", DeliveryLane::Bulk),
-            (EventSource::Core, "global.set", DeliveryLane::Priority),
-            (EventSource::Twitch, "action.start", DeliveryLane::Priority),
-        ] {
-            assert_eq!(
-                table.lane_of(&event(source, kind)),
-                expected,
-                "{source:?} {kind}"
-            );
-        }
+    #[rstest]
+    #[case::declared_bulk_kind(
+        EventSource::Twitch,
+        "twitch.channel.chat.message",
+        DeliveryLane::Bulk
+    )]
+    #[case::dotted_extension_of_declared_kind(
+        EventSource::Twitch,
+        "twitch.channel.chat.message.extra",
+        DeliveryLane::Bulk
+    )]
+    #[case::undotted_extension_of_declared_kind(
+        EventSource::Twitch,
+        "twitch.channel.chat.message_delete",
+        DeliveryLane::Priority
+    )]
+    #[case::declared_kind_from_other_source(
+        EventSource::YouTube,
+        "twitch.channel.chat.message",
+        DeliveryLane::Priority
+    )]
+    #[case::sourceless_declaration_from_server(
+        EventSource::Server,
+        "custom.flood",
+        DeliveryLane::Bulk
+    )]
+    #[case::sourceless_declaration_from_rhai(EventSource::Rhai, "custom.flood", DeliveryLane::Bulk)]
+    #[case::declared_priority_kind(
+        EventSource::Twitch,
+        "twitch.channel.cheer",
+        DeliveryLane::Priority
+    )]
+    #[case::undeclared_platform_kind(
+        EventSource::Twitch,
+        "twitch.never.declared",
+        DeliveryLane::Priority
+    )]
+    #[case::core_action_start(EventSource::Core, "action.start", DeliveryLane::Bulk)]
+    #[case::core_subaction_run(EventSource::Core, "subaction.run", DeliveryLane::Bulk)]
+    #[case::core_global_set(EventSource::Core, "global.set", DeliveryLane::Priority)]
+    #[case::platform_action_start(EventSource::Twitch, "action.start", DeliveryLane::Priority)]
+    fn lane_of_sheds_only_core_run_telemetry_or_declared_flood_kinds(
+        #[case] source: EventSource,
+        #[case] kind: &str,
+        #[case] expected: DeliveryLane,
+    ) {
+        assert_eq!(
+            declared_lane_table().lane_of(&event(source, kind)),
+            expected
+        );
     }
 
     #[test]
-    fn declaring_lanes_replaces_the_previous_declaration() {
+    fn declaring_lanes_replaces_previous_declaration() {
         let bus = crate::EventBus::new(
             Arc::new(crate::NullEventLogRepo),
             crate::EventBusConfig::default(),
@@ -442,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn priority_events_are_all_kept_while_the_bulk_lane_floods() {
+    fn priority_events_are_all_kept_while_bulk_lane_floods() {
         let (sink, mut subscription, ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         for _ in 0..FLOOD {
             sink.offer(&core("action.start"), DeliveryLane::Bulk);
@@ -464,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bulk_flood_counts_exactly_the_events_beyond_the_lane_capacity() {
+    fn bulk_flood_counts_exactly_events_beyond_lane_capacity() {
         let (sink, _subscription, ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         for _ in 0..FLOOD {
             sink.offer(&core("action.start"), DeliveryLane::Bulk);
@@ -482,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_lane_keeps_its_oldest_events_and_sheds_the_newest() {
+    fn full_lane_keeps_its_oldest_events_and_sheds_newest() {
         let (sink, mut subscription, ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let offered: Vec<Arc<Event>> = (0..LANE_CAPACITY + 2).map(|_| core("global.set")).collect();
         for event in &offered {
@@ -527,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn try_recv_drains_priority_first_and_then_the_bulk_backlog() {
+    fn try_recv_drains_priority_before_bulk_backlog() {
         let (sink, mut subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let bulk = core("action.start");
         let priority = core("global.set");
@@ -538,7 +545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recv_delivers_the_bulk_backlog_before_reporting_the_bus_gone() {
+    async fn recv_delivers_bulk_backlog_before_reporting_bus_gone() {
         let (sink, mut subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let queued = core("action.start");
         sink.offer(&queued, DeliveryLane::Bulk);
@@ -551,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn delivery_forgets_a_consumer_that_went_away() {
+    fn delivery_forgets_consumer_that_went_away() {
         let ledger = LossLedger::new();
         let sinks = CriticalSinks::new();
         let open = |name| {
@@ -573,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_flapping_at_its_edge_logs_one_overflow_episode() {
+    fn lane_flapping_at_its_edge_logs_one_overflow_episode() {
         let (sink, mut subscription, ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let (_, lines) = capture(Level::WARN, || {
             for _ in 0..=LANE_CAPACITY {
@@ -592,35 +599,33 @@ mod tests {
                 mentioning(&lines, CAUGHT_UP).len(),
                 loss(&ledger).bulk_dropped,
             ),
-            (1, 0, (FLOOD + 1) as u64),
-            "a consumer hovering at a full lane must not log once per dropped event"
+            (1, 0, (FLOOD + 1) as u64)
         );
     }
 
-    #[test]
-    fn a_lane_counts_as_recovered_only_once_half_of_it_is_free_again() {
-        for (drained, recovered) in [(2, 0), (3, 1)] {
-            let (sink, mut subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
-            let (_, lines) = capture(Level::WARN, || {
-                for _ in 0..=LANE_CAPACITY {
-                    sink.offer(&core("action.start"), DeliveryLane::Bulk);
-                }
-                for _ in 0..drained {
-                    subscription.try_recv();
-                }
+    #[rstest]
+    #[case::drained_below_half(2, 0)]
+    #[case::drained_to_half(3, 1)]
+    fn lane_counts_as_recovered_only_once_half_is_free_again(
+        #[case] drained: usize,
+        #[case] recovered: usize,
+    ) {
+        let (sink, mut subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
+        let (_, lines) = capture(Level::WARN, || {
+            for _ in 0..=LANE_CAPACITY {
                 sink.offer(&core("action.start"), DeliveryLane::Bulk);
-            });
+            }
+            for _ in 0..drained {
+                subscription.try_recv();
+            }
+            sink.offer(&core("action.start"), DeliveryLane::Bulk);
+        });
 
-            assert_eq!(
-                mentioning(&lines, CAUGHT_UP).len(),
-                recovered,
-                "after draining {drained} of {LANE_CAPACITY}"
-            );
-        }
+        assert_eq!(mentioning(&lines, CAUGHT_UP).len(), recovered);
     }
 
     #[test]
-    fn an_overflow_after_recovery_opens_a_new_logged_episode() {
+    fn overflow_after_recovery_opens_new_logged_episode() {
         let (sink, mut subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let (_, lines) = capture(Level::WARN, || {
             for _ in 0..=LANE_CAPACITY {
@@ -636,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_priority_overflow_is_logged_at_error_level() {
+    fn only_priority_overflow_is_logged_at_error_level() {
         let (sink, _subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         let (_, lines) = capture(Level::WARN, || {
             for lane in [DeliveryLane::Priority, DeliveryLane::Bulk] {
@@ -700,81 +705,45 @@ mod tests {
         table.is_transient(chain.last().unwrap(), &ring)
     }
 
-    #[test]
-    fn only_run_telemetry_rooted_at_a_declared_flood_platform_event_is_transient() {
-        let table = chat_bulk_table();
-        let uncaused_run = core("action.start");
-        for (case, chain, expected) in [
-            (
-                "run of a chat message",
-                lineage(chat(), &["action.start"]),
-                true,
-            ),
-            (
-                "nested run of a chat message",
-                lineage(
-                    chat(),
-                    &[
-                        "action.start",
-                        "subaction.run",
-                        "action.start",
-                        "action.done",
-                    ],
-                ),
-                true,
-            ),
-            (
-                "run of a follow",
-                lineage(follow(), &["action.start"]),
-                false,
-            ),
-            (
-                "step of a manual run",
-                lineage(uncaused_run, &["subaction.run"]),
-                false,
-            ),
-            (
-                "run of a timer tick",
-                lineage(core("timer.tick"), &["action.start"]),
-                false,
-            ),
-            (
-                "global written by a chat run",
-                lineage(chat(), &["action.start", "global.set"]),
-                false,
-            ),
-            ("uncaused run", vec![core("action.start")], false),
-        ] {
-            assert_eq!(transient_in_ring(&table, &chain, 0), expected, "{case}");
-        }
+    #[rstest]
+    #[case::run_of_chat_message(lineage(chat(), &["action.start"]), true)]
+    #[case::nested_run_of_chat_message(
+        lineage(chat(), &["action.start", "subaction.run", "action.start", "action.done"]),
+        true
+    )]
+    #[case::run_of_follow(lineage(follow(), &["action.start"]), false)]
+    #[case::step_of_manual_run(lineage(core("action.start"), &["subaction.run"]), false)]
+    #[case::run_of_timer_tick(lineage(core("timer.tick"), &["action.start"]), false)]
+    #[case::global_written_by_chat_run(lineage(chat(), &["action.start", "global.set"]), false)]
+    #[case::uncaused_run(vec![core("action.start")], false)]
+    fn only_run_telemetry_rooted_at_declared_flood_platform_event_is_transient(
+        #[case] chain: Vec<Arc<Event>>,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(transient_in_ring(&chat_bulk_table(), &chain, 0), expected);
     }
 
     #[test]
-    fn run_telemetry_whose_root_left_the_ring_stays_durable() {
+    fn run_telemetry_whose_root_left_ring_stays_durable() {
         let chain = lineage(chat(), &["action.start", "subaction.run"]);
 
         assert!(!transient_in_ring(&chat_bulk_table(), &chain, 1));
     }
 
-    #[test]
-    fn the_lineage_walk_gives_up_one_hop_past_its_ceiling() {
-        let table = chat_bulk_table();
-        let verdict = |hops: usize| {
-            let chain = lineage(chat(), &vec!["action.start"; hops]);
-            transient_in_ring(&table, &chain, 0)
-        };
+    #[rstest]
+    #[case::at_ceiling(LINEAGE_WALK_CEILING, true)]
+    #[case::one_past_ceiling(LINEAGE_WALK_CEILING + 1, false)]
+    fn lineage_walk_gives_up_one_hop_past_its_ceiling(
+        #[case] hops: usize,
+        #[case] transient: bool,
+    ) {
+        let chain = lineage(chat(), &vec!["action.start"; hops]);
 
-        assert_eq!(
-            (
-                verdict(LINEAGE_WALK_CEILING),
-                verdict(LINEAGE_WALK_CEILING + 1)
-            ),
-            (true, false)
-        );
+        assert_eq!(transient_in_ring(&chat_bulk_table(), &chain, 0), transient);
     }
 
     #[test]
-    fn a_durable_only_sink_skips_transient_events_that_a_regular_sink_still_receives() {
+    fn durable_only_sink_skips_transient_events_that_regular_sink_still_receives() {
         let sinks = CriticalSinks::new();
         let (durable, mut durable_subscription, _durable_ledger) =
             sink(LANE_CAPACITY, LANE_CAPACITY);
@@ -798,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_durable_only_sink_is_forgotten_on_a_transient_delivery() {
+    fn closed_durable_only_sink_is_forgotten_on_transient_delivery() {
         let sinks = CriticalSinks::new();
         let (durable, durable_subscription, _ledger) = sink(LANE_CAPACITY, LANE_CAPACITY);
         sinks.add(durable.durable_only());
@@ -877,7 +846,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_event_log_keeps_everything_but_the_run_telemetry_of_chat_messages() {
+    async fn event_log_keeps_everything_but_run_telemetry_of_chat_messages() {
         let (bus, repo) = mixed_bus();
         crate::EventBus::spawn_flush_task(Arc::clone(&bus));
 
@@ -889,14 +858,11 @@ mod tests {
         stored.sort();
         let mut expected = vec![ids[0], ids[2], ids[3], ids[4], ids[5]];
         expected.sort();
-        assert_eq!(
-            stored, expected,
-            "the chat message, the follow and its run, the manual run and its step"
-        );
+        assert_eq!(stored, expected);
     }
 
     #[tokio::test]
-    async fn an_observer_sees_chat_run_telemetry_the_event_log_skips() {
+    async fn observer_sees_chat_run_telemetry_event_log_skips() {
         let (bus, _repo) = mixed_bus();
         crate::EventBus::spawn_flush_task(Arc::clone(&bus));
         let mut feed = bus.subscribe_observer("feed");

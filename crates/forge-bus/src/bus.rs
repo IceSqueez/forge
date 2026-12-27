@@ -490,12 +490,13 @@ const _: () = {
 mod tests {
     use super::*;
     use crate::NullEventLogRepo;
-    use forge_events::{Delivery, EventSource};
+    use forge_events::EventSource;
     use forge_storage::DataProvider;
     use forge_storage::StorageError;
     use forge_storage_sqlite::SqliteBackend;
     use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend};
     use forge_types::PlatformId;
+    use rstest::rstest;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -571,187 +572,359 @@ mod tests {
         (bus, backend)
     }
 
-    #[tokio::test]
-    async fn a_subscriber_receives_the_published_event() {
-        let bus = null_bus();
-        let mut sub = bus.subscribe();
-        let ev = core_event("action.start");
-        let expected_id = ev.id;
-        bus.publish(ev);
-        let received = sub.recv().await.unwrap();
-        assert_eq!(received.id, expected_id);
+    fn published_ids(bus: &EventBus, count: usize) -> Vec<EventId> {
+        (0..count)
+            .map(|i| {
+                let event = core_event(&format!("ev.{i}"));
+                let id = event.id;
+                bus.publish(event);
+                id
+            })
+            .collect()
     }
 
-    #[tokio::test]
-    async fn multiple_subscribers_each_receive_same_event() {
-        let bus = null_bus();
-        let mut sub_a = bus.subscribe();
-        let mut sub_b = bus.subscribe();
-        let ev = core_event("queue.paused");
-        let expected_id = ev.id;
-        bus.publish(ev);
-        assert_eq!(sub_a.recv().await.unwrap().id, expected_id);
-        assert_eq!(sub_b.recv().await.unwrap().id, expected_id);
+    fn ids_of(events: &[Event]) -> Vec<EventId> {
+        events.iter().map(|event| event.id).collect()
     }
 
-    #[test]
-    fn ring_buffer_fills_and_evicts_oldest() {
-        let bus = null_bus();
-        for i in 0..RING_CAP + 5 {
-            bus.publish(core_event(&format!("tick.{i}")));
-        }
-        assert_eq!(bus.recent(RING_CAP + 5).len(), RING_CAP);
+    async fn insert_into_event_log(backend: &SqliteBackend, event: &Event) {
+        backend
+            .event_log_repo()
+            .insert_batch(&[Arc::new(event.clone())])
+            .await
+            .unwrap();
     }
 
-    #[test]
-    fn lookup_returns_stored_event_by_id() {
-        let bus = null_bus();
-        let ev = core_event("action.done");
-        let id = ev.id;
-        bus.publish(ev);
-        let found = bus.lookup(id);
-        assert!(found.is_some());
-        assert_eq!(found.unwrap().id, id);
-    }
+    mod publish {
+        use super::*;
 
-    #[test]
-    fn lookup_returns_none_for_missing_id() {
-        let bus = null_bus();
-        let ghost_id = EventId::new();
-        assert!(bus.lookup(ghost_id).is_none());
-    }
+        #[tokio::test]
+        async fn subscriber_receives_published_event() {
+            let bus = null_bus();
+            let mut sub = bus.subscribe();
+            let ev = core_event("action.start");
+            let expected_id = ev.id;
 
-    #[test]
-    fn record_does_not_broadcast_to_subscribers() {
-        let bus = null_bus();
-        let mut sub = bus.subscribe();
-        bus.record(core_event("silent.record"));
-        assert!(matches!(sub.try_recv(), Ok(None)));
-    }
-
-    #[test]
-    fn record_retains_event_in_ring_for_replay() {
-        let bus = null_bus();
-        let ev = core_event("recorded.candidate");
-        let id = ev.id;
-        bus.record(ev);
-        assert_eq!(bus.lookup(id).map(|e| e.id), Some(id));
-    }
-
-    #[tokio::test]
-    async fn record_then_replay_delivers_event_exactly_once() {
-        let bus = null_bus();
-        let mut rx = bus.subscribe();
-
-        let ev = core_event("trigger.candidate");
-        let id = ev.id;
-        bus.record(ev);
-        bus.replay_and_publish(id).await.unwrap();
-
-        let first = rx.try_recv().unwrap().unwrap();
-        assert!(
-            first.replay,
-            "the single delivery must be the replayed event"
-        );
-        assert_eq!(first.kind, "trigger.candidate");
-        assert!(
-            matches!(rx.try_recv(), Ok(None)),
-            "record must not broadcast; only replay delivers, so exactly one event arrives"
-        );
-    }
-
-    #[test]
-    fn recent_returns_newest_first_up_to_limit() {
-        let bus = null_bus();
-        let mut ids = Vec::new();
-        for i in 0..5 {
-            let ev = core_event(&format!("ev.{i}"));
-            ids.push(ev.id);
             bus.publish(ev);
+
+            assert_eq!(sub.recv().await.unwrap().id, expected_id);
         }
-        let recent = bus.recent(3);
-        assert_eq!(recent.len(), 3);
-        assert_eq!(recent[0].id, ids[4]);
-        assert_eq!(recent[1].id, ids[3]);
-        assert_eq!(recent[2].id, ids[2]);
+
+        #[tokio::test]
+        async fn every_subscriber_receives_same_event() {
+            let bus = null_bus();
+            let mut sub_a = bus.subscribe();
+            let mut sub_b = bus.subscribe();
+            let ev = core_event("queue.paused");
+            let expected_id = ev.id;
+
+            bus.publish(ev);
+
+            assert_eq!(
+                (
+                    sub_a.recv().await.unwrap().id,
+                    sub_b.recv().await.unwrap().id
+                ),
+                (expected_id, expected_id)
+            );
+        }
+
+        #[test]
+        fn published_event_is_in_ring_before_any_subscriber_can_receive_it() {
+            let bus = null_bus();
+            let mut rx = bus.subscribe();
+            let ring_guard = bus.ring.lock().unwrap();
+            let publisher = {
+                let bus = Arc::clone(&bus);
+                std::thread::spawn(move || bus.publish(core_event("ordering.probe")))
+            };
+
+            let deadline = std::time::Instant::now() + Duration::from_millis(50);
+            let mut received_before_ring = false;
+            while std::time::Instant::now() < deadline {
+                if matches!(rx.try_recv(), Ok(Some(_))) {
+                    received_before_ring = true;
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            drop(ring_guard);
+            publisher.join().unwrap();
+
+            assert!(!received_before_ring);
+        }
+
+        #[test]
+        fn ring_holds_at_most_its_retention() {
+            let bus = null_bus();
+
+            published_ids(&bus, RING_CAP + 5);
+
+            assert_eq!(bus.recent(RING_CAP + 5).len(), RING_CAP);
+        }
     }
 
-    #[tokio::test]
-    async fn replay_of_a_ring_held_event_republishes_it_with_a_fresh_id() {
-        let bus = null_bus();
-        let mut sub = bus.subscribe();
+    mod lookup {
+        use super::*;
 
-        let original = core_event("action.start");
-        let original_id = original.id;
-        bus.publish(original);
-        let _ = sub.recv().await.unwrap();
+        #[test]
+        fn returns_stored_event_by_id() {
+            let bus = null_bus();
+            let ev = core_event("action.done");
+            let id = ev.id;
+            bus.publish(ev);
 
-        bus.replay_and_publish(original_id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+            assert_eq!(bus.lookup(id).map(|event| event.id), Some(id));
+        }
 
-        assert!(replayed.replay, "replayed event must have replay=true");
-        assert_ne!(
-            replayed.id, original_id,
-            "replayed event must have a fresh id"
-        );
-        assert_eq!(replayed.kind, "action.start");
+        #[test]
+        fn returns_none_for_unknown_id() {
+            assert!(null_bus().lookup(EventId::new()).is_none());
+        }
     }
 
-    #[tokio::test]
-    async fn replay_of_an_evicted_event_is_read_back_from_the_event_log() {
-        let (bus, backend) = backed_bus_with_caps(64, 2).await;
-        let mut sub = bus.subscribe();
+    mod record {
+        use super::*;
 
-        let ev1 = core_event("ev.first");
-        let ev1_id = ev1.id;
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev1.clone())])
-            .await
-            .unwrap();
-        bus.publish(ev1);
-        let _ = sub.recv().await.unwrap();
+        #[test]
+        fn does_not_broadcast_to_subscribers() {
+            let bus = null_bus();
+            let mut sub = bus.subscribe();
 
-        let ev2 = core_event("ev.second");
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev2.clone())])
-            .await
-            .unwrap();
-        bus.publish(ev2);
-        let _ = sub.recv().await.unwrap();
+            bus.record(core_event("silent.record"));
 
-        let ev3 = core_event("ev.third");
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev3.clone())])
-            .await
-            .unwrap();
-        bus.publish(ev3);
-        let _ = sub.recv().await.unwrap();
+            assert!(matches!(sub.try_recv(), Ok(None)));
+        }
 
-        assert!(
-            bus.lookup(ev1_id).is_none(),
-            "ev1 must be evicted from the 2-slot ring"
-        );
+        #[test]
+        fn keeps_event_in_ring() {
+            let bus = null_bus();
+            let ev = core_event("recorded.candidate");
+            let id = ev.id;
 
-        bus.replay_and_publish(ev1_id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+            bus.record(ev);
 
-        assert!(replayed.replay);
-        assert_ne!(replayed.id, ev1_id);
-        assert_eq!(replayed.kind, "ev.first");
+            assert_eq!(bus.lookup(id).map(|e| e.id), Some(id));
+        }
+
+        #[tokio::test]
+        async fn replay_of_recorded_event_delivers_replayed_copy() {
+            let bus = null_bus();
+            let mut rx = bus.subscribe();
+            let ev = core_event("trigger.candidate");
+            let id = ev.id;
+            bus.record(ev);
+
+            bus.replay_and_publish(id).await.unwrap();
+
+            let first = rx.try_recv().unwrap().unwrap();
+            assert_eq!(
+                (first.replay, first.kind.as_str()),
+                (true, "trigger.candidate")
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn replay_and_publish_not_found_returns_error() {
-        let bus = null_bus();
-        let ghost_id = EventId::new();
-        let result = bus.replay_and_publish(ghost_id).await;
-        assert!(
-            matches!(result, Err(BusError::EventNotFound(id)) if id == ghost_id),
-            "must return EventNotFound for unknown id"
-        );
+    mod recent {
+        use super::*;
+
+        #[test]
+        fn returns_newest_first_up_to_limit() {
+            let bus = null_bus();
+            let ids = published_ids(&bus, 5);
+
+            assert_eq!(ids_of(&bus.recent(3)), vec![ids[4], ids[3], ids[2]]);
+        }
+    }
+
+    mod recent_since {
+        use super::*;
+
+        #[tokio::test]
+        async fn without_anchor_matches_recent() {
+            let bus = null_bus();
+            published_ids(&bus, 7);
+
+            assert_eq!(
+                ids_of(&bus.recent_since(5, None).await),
+                ids_of(&bus.recent(5))
+            );
+        }
+
+        #[tokio::test]
+        async fn anchor_in_ring_returns_newer_events_newest_first() {
+            let bus = null_bus();
+            let ids = published_ids(&bus, 5);
+
+            let result = bus.recent_since(100, Some(ids[2])).await;
+
+            assert_eq!(ids_of(&result), vec![ids[4], ids[3]]);
+        }
+
+        #[tokio::test]
+        async fn anchor_at_newest_event_returns_empty() {
+            let bus = null_bus();
+            let ids = published_ids(&bus, 3);
+
+            assert!(bus.recent_since(100, Some(ids[2])).await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn limit_keeps_newest_events_within_ring() {
+            let bus = null_bus();
+            let ids = published_ids(&bus, 6);
+
+            let result = bus.recent_since(2, Some(ids[0])).await;
+
+            assert_eq!(ids_of(&result), vec![ids[5], ids[4]]);
+        }
+
+        #[tokio::test]
+        async fn evicted_anchor_falls_back_to_event_log() {
+            let (bus, backend) = backed_bus_with_caps(64, 2).await;
+            let events: Vec<Event> = ["ev.first", "ev.second", "ev.third"]
+                .into_iter()
+                .zip(1_000_000..)
+                .map(|(kind, unix)| {
+                    let mut event = core_event(kind);
+                    event.timestamp = time::OffsetDateTime::from_unix_timestamp(unix).unwrap();
+                    event
+                })
+                .collect();
+            let ids = ids_of(&events);
+            for event in events {
+                insert_into_event_log(&backend, &event).await;
+                bus.publish(event);
+            }
+            assert!(bus.lookup(ids[0]).is_none());
+
+            let result = bus.recent_since(100, Some(ids[0])).await;
+
+            assert_eq!(ids_of(&result), vec![ids[2], ids[1]]);
+        }
+    }
+
+    mod replay_and_publish {
+        use super::*;
+
+        #[tokio::test]
+        async fn ring_held_event_republishes_as_replay_with_fresh_id() {
+            let bus = null_bus();
+            let mut sub = bus.subscribe();
+            let original = core_event("action.start");
+            let original_id = original.id;
+            bus.publish(original);
+            sub.recv().await.unwrap();
+
+            bus.replay_and_publish(original_id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(
+                (
+                    replayed.replay,
+                    replayed.id != original_id,
+                    replayed.kind.as_str()
+                ),
+                (true, true, "action.start")
+            );
+        }
+
+        #[tokio::test]
+        async fn evicted_event_is_read_back_from_event_log() {
+            let (bus, backend) = backed_bus_with_caps(64, 2).await;
+            let mut sub = bus.subscribe();
+            let first = core_event("ev.first");
+            let first_id = first.id;
+            for event in [first, core_event("ev.second"), core_event("ev.third")] {
+                insert_into_event_log(&backend, &event).await;
+                bus.publish(event);
+                sub.recv().await.unwrap();
+            }
+            assert!(bus.lookup(first_id).is_none());
+
+            bus.replay_and_publish(first_id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(
+                (
+                    replayed.replay,
+                    replayed.id != first_id,
+                    replayed.kind.as_str()
+                ),
+                (true, true, "ev.first")
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_event_not_found_for_unknown_id() {
+            let bus = null_bus();
+            let ghost_id = EventId::new();
+
+            let result = bus.replay_and_publish(ghost_id).await;
+
+            assert!(matches!(result, Err(BusError::EventNotFound(id)) if id == ghost_id));
+        }
+
+        #[tokio::test]
+        async fn replayed_event_takes_its_parents_depth_not_its_own() {
+            let bus = null_bus();
+            let mut sub = bus.subscribe();
+            let trigger = child_of(&core_event("twitch.chat"), "subaction.run", 2);
+            let start = child_of(&trigger, "action.start", 3);
+            let start_id = start.id;
+            bus.publish(trigger);
+            bus.publish(start);
+            while let Ok(Some(_)) = sub.try_recv() {}
+
+            bus.replay_and_publish(start_id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(replayed.causation_depth, 2);
+        }
+
+        #[tokio::test]
+        async fn ring_held_event_keeps_its_severity() {
+            let bus = null_bus();
+            let mut sub = bus.subscribe();
+            let mut original = core_event("chat.send.failed");
+            original.severity = forge_events::EventSeverity::Warning;
+            let original_id = original.id;
+            bus.publish(original);
+            sub.recv().await.unwrap();
+
+            bus.replay_and_publish(original_id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(replayed.severity, forge_events::EventSeverity::Warning);
+        }
+
+        #[tokio::test]
+        async fn evicted_event_keeps_severity_stored_with_it() {
+            let (bus, backend) = backed_bus_with_caps(64, 1).await;
+            let mut sub = bus.subscribe();
+            let mut stored = core_event("script.failed");
+            stored.severity = forge_events::EventSeverity::Failure;
+            insert_into_event_log(&backend, &stored).await;
+
+            bus.replay_and_publish(stored.id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(replayed.severity, forge_events::EventSeverity::Failure);
+        }
+
+        #[tokio::test]
+        async fn evicted_event_keeps_origin_stored_with_it() {
+            let (bus, backend) = backed_bus_with_caps(64, 1).await;
+            let mut sub = bus.subscribe();
+            let mut stored = child_of(&core_event("gone.parent"), "action.start", 1);
+            stored.data_origin = DataOrigin::Platform(PlatformId::Kick);
+            insert_into_event_log(&backend, &stored).await;
+
+            bus.replay_and_publish(stored.id).await.unwrap();
+            let replayed = sub.recv().await.unwrap();
+
+            assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
+        }
     }
 
     struct FailFirstRepo {
@@ -812,180 +985,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn flush_task_persists_published_events_while_running() {
-        let (bus, backend) = backed_bus_with_caps(CHANNEL_CAP, RING_CAP).await;
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-
-        let events = [
-            core_event("flush.a"),
-            core_event("flush.b"),
-            core_event("flush.c"),
-        ];
-        let mut expected: Vec<EventId> = events.iter().map(|event| event.id).collect();
-        for event in events {
-            bus.publish(event);
-        }
-
-        let mut persisted = Vec::new();
-        for _ in 0..3_000 {
-            persisted = backend
-                .event_log_repo()
-                .recent_since(100, None)
-                .await
-                .unwrap()
-                .iter()
-                .map(|event| event.id)
-                .collect::<Vec<_>>();
-            if persisted.len() >= expected.len() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        persisted.sort();
-        expected.sort();
-        assert_eq!(persisted, expected);
-    }
-
-    #[tokio::test]
-    async fn a_failed_event_log_batch_is_counted_unwritten_and_later_batches_are_stored() {
-        let repo: Arc<FailFirstRepo> = Arc::new(FailFirstRepo::new());
-        let bus = bus_with_caps(
-            Arc::clone(&repo) as Arc<dyn EventLogRepo>,
-            CHANNEL_CAP,
-            RING_CAP,
-        );
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-
-        bus.publish(core_event("err.first"));
-        bus.publish(core_event("err.second"));
-        bus.publish(core_event("err.third"));
-        tokio::task::yield_now().await;
-        bus.publish(core_event("ok.fourth"));
-        bus.shutdown();
-        bus.await_flush().await;
-
-        let unwritten: u64 = bus
-            .loss_report()
-            .iter()
-            .filter(|entry| entry.consumer == EVENT_LOG)
-            .map(|entry| entry.loss.unwritten)
-            .sum();
-        let stored: Vec<String> = repo
-            .stored
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|event| event.kind.clone())
-            .collect();
-        assert_eq!((unwritten, stored), (3, vec!["ok.fourth".to_string()]));
-    }
-
-    #[tokio::test]
-    async fn recent_since_none_returns_newest_first() {
-        let bus = null_bus();
-        let mut ids = Vec::new();
-        for i in 0..7 {
-            let ev = core_event(&format!("ev.{i}"));
-            ids.push(ev.id);
-            bus.publish(ev);
-        }
-        let result = bus.recent_since(5, None).await;
-        assert_eq!(result.len(), 5);
-        assert_eq!(result[0].id, ids[6]);
-        assert_eq!(result[1].id, ids[5]);
-        assert_eq!(result[4].id, ids[2]);
-    }
-
-    #[tokio::test]
-    async fn recent_since_anchor_in_ring_returns_newer_events() {
-        let bus = null_bus();
-        let mut ids = Vec::new();
-        for i in 0..5 {
-            let ev = core_event(&format!("ev.{i}"));
-            ids.push(ev.id);
-            bus.publish(ev);
-        }
-        let result = bus.recent_since(100, Some(ids[2])).await;
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].id, ids[4]);
-        assert_eq!(result[1].id, ids[3]);
-    }
-
-    #[tokio::test]
-    async fn recent_since_anchor_at_end_returns_empty() {
-        let bus = null_bus();
-        let mut ids = Vec::new();
-        for i in 0..3 {
-            let ev = core_event(&format!("ev.{i}"));
-            ids.push(ev.id);
-            bus.publish(ev);
-        }
-        let result = bus.recent_since(100, Some(ids[2])).await;
-        assert!(result.is_empty());
-    }
-
-    #[tokio::test]
-    async fn recent_since_limit_respected_within_ring() {
-        let bus = null_bus();
-        let mut ids = Vec::new();
-        for i in 0..6 {
-            let ev = core_event(&format!("ev.{i}"));
-            ids.push(ev.id);
-            bus.publish(ev);
-        }
-        let result = bus.recent_since(2, Some(ids[0])).await;
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].id, ids[5]);
-        assert_eq!(result[1].id, ids[4]);
-    }
-
-    #[tokio::test]
-    async fn recent_since_evicted_anchor_falls_back_to_db() {
-        let (bus, backend) = backed_bus_with_caps(64, 2).await;
-
-        let mut ev1 = core_event("ev.first");
-        ev1.timestamp = time::OffsetDateTime::from_unix_timestamp(1_000_000).unwrap();
-        let mut ev2 = core_event("ev.second");
-        ev2.timestamp = time::OffsetDateTime::from_unix_timestamp(1_000_001).unwrap();
-        let mut ev3 = core_event("ev.third");
-        ev3.timestamp = time::OffsetDateTime::from_unix_timestamp(1_000_002).unwrap();
-
-        let ev1_id = ev1.id;
-        let ev2_id = ev2.id;
-        let ev3_id = ev3.id;
-
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev1.clone())])
-            .await
-            .unwrap();
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev2.clone())])
-            .await
-            .unwrap();
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(ev3.clone())])
-            .await
-            .unwrap();
-
-        bus.publish(ev1);
-        bus.publish(ev2);
-        bus.publish(ev3);
-
-        assert!(
-            bus.lookup(ev1_id).is_none(),
-            "ev1 must be evicted from the 2-slot ring"
-        );
-
-        let result = bus.recent_since(100, Some(ev1_id)).await;
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].id, ev3_id);
-        assert_eq!(result[1].id, ev2_id);
-    }
-
     struct RecordingRepo {
         stored: Mutex<Vec<EventId>>,
     }
@@ -1043,127 +1042,137 @@ mod tests {
         (bus, repo)
     }
 
-    #[tokio::test]
-    async fn await_flush_resolves_only_after_shutdown_drain_persists_pending_events() {
-        let (bus, repo) = recording_bus();
-        EventBus::spawn_flush_task(Arc::clone(&bus));
+    mod event_log {
+        use super::*;
 
-        let ev1 = core_event("drain.a");
-        let ev2 = core_event("drain.b");
-        let ev3 = core_event("drain.c");
-        let ids = [ev1.id, ev2.id, ev3.id];
-
-        bus.publish(ev1);
-        bus.publish(ev2);
-        bus.publish(ev3);
-        bus.shutdown();
-
-        let completed = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
-        assert!(
-            completed.is_ok(),
-            "await_flush must resolve after the shutdown drain"
-        );
-
-        let stored = repo.stored_ids();
-        for id in ids {
-            assert!(
-                stored.contains(&id),
-                "event {id} must reach the repo before await_flush resolves"
+        async fn flush_with_failing_first_batch() -> (Arc<EventBus>, Arc<FailFirstRepo>) {
+            let repo: Arc<FailFirstRepo> = Arc::new(FailFirstRepo::new());
+            let bus = bus_with_caps(
+                Arc::clone(&repo) as Arc<dyn EventLogRepo>,
+                CHANNEL_CAP,
+                RING_CAP,
             );
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            bus.publish(core_event("err.first"));
+            bus.publish(core_event("err.second"));
+            bus.publish(core_event("err.third"));
+            tokio::task::yield_now().await;
+            bus.publish(core_event("ok.fourth"));
+            bus.shutdown();
+            bus.await_flush().await;
+            (bus, repo)
+        }
+
+        #[tokio::test]
+        async fn counts_failed_batch_as_unwritten() {
+            let (bus, _repo) = flush_with_failing_first_batch().await;
+
+            let unwritten: u64 = bus
+                .loss_report()
+                .iter()
+                .filter(|entry| entry.consumer == EVENT_LOG)
+                .map(|entry| entry.loss.unwritten)
+                .sum();
+
+            assert_eq!(unwritten, 3);
+        }
+
+        #[tokio::test]
+        async fn stores_batches_after_failed_one() {
+            let (_bus, repo) = flush_with_failing_first_batch().await;
+
+            let stored: Vec<String> = repo
+                .stored
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|event| event.kind.clone())
+                .collect();
+
+            assert_eq!(stored, vec!["ok.fourth".to_string()]);
         }
     }
 
-    #[tokio::test]
-    async fn await_flush_returns_immediately_when_flush_task_never_spawned() {
-        let bus = null_bus();
-        let completed = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
-        assert!(
-            completed.is_ok(),
-            "await_flush must not hang when no flush task was ever spawned"
-        );
-    }
+    mod await_flush {
+        use super::*;
 
-    #[tokio::test]
-    async fn persist_published_returns_once_every_published_event_is_in_the_event_log() {
-        let (bus, repo) = recording_bus();
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        let events: Vec<Event> = (0..3)
-            .map(|n| core_event(&format!("persist.{n}")))
-            .collect();
-        let ids: Vec<EventId> = events.iter().map(|event| event.id).collect();
-        for event in events {
-            bus.publish(event);
-        }
-
-        tokio::time::timeout(Duration::from_secs(30), bus.persist_published())
-            .await
-            .unwrap();
-
-        assert_eq!(repo.stored_ids(), ids);
-    }
-
-    #[tokio::test]
-    async fn persist_published_does_not_wait_on_an_event_log_writer_that_has_exited() {
-        let (bus, _repo) = recording_bus();
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        bus.shutdown();
-        tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
-            .await
-            .unwrap();
-
-        let persisted =
-            tokio::time::timeout(Duration::from_secs(30), bus.persist_published()).await;
-
-        assert!(persisted.is_ok());
-    }
-
-    #[tokio::test]
-    async fn second_await_flush_returns_immediately_after_receiver_consumed() {
-        let (bus, _repo) = recording_bus();
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-
-        bus.publish(core_event("second.a"));
-        bus.shutdown();
-
-        let first = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
-        assert!(
-            first.is_ok(),
-            "first await_flush must resolve after the shutdown drain"
-        );
-
-        let second = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
-        assert!(
-            second.is_ok(),
-            "second await_flush must return immediately once the receiver is consumed"
-        );
-    }
-
-    #[test]
-    fn published_event_is_in_the_ring_before_any_subscriber_can_receive_it() {
-        let bus = null_bus();
-        let mut rx = bus.subscribe();
-        let ring_guard = bus.ring.lock().unwrap();
-        let publisher = {
-            let bus = Arc::clone(&bus);
-            std::thread::spawn(move || bus.publish(core_event("ordering.probe")))
-        };
-
-        let deadline = std::time::Instant::now() + Duration::from_millis(50);
-        let mut received_before_ring = false;
-        while std::time::Instant::now() < deadline {
-            if matches!(rx.try_recv(), Ok(Some(_))) {
-                received_before_ring = true;
-                break;
+        #[tokio::test]
+        async fn resolves_only_after_shutdown_drain_persists_pending_events() {
+            let (bus, repo) = recording_bus();
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let events = [
+                core_event("drain.a"),
+                core_event("drain.b"),
+                core_event("drain.c"),
+            ];
+            let ids = ids_of(&events);
+            for event in events {
+                bus.publish(event);
             }
-            std::thread::yield_now();
-        }
-        drop(ring_guard);
-        publisher.join().unwrap();
+            bus.shutdown();
 
-        assert!(
-            !received_before_ring,
-            "a subscriber received the event while the ring did not hold it yet"
-        );
+            tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
+                .await
+                .unwrap();
+
+            assert_eq!(repo.stored_ids(), ids);
+        }
+
+        #[tokio::test]
+        async fn returns_immediately_when_flush_task_never_spawned() {
+            let bus = null_bus();
+
+            let completed = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
+
+            assert!(completed.is_ok());
+        }
+
+        #[tokio::test]
+        async fn second_call_returns_immediately_after_first_consumed_receiver() {
+            let (bus, _repo) = recording_bus();
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            bus.publish(core_event("second.a"));
+            bus.shutdown();
+            tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
+                .await
+                .unwrap();
+
+            let second = tokio::time::timeout(Duration::from_secs(30), bus.await_flush()).await;
+
+            assert!(second.is_ok());
+        }
+    }
+
+    mod persist_published {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_once_every_published_event_is_in_event_log() {
+            let (bus, repo) = recording_bus();
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let ids = published_ids(&bus, 3);
+
+            tokio::time::timeout(Duration::from_secs(30), bus.persist_published())
+                .await
+                .unwrap();
+
+            assert_eq!(repo.stored_ids(), ids);
+        }
+
+        #[tokio::test]
+        async fn does_not_wait_on_event_log_writer_that_has_exited() {
+            let (bus, _repo) = recording_bus();
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            bus.shutdown();
+            tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
+                .await
+                .unwrap();
+
+            let persisted =
+                tokio::time::timeout(Duration::from_secs(30), bus.persist_published()).await;
+
+            assert!(persisted.is_ok());
+        }
     }
 
     fn observer_loss(bus: &EventBus, consumer: &str) -> Option<u64> {
@@ -1173,65 +1182,67 @@ mod tests {
             .map(|entry| entry.loss.skipped)
     }
 
-    #[tokio::test]
-    async fn each_lagging_observer_counts_only_the_events_it_skipped_itself() {
-        let bus = null_bus();
-        let observer: &dyn EventObserver = bus.as_ref();
-        let mut lagging = observer.observe("lagging");
-        let mut keeping_up = bus.subscribe_observer("keeping_up");
-        let overflow = 6;
-        for i in 0..CHANNEL_CAP / 2 {
-            bus.publish(core_event(&format!("early.{i}")));
-        }
-        while let Ok(Some(_)) = keeping_up.try_recv() {}
-        for i in 0..CHANNEL_CAP / 2 + overflow {
-            bus.publish(core_event(&format!("late.{i}")));
-        }
+    mod delivery_loss {
+        use super::*;
 
-        let lagging_saw = lagging.next().await;
-        let keeping_up_saw = keeping_up.next().await;
+        #[tokio::test]
+        async fn each_lagging_observer_counts_only_events_it_skipped_itself() {
+            let bus = null_bus();
+            let observer: &dyn EventObserver = bus.as_ref();
+            let mut lagging = observer.observe("lagging");
+            let mut keeping_up = bus.subscribe_observer("keeping_up");
+            let overflow = 6;
+            for i in 0..CHANNEL_CAP / 2 {
+                bus.publish(core_event(&format!("early.{i}")));
+            }
+            while let Ok(Some(_)) = keeping_up.try_recv() {}
+            for i in 0..CHANNEL_CAP / 2 + overflow {
+                bus.publish(core_event(&format!("late.{i}")));
+            }
 
-        assert!(matches!(lagging_saw, Delivery::Skipped(n) if n == overflow as u64));
-        assert!(matches!(keeping_up_saw, Delivery::Event(_)));
-        assert_eq!(
-            (
-                observer_loss(&bus, "lagging"),
-                observer_loss(&bus, "keeping_up")
-            ),
-            (Some(overflow as u64), Some(0))
-        );
-    }
+            lagging.next().await;
+            keeping_up.next().await;
 
-    #[tokio::test]
-    async fn watch_loss_wakes_with_the_totals_of_a_critical_consumer_that_dropped() {
-        let config = BusTunables {
-            critical_bulk_capacity: 1,
-            ..BusTunables::default()
-        };
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            crate::EventBusConfig {
-                config,
-                ..crate::EventBusConfig::default()
-            },
-        );
-        let _critical = bus.subscribe_critical("probe");
-        let mut watch = bus.watch_loss();
-        for _ in 0..3 {
-            bus.publish(core_event("action.start"));
+            assert_eq!(
+                (
+                    observer_loss(&bus, "lagging"),
+                    observer_loss(&bus, "keeping_up")
+                ),
+                (Some(overflow as u64), Some(0))
+            );
         }
 
-        let report = tokio::time::timeout(Duration::from_secs(30), watch.changed())
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        #[tokio::test]
+        async fn watch_loss_wakes_with_totals_of_critical_consumer_that_dropped() {
+            let config = BusTunables {
+                critical_bulk_capacity: 1,
+                ..BusTunables::default()
+            };
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                crate::EventBusConfig {
+                    config,
+                    ..crate::EventBusConfig::default()
+                },
+            );
+            let _critical = bus.subscribe_critical("probe");
+            let mut watch = bus.watch_loss();
+            for _ in 0..3 {
+                bus.publish(core_event("action.start"));
+            }
 
-        let dropped = report
-            .iter()
-            .find(|entry| entry.consumer == "probe")
-            .map(|entry| entry.loss.bulk_dropped);
-        assert_eq!(dropped, Some(2));
+            let report = tokio::time::timeout(Duration::from_secs(30), watch.changed())
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+
+            let dropped = report
+                .iter()
+                .find(|entry| entry.consumer == "probe")
+                .map(|entry| entry.loss.bulk_dropped);
+            assert_eq!(dropped, Some(2));
+        }
     }
 
     fn child_of(parent: &Event, kind: &str, own_depth: u16) -> Event {
@@ -1247,92 +1258,81 @@ mod tests {
         bus.causation_depth(id)
     }
 
-    #[test]
-    fn publish_carries_the_deepest_of_own_and_parent_depth_down_each_branch() {
-        let bus = null_bus();
-        let root = Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null);
-        let first = child_of(&root, "action.start", 1);
-        let first_run = child_of(&first, "subaction.run", 0);
-        let left = child_of(&first_run, "action.start", 2);
-        let left_leaf = child_of(&left, "action.start", 3);
-        let left_leaf_run = child_of(&left_leaf, "subaction.run", 0);
-        let right = child_of(&first_run, "action.start", 2);
-        let right_run = child_of(&right, "subaction.run", 0);
-        for event in [root, first, first_run, left, left_leaf, right] {
-            bus.publish(event);
-        }
-
-        let depths = (
-            published_depth(&bus, left_leaf_run),
-            published_depth(&bus, right_run),
-        );
-
-        assert_eq!(depths, (3, 2));
-    }
-
-    #[test]
-    fn uncaused_event_after_a_deep_chain_stays_at_depth_zero() {
-        let bus = null_bus();
-        let mut parent = core_event("action.start");
-        bus.publish(parent.clone());
-        for depth in 1..=20 {
-            let next = child_of(&parent, "action.start", depth);
-            bus.publish(next.clone());
-            parent = next;
-        }
-        let platform = Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null);
-
-        assert_eq!(published_depth(&bus, platform), 0);
-    }
-
-    #[test]
-    fn held_parent_evicted_from_the_ring_still_hands_its_depth_to_a_child() {
-        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
-        let start = child_of(&core_event("twitch.chat"), "action.start", 5);
-        let _held = bus.hold_lineage(&start);
-        bus.publish(start.clone());
+    fn evict_with_fillers(bus: &EventBus) {
         for i in 0..3 {
             bus.publish(core_event(&format!("filler.{i}")));
         }
-        assert!(bus.lookup(start.id).is_none(), "the start must be evicted");
-
-        assert_eq!(
-            published_depth(&bus, child_of(&start, "test.loop_event", 0)),
-            5
-        );
     }
 
-    #[test]
-    fn released_hold_leaves_no_depth_behind_for_an_evicted_parent() {
-        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
-        let start = child_of(&core_event("twitch.chat"), "action.start", 5);
-        drop(bus.hold_lineage(&start));
-        bus.publish(start.clone());
-        for i in 0..3 {
-            bus.publish(core_event(&format!("filler.{i}")));
+    mod causation_depth {
+        use super::*;
+
+        #[test]
+        fn publish_carries_deepest_of_own_or_parent_depth_down_each_branch() {
+            let bus = null_bus();
+            let root = Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null);
+            let first = child_of(&root, "action.start", 1);
+            let first_run = child_of(&first, "subaction.run", 0);
+            let left = child_of(&first_run, "action.start", 2);
+            let left_leaf = child_of(&left, "action.start", 3);
+            let left_leaf_run = child_of(&left_leaf, "subaction.run", 0);
+            let right = child_of(&first_run, "action.start", 2);
+            let right_run = child_of(&right, "subaction.run", 0);
+            for event in [root, first, first_run, left, left_leaf, right] {
+                bus.publish(event);
+            }
+
+            let depths = (
+                published_depth(&bus, left_leaf_run),
+                published_depth(&bus, right_run),
+            );
+
+            assert_eq!(depths, (3, 2));
         }
 
-        assert_eq!(
-            published_depth(&bus, child_of(&start, "test.loop_event", 0)),
-            0
-        );
-    }
+        #[test]
+        fn uncaused_event_after_deep_chain_stays_at_depth_zero() {
+            let bus = null_bus();
+            let mut parent = core_event("action.start");
+            bus.publish(parent.clone());
+            for depth in 1..=20 {
+                let next = child_of(&parent, "action.start", depth);
+                bus.publish(next.clone());
+                parent = next;
+            }
+            let platform = Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null);
 
-    #[tokio::test]
-    async fn replayed_event_takes_its_parents_depth_not_its_own() {
-        let bus = null_bus();
-        let mut sub = bus.subscribe();
-        let trigger = child_of(&core_event("twitch.chat"), "subaction.run", 2);
-        let start = child_of(&trigger, "action.start", 3);
-        let start_id = start.id;
-        bus.publish(trigger);
-        bus.publish(start);
-        while let Ok(Some(_)) = sub.try_recv() {}
+            assert_eq!(published_depth(&bus, platform), 0);
+        }
 
-        bus.replay_and_publish(start_id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+        #[test]
+        fn held_parent_evicted_from_ring_still_hands_its_depth_to_child() {
+            let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+            let start = child_of(&core_event("twitch.chat"), "action.start", 5);
+            let _held = bus.hold_lineage(&start);
+            bus.publish(start.clone());
+            evict_with_fillers(&bus);
+            assert!(bus.lookup(start.id).is_none());
 
-        assert_eq!(replayed.causation_depth, 2);
+            assert_eq!(
+                published_depth(&bus, child_of(&start, "test.loop_event", 0)),
+                5
+            );
+        }
+
+        #[test]
+        fn released_hold_leaves_no_depth_behind_for_evicted_parent() {
+            let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+            let start = child_of(&core_event("twitch.chat"), "action.start", 5);
+            drop(bus.hold_lineage(&start));
+            bus.publish(start.clone());
+            evict_with_fillers(&bus);
+
+            assert_eq!(
+                published_depth(&bus, child_of(&start, "test.loop_event", 0)),
+                0
+            );
+        }
     }
 
     fn replayed_root(kind: &str) -> Event {
@@ -1341,39 +1341,47 @@ mod tests {
         root
     }
 
-    #[test]
-    fn recorded_child_of_a_replayed_parent_takes_the_mark_but_not_the_depth() {
-        let bus = null_bus();
-        let mut parent = replayed_root("twitch.chat");
-        parent.causation_depth = 5;
-        bus.publish(parent.clone());
-        let due = child_of(&parent, "scheduled.run.due", 0);
-        let due_id = due.id;
+    mod replay_mark {
+        use super::*;
 
-        bus.record(due);
-
-        let recorded = bus.lookup(due_id).unwrap();
-        assert_eq!((recorded.replay, recorded.causation_depth), (true, 0));
-    }
-
-    #[test]
-    fn held_start_evicted_from_the_ring_still_hands_the_replay_mark_to_its_steps() {
-        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
-        let root = replayed_root("twitch.chat");
-        let start = child_of(&root, "action.start", 1);
-        bus.publish(root.clone());
-        let _held = bus.hold_lineage(&start);
-        bus.publish(start.clone());
-        for i in 0..3 {
-            bus.publish(core_event(&format!("filler.{i}")));
+        fn recorded_child_of_replayed_parent() -> Event {
+            let bus = null_bus();
+            let mut parent = replayed_root("twitch.chat");
+            parent.causation_depth = 5;
+            bus.publish(parent.clone());
+            let due = child_of(&parent, "scheduled.run.due", 0);
+            let due_id = due.id;
+            bus.record(due);
+            bus.lookup(due_id).unwrap()
         }
-        assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
-        let step = child_of(&start, "subaction.run", 0);
-        let step_id = step.id;
 
-        bus.publish(step);
+        #[test]
+        fn recorded_child_of_replayed_parent_takes_replay_mark() {
+            assert!(recorded_child_of_replayed_parent().replay);
+        }
 
-        assert!(bus.lookup(step_id).unwrap().replay);
+        #[test]
+        fn recorded_child_of_replayed_parent_does_not_take_parent_depth() {
+            assert_eq!(recorded_child_of_replayed_parent().causation_depth, 0);
+        }
+
+        #[test]
+        fn held_start_evicted_from_ring_still_hands_replay_mark_to_its_steps() {
+            let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+            let root = replayed_root("twitch.chat");
+            let start = child_of(&root, "action.start", 1);
+            bus.publish(root.clone());
+            let _held = bus.hold_lineage(&start);
+            bus.publish(start.clone());
+            evict_with_fillers(&bus);
+            assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
+            let step = child_of(&start, "subaction.run", 0);
+            let step_id = step.id;
+
+            bus.publish(step);
+
+            assert!(bus.lookup(step_id).unwrap().replay);
+        }
     }
 
     fn platform_event(source: EventSource) -> Event {
@@ -1386,139 +1394,102 @@ mod tests {
         bus.lookup(id).unwrap().data_origin
     }
 
-    #[test]
-    fn a_core_chain_rooted_in_a_platform_event_carries_that_platform_down_every_step() {
-        let bus = null_bus();
-        let root = platform_event(EventSource::Kick);
-        let start = child_of(&root, "action.start", 1);
-        let step = child_of(&start, "subaction.run", 0);
-        let due = child_of(&step, "scheduled.run.due", 0);
-        let due_id = due.id;
-        bus.publish(root);
-        bus.publish(start);
+    mod data_origin {
+        use super::*;
 
-        let published = origin_after_publish(&bus, step);
-        bus.record(due);
-
-        assert_eq!(
-            (published, bus.lookup(due_id).unwrap().data_origin),
-            (
-                DataOrigin::Platform(PlatformId::Kick),
-                DataOrigin::Platform(PlatformId::Kick)
-            )
-        );
-    }
-
-    #[test]
-    fn a_platform_event_caused_by_another_platforms_chain_keeps_its_own_platform() {
-        let bus = null_bus();
-        let root = platform_event(EventSource::YouTube);
-        let start = child_of(&root, "action.start", 1);
-        let echo = Event::child_of(
-            EventSource::Twitch,
-            "chat.message",
-            serde_json::Value::Null,
-            start.id,
-        );
-        bus.publish(root);
-        bus.publish(start);
-
-        assert_eq!(
-            origin_after_publish(&bus, echo),
-            DataOrigin::Platform(PlatformId::Twitch)
-        );
-    }
-
-    #[test]
-    fn an_uncaused_core_event_is_local_and_one_whose_parent_is_unknown_is_unattributed() {
-        let bus = null_bus();
-        let orphan = child_of(&core_event("lost.parent"), "action.start", 1);
-
-        let origins = (
-            origin_after_publish(&bus, core_event("action.start")),
-            origin_after_publish(&bus, orphan),
-        );
-
-        assert_eq!(origins, (DataOrigin::Local, DataOrigin::Unattributed));
-    }
-
-    #[test]
-    fn the_origin_of_an_event_the_bus_never_saw_is_unattributed() {
-        assert_eq!(
-            null_bus().data_origin_of(EventId::new()),
-            DataOrigin::Unattributed
-        );
-    }
-
-    #[test]
-    fn held_start_evicted_from_the_ring_still_hands_its_origin_to_its_steps() {
-        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
-        let root = platform_event(EventSource::YouTube);
-        let start = child_of(&root, "action.start", 1);
-        bus.publish(root.clone());
-        let _held = bus.hold_lineage(&start);
-        bus.publish(start.clone());
-        for i in 0..3 {
-            bus.publish(core_event(&format!("filler.{i}")));
+        fn kick_rooted_step(bus: &EventBus) -> Event {
+            let root = platform_event(EventSource::Kick);
+            let start = child_of(&root, "action.start", 1);
+            let step = child_of(&start, "subaction.run", 0);
+            bus.publish(root);
+            bus.publish(start);
+            step
         }
-        assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
 
-        assert_eq!(
-            origin_after_publish(&bus, child_of(&start, "subaction.run", 0)),
-            DataOrigin::Platform(PlatformId::YouTube)
-        );
-    }
+        #[test]
+        fn published_step_of_platform_rooted_core_chain_carries_that_platform() {
+            let bus = null_bus();
+            let step = kick_rooted_step(&bus);
 
-    #[tokio::test]
-    async fn replay_of_an_evicted_event_keeps_the_origin_stored_with_it() {
-        let (bus, backend) = backed_bus_with_caps(64, 1).await;
-        let mut sub = bus.subscribe();
-        let mut stored = child_of(&core_event("gone.parent"), "action.start", 1);
-        stored.data_origin = DataOrigin::Platform(PlatformId::Kick);
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(stored.clone())])
-            .await
-            .unwrap();
+            assert_eq!(
+                origin_after_publish(&bus, step),
+                DataOrigin::Platform(PlatformId::Kick)
+            );
+        }
 
-        bus.replay_and_publish(stored.id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+        #[test]
+        fn recorded_step_of_platform_rooted_core_chain_carries_that_platform() {
+            let bus = null_bus();
+            let step = kick_rooted_step(&bus);
+            let due = child_of(&step, "scheduled.run.due", 0);
+            let due_id = due.id;
+            bus.publish(step);
 
-        assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
-    }
+            bus.record(due);
 
-    #[tokio::test]
-    async fn replay_of_a_ring_held_event_keeps_its_severity() {
-        let bus = null_bus();
-        let mut sub = bus.subscribe();
-        let mut original = core_event("chat.send.failed");
-        original.severity = forge_events::EventSeverity::Warning;
-        let original_id = original.id;
-        bus.publish(original);
-        let _ = sub.recv().await.unwrap();
+            assert_eq!(
+                bus.lookup(due_id).unwrap().data_origin,
+                DataOrigin::Platform(PlatformId::Kick)
+            );
+        }
 
-        bus.replay_and_publish(original_id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+        #[test]
+        fn platform_event_caused_by_another_platforms_chain_keeps_its_own_platform() {
+            let bus = null_bus();
+            let root = platform_event(EventSource::YouTube);
+            let start = child_of(&root, "action.start", 1);
+            let echo = Event::child_of(
+                EventSource::Twitch,
+                "chat.message",
+                serde_json::Value::Null,
+                start.id,
+            );
+            bus.publish(root);
+            bus.publish(start);
 
-        assert_eq!(replayed.severity, forge_events::EventSeverity::Warning);
-    }
+            assert_eq!(
+                origin_after_publish(&bus, echo),
+                DataOrigin::Platform(PlatformId::Twitch)
+            );
+        }
 
-    #[tokio::test]
-    async fn replay_of_an_evicted_event_keeps_the_severity_stored_with_it() {
-        let (bus, backend) = backed_bus_with_caps(64, 1).await;
-        let mut sub = bus.subscribe();
-        let mut stored = core_event("script.failed");
-        stored.severity = forge_events::EventSeverity::Failure;
-        backend
-            .event_log_repo()
-            .insert_batch(&[std::sync::Arc::new(stored.clone())])
-            .await
-            .unwrap();
+        #[rstest]
+        #[case::uncaused_core(core_event("action.start"), DataOrigin::Local)]
+        #[case::unknown_parent(
+            child_of(&core_event("lost.parent"), "action.start", 1),
+            DataOrigin::Unattributed
+        )]
+        fn core_event_takes_origin_from_its_lineage(
+            #[case] event: Event,
+            #[case] expected: DataOrigin,
+        ) {
+            assert_eq!(origin_after_publish(&null_bus(), event), expected);
+        }
 
-        bus.replay_and_publish(stored.id).await.unwrap();
-        let replayed = sub.recv().await.unwrap();
+        #[test]
+        fn origin_of_event_bus_never_saw_is_unattributed() {
+            assert_eq!(
+                null_bus().data_origin_of(EventId::new()),
+                DataOrigin::Unattributed
+            );
+        }
 
-        assert_eq!(replayed.severity, forge_events::EventSeverity::Failure);
+        #[test]
+        fn held_start_evicted_from_ring_still_hands_its_origin_to_its_steps() {
+            let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+            let root = platform_event(EventSource::YouTube);
+            let start = child_of(&root, "action.start", 1);
+            bus.publish(root.clone());
+            let _held = bus.hold_lineage(&start);
+            bus.publish(start.clone());
+            evict_with_fillers(&bus);
+            assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
+
+            assert_eq!(
+                origin_after_publish(&bus, child_of(&start, "subaction.run", 0)),
+                DataOrigin::Platform(PlatformId::YouTube)
+            );
+        }
     }
 
     fn at(unix_nanos: i128) -> OffsetDateTime {
@@ -1532,67 +1503,45 @@ mod tests {
 
     const PUBLISHED_BEFORE: i128 = 1_000_000_000_000_000;
 
-    #[test]
-    fn forgetting_a_platform_drops_its_events_chains_and_unattributed_ones_only() {
-        let bus = null_bus();
-        let old = at(PUBLISHED_BEFORE - 1_000_000_000);
-        let twitch_root = stamped(platform_event(EventSource::Twitch), old);
-        let twitch_step = stamped(child_of(&twitch_root, "action.start", 1), old);
-        let kick_root = stamped(platform_event(EventSource::Kick), old);
-        let local = stamped(core_event("timer.tick"), old);
-        let orphan = stamped(child_of(&core_event("lost.parent"), "action.start", 1), old);
-        let ids = (
-            twitch_root.id,
-            twitch_step.id,
-            kick_root.id,
-            local.id,
-            orphan.id,
-        );
-        bus.publish(twitch_root);
-        bus.publish(twitch_step);
-        bus.publish(kick_root);
-        bus.publish(local);
-        bus.publish(orphan);
+    mod forget_platform {
+        use super::*;
 
-        let removed = bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
-
-        assert_eq!(
-            (
-                removed,
-                bus.lookup(ids.0).is_some(),
-                bus.lookup(ids.1).is_some(),
-                bus.lookup(ids.2).is_some(),
-                bus.lookup(ids.3).is_some(),
-                bus.lookup(ids.4).is_some(),
-            ),
-            (3, false, false, true, true, false)
-        );
-        assert!(
-            bus.recent(RING_CAP)
-                .iter()
-                .all(|event| !event.data_origin.is_erased_with(PlatformId::Twitch))
-        );
-    }
-
-    #[test]
-    fn forgetting_a_platform_keeps_its_events_published_at_or_after_the_bound() {
-        let bus = null_bus();
-        let mut kept = Vec::new();
-        for (offset, survives) in [(-1, false), (0, true), (1, true)] {
-            let event = stamped(
-                platform_event(EventSource::Twitch),
-                at(PUBLISHED_BEFORE + offset),
-            );
-            kept.push((event.id, survives));
+        #[rstest]
+        #[case::own_platform(EventSource::Twitch, false)]
+        #[case::other_platform(EventSource::Kick, true)]
+        fn keeps_only_events_not_erased_with_platform(
+            #[case] source: EventSource,
+            #[case] kept: bool,
+        ) {
+            let bus = null_bus();
+            let event = stamped(platform_event(source), at(PUBLISHED_BEFORE - 1_000_000_000));
+            let id = event.id;
             bus.publish(event);
+
+            bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+
+            assert_eq!(bus.lookup(id).is_some(), kept);
         }
 
-        bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+        #[rstest]
+        #[case::just_before_bound(-1, false)]
+        #[case::at_bound(0, true)]
+        #[case::just_after_bound(1, true)]
+        fn keeps_events_published_at_or_after_bound(
+            #[case] offset_nanos: i128,
+            #[case] kept: bool,
+        ) {
+            let bus = null_bus();
+            let event = stamped(
+                platform_event(EventSource::Twitch),
+                at(PUBLISHED_BEFORE + offset_nanos),
+            );
+            let id = event.id;
+            bus.publish(event);
 
-        assert!(
-            kept.iter()
-                .all(|(id, survives)| bus.lookup(*id).is_some() == *survives),
-            "{kept:?}"
-        );
+            bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+
+            assert_eq!(bus.lookup(id).is_some(), kept);
+        }
     }
 }

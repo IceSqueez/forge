@@ -33,4 +33,5 @@ test-support = []
 [dev-dependencies]
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

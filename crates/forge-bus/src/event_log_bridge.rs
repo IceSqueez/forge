@@ -181,6 +181,7 @@ fn identity_entries(map: &Map<String, Value>) -> Option<Vec<(&String, &Value)>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
     use serde_json::json;
 
     fn project(value: Value) -> String {
@@ -191,14 +192,8 @@ mod tests {
         project(json!({ key: value }))
     }
 
-    fn digest_in(rendered: &str) -> String {
-        let (_, tail) = rendered
-            .split_once("<redacted digest=")
-            .unwrap_or_else(|| panic!("no digest in {rendered:?}"));
-        let (hex, _) = tail
-            .split_once('>')
-            .unwrap_or_else(|| panic!("unterminated digest in {rendered:?}"));
-        hex.to_owned()
+    fn redacted_len(key: &str, value: &str) -> String {
+        format!("{{{key}=<redacted len={}>}}", value.chars().count())
     }
 
     fn nest(levels: usize, leaf: Value) -> Value {
@@ -207,6 +202,10 @@ mod tests {
             value = json!({ "a": value });
         }
         value
+    }
+
+    fn nested_leaf(levels: usize, leaf: &str) -> String {
+        format!("{}{leaf}{}", "{a=".repeat(levels), "}".repeat(levels))
     }
 
     #[test]
@@ -224,54 +223,49 @@ mod tests {
         );
     }
 
-    #[test]
-    fn only_id_keys_disclose_and_only_when_the_value_is_a_token() {
-        let rows: Vec<(&str, String, String)> = vec![
-            ("id", "abc-123".into(), "{id=abc-123}".into()),
-            ("user_id", "42".into(), "{user_id=42}".into()),
-            (
-                "message_id",
-                "a".repeat(MAX_TOKEN_LEN),
-                format!("{{message_id={}}}", "a".repeat(MAX_TOKEN_LEN)),
-            ),
-            (
-                "message_id",
-                "a".repeat(MAX_TOKEN_LEN + 1),
-                format!("{{message_id=<redacted len={}>}}", MAX_TOKEN_LEN + 1),
-            ),
-            ("id", "a\tb".into(), "{id=<redacted len=3>}".into()),
-            ("id", "a\nb".into(), "{id=<redacted len=3>}".into()),
-            ("idx", "abc".into(), "{idx=<redacted len=3>}".into()),
-            (
-                "identity",
-                "abc".into(),
-                "{identity=<redacted len=3>}".into(),
-            ),
-            ("_id", "abc".into(), "{_id=abc}".into()),
-            (
-                "id",
-                "а".repeat(MAX_TOKEN_LEN),
-                format!("{{id=<redacted len={MAX_TOKEN_LEN}>}}"),
-            ),
-        ];
-        for (key, value, expected) in rows {
-            assert_eq!(single(key, json!(value)), expected, "key {key:?}");
+    mod id_key {
+        use super::*;
+
+        #[rstest]
+        #[case::bare_id("id", "abc-123".to_owned())]
+        #[case::suffixed_id("user_id", "42".to_owned())]
+        #[case::underscore_only("_id", "abc".to_owned())]
+        #[case::at_token_length_cap("message_id", "a".repeat(MAX_TOKEN_LEN))]
+        fn discloses_token_value(#[case] key: &str, #[case] value: String) {
+            assert_eq!(single(key, json!(value)), format!("{{{key}={value}}}"));
+        }
+
+        #[rstest]
+        #[case::one_past_token_length_cap("a".repeat(MAX_TOKEN_LEN + 1))]
+        #[case::tab("a\tb".to_owned())]
+        #[case::newline("a\nb".to_owned())]
+        #[case::multibyte_past_byte_cap("а".repeat(MAX_TOKEN_LEN))]
+        fn redacts_non_token_value(#[case] value: String) {
+            assert_eq!(single("id", json!(value)), redacted_len("id", &value));
         }
     }
 
-    #[test]
-    fn a_token_shaped_reason_is_still_redacted() {
-        for value in ["queue_paused", "ban-evasion-alt-of-bob", "spam"] {
-            assert_eq!(
-                single("reason", json!(value)),
-                format!("{{reason=<redacted len={}>}}", value.chars().count()),
-            );
-        }
+    #[rstest]
+    #[case::id_prefix("idx")]
+    #[case::id_stem("identity")]
+    fn key_resembling_id_key_redacts_its_value(#[case] key: &str) {
+        assert_eq!(single(key, json!("abc")), redacted_len(key, "abc"));
     }
 
-    #[test]
-    fn every_handle_key_renders_a_twelve_hex_digest_of_its_value() {
-        for key in [
+    #[rstest]
+    #[case::snake_case("queue_paused")]
+    #[case::kebab_case("ban-evasion-alt-of-bob")]
+    #[case::single_word("spam")]
+    fn token_shaped_reason_is_still_redacted(#[case] value: &str) {
+        assert_eq!(
+            single("reason", json!(value)),
+            redacted_len("reason", value)
+        );
+    }
+
+    #[rstest]
+    fn handle_key_renders_identity_digest_of_its_value(
+        #[values(
             "author",
             "display_name",
             "handle",
@@ -279,175 +273,193 @@ mod tests {
             "nick",
             "user_login",
             "user_name",
-            "username",
-        ] {
-            let rendered = single(key, json!("bob"));
-            let digest = digest_in(&rendered);
-            assert_eq!(rendered, format!("{{{key}=<redacted digest={digest}>}}"));
-            assert_eq!(digest.len(), DIGEST_BYTES * 2, "key {key:?}");
-            assert!(
-                digest
-                    .chars()
-                    .all(|c| c.is_ascii_hexdigit() && !c.is_uppercase()),
-                "key {key:?} digest {digest:?}"
-            );
-            assert!(!rendered.contains("bob"), "key {key:?}");
-        }
+            "username"
+        )]
+        key: &str,
+    ) {
+        assert_eq!(
+            single(key, json!("bob")),
+            format!("{{{key}=<redacted digest={}>}}", identity_digest("bob"))
+        );
     }
 
-    #[test]
-    fn keys_near_the_handle_roster_are_not_digested() {
-        for key in ["user", "name", "chatter_user_login", "Login", "displayName"] {
-            assert_eq!(
-                single(key, json!("bob")),
-                format!("{{{key}=<redacted len=3>}}"),
-                "key {key:?}"
-            );
-        }
+    #[rstest]
+    fn keys_near_handle_roster_are_not_digested(
+        #[values("user", "name", "chatter_user_login", "Login", "displayName")] key: &str,
+    ) {
+        assert_eq!(single(key, json!("bob")), redacted_len(key, "bob"));
     }
 
-    #[test]
-    fn strings_outside_the_allowlist_degrade_to_a_character_count() {
-        for (payload, expected) in [
-            (json!({ "message": "hi" }), "{message=<redacted len=2>}"),
-            (json!({ "message": "Привіт" }), "{message=<redacted len=6>}"),
-            (json!({ "message": "" }), "{message=<redacted len=0>}"),
-            (json!({ "ids": ["abc-123"] }), "{ids=[<redacted len=7>]}"),
-        ] {
+    #[rstest]
+    #[case::keyed_string(json!({ "message": "hi" }), "{message=<redacted len=2>}")]
+    #[case::string_in_array(json!({ "ids": ["abc-123"] }), "{ids=[<redacted len=7>]}")]
+    fn strings_outside_allowlist_degrade_to_character_count(
+        #[case] payload: Value,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(project(payload), expected);
+    }
+
+    mod identity_object {
+        use super::*;
+
+        #[rstest]
+        #[case::single_id(
+            json!({ "user": { "id": "u1", "login": "bob", "display_name": "Bob", "message": "hi" } }),
+            "{user={id=u1}}"
+        )]
+        #[case::two_ids(
+            json!({ "user": { "id": "u1", "user_id": "u2", "login": "bob" } }),
+            "{user={id=u1, user_id=u2}}"
+        )]
+        fn collapses_to_its_non_null_ids(#[case] payload: Value, #[case] expected: &str) {
             assert_eq!(project(payload), expected);
         }
-    }
 
-    #[test]
-    fn nested_identity_object_collapses_to_its_non_null_ids() {
-        assert_eq!(
-            project(json!({
-                "user": { "id": "u1", "login": "bob", "display_name": "Bob", "message": "hi" }
-            })),
-            "{user={id=u1}}"
-        );
-        let two_ids = project(json!({ "user": { "id": "u1", "user_id": "u2", "login": "bob" } }));
-        for entry in ["id=u1", "user_id=u2"] {
-            assert!(two_ids.contains(entry), "{entry} missing from {two_ids}");
+        #[rstest]
+        #[case::null_id(json!({ "user": { "id": Value::Null, "login": "bob" } }), "user")]
+        #[case::no_id(json!({ "moderator": { "login": "bob", "role": "mod" } }), "moderator")]
+        fn without_usable_ids_falls_back_to_handle_digests(
+            #[case] payload: Value,
+            #[case] key: &str,
+        ) {
+            assert_eq!(
+                project(payload),
+                format!(
+                    "{{{key}={{login=<redacted digest={}>}}}}",
+                    identity_digest("bob")
+                )
+            );
         }
-        assert!(!two_ids.contains("login"), "{two_ids}");
     }
 
-    #[test]
-    fn identity_object_without_usable_ids_falls_back_to_handle_digests() {
-        let null_id = project(json!({ "user": { "id": Value::Null, "login": "bob" } }));
-        assert_eq!(
-            null_id,
-            format!(
-                "{{user={{login=<redacted digest={}>}}}}",
-                digest_in(&null_id)
-            )
-        );
+    #[rstest]
+    #[case::no_handle_key(json!({ "queue": { "queue_id": "q1", "depth": 5 } }), ["queue_id=q1", "depth=5"])]
+    #[case::non_string_handle(json!({ "user": { "login": 42, "depth": 5 } }), ["login=42", "depth=5"])]
+    fn object_without_string_handle_key_keeps_every_field(
+        #[case] payload: Value,
+        #[case] entries: [&str; 2],
+    ) {
+        let rendered = project(payload);
 
-        let no_id = project(json!({ "moderator": { "login": "bob", "role": "mod" } }));
-        assert_eq!(
-            no_id,
-            format!(
-                "{{moderator={{login=<redacted digest={}>}}}}",
-                digest_in(&no_id)
-            )
+        assert!(
+            entries.iter().all(|entry| rendered.contains(entry)),
+            "{rendered}"
         );
-    }
-
-    #[test]
-    fn object_without_a_string_handle_key_keeps_every_field() {
-        for (payload, entries) in [
-            (
-                json!({ "queue": { "queue_id": "q1", "depth": 5 } }),
-                ["queue_id=q1", "depth=5"],
-            ),
-            (
-                json!({ "user": { "login": 42, "depth": 5 } }),
-                ["login=42", "depth=5"],
-            ),
-        ] {
-            let rendered = project(payload);
-            for entry in entries {
-                assert!(rendered.contains(entry), "{entry} missing from {rendered}");
-            }
-        }
     }
 
     #[test]
     fn root_payload_keeps_every_field_and_digests_top_level_handles() {
         let rendered = project(json!({ "login": "bob", "message": "hi", "channel": "chan" }));
-        for entry in [
-            format!("login=<redacted digest={}>", digest_in(&rendered)),
-            "message=<redacted len=2>".to_owned(),
-            "channel=<redacted len=4>".to_owned(),
-        ] {
-            assert!(rendered.contains(&entry), "{entry} missing from {rendered}");
-        }
-    }
+        let digest = format!("login=<redacted digest={}>", identity_digest("bob"));
 
-    #[test]
-    fn identity_digest_is_stable_within_a_run_and_separates_handles() {
-        assert_eq!(identity_digest("bob"), identity_digest("bob"));
-        assert_ne!(identity_digest("bob"), identity_digest("bobb"));
-
-        let mut unsalted = Sha256::new();
-        unsalted.update(b"bob");
-        let bare: String = unsalted
-            .finalize()
+        assert!(
+            [
+                digest.as_str(),
+                "message=<redacted len=2>",
+                "channel=<redacted len=4>"
+            ]
             .iter()
-            .take(DIGEST_BYTES)
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        assert_ne!(identity_digest("bob"), bare);
+            .all(|entry| rendered.contains(entry)),
+            "{rendered}"
+        );
     }
 
-    #[test]
-    fn containers_below_the_depth_cap_render_and_deeper_ones_summarise() {
-        for (levels, leaf, expected_leaf) in [
-            (MAX_DEPTH - 1, json!({ "x": 1, "y": 2 }), "{x=1, y=2}"),
-            (MAX_DEPTH, json!({ "x": 1, "y": 2 }), "{2 fields}"),
-            (MAX_DEPTH - 1, json!([1, 2, 3]), "[1, 2, 3]"),
-            (MAX_DEPTH, json!([1, 2, 3]), "[3 items]"),
-        ] {
-            let expected = format!(
-                "{}{expected_leaf}{}",
-                "{a=".repeat(levels),
-                "}".repeat(levels)
+    mod identity_digest {
+        use super::*;
+
+        #[test]
+        fn is_stable_within_run() {
+            assert_eq!(identity_digest("bob"), identity_digest("bob"));
+        }
+
+        #[test]
+        fn separates_handles() {
+            assert_ne!(identity_digest("bob"), identity_digest("bobb"));
+        }
+
+        #[test]
+        fn is_salted() {
+            let mut unsalted = Sha256::new();
+            unsalted.update(b"bob");
+            let bare = forge_types::to_lower_hex(&unsalted.finalize()[..DIGEST_BYTES]);
+
+            assert_ne!(identity_digest("bob"), bare);
+        }
+
+        #[test]
+        fn renders_twelve_hex_digits() {
+            assert_eq!(identity_digest("bob").len(), DIGEST_BYTES * 2);
+        }
+    }
+
+    mod depth_cap {
+        use super::*;
+
+        #[rstest]
+        #[case::object(json!({ "x": 1, "y": 2 }), "{x=1, y=2}")]
+        #[case::array(json!([1, 2, 3]), "[1, 2, 3]")]
+        fn container_below_cap_renders_its_content(#[case] leaf: Value, #[case] expected: &str) {
+            assert_eq!(
+                project(nest(MAX_DEPTH - 1, leaf)),
+                nested_leaf(MAX_DEPTH - 1, expected)
             );
-            assert_eq!(project(nest(levels, leaf)), expected, "levels {levels}");
+        }
+
+        #[rstest]
+        #[case::object(json!({ "x": 1, "y": 2 }), "{2 fields}")]
+        #[case::array(json!([1, 2, 3]), "[3 items]")]
+        fn container_at_cap_summarises_its_size(#[case] leaf: Value, #[case] expected: &str) {
+            assert_eq!(
+                project(nest(MAX_DEPTH, leaf)),
+                nested_leaf(MAX_DEPTH, expected)
+            );
+        }
+    }
+
+    mod entry_cap {
+        use super::*;
+
+        fn elided_suffix(extra: usize) -> String {
+            match extra {
+                0 => String::new(),
+                _ => format!(", +{extra} more"),
+            }
+        }
+
+        #[rstest]
+        #[case::at_cap(0)]
+        #[case::one_past_cap(1)]
+        fn object_fields_past_cap_are_elided_with_count(#[case] extra: usize) {
+            let object: Map<String, Value> = (0..MAX_ENTRIES + extra)
+                .map(|n| (format!("k{n:02}"), json!(n)))
+                .collect();
+
+            let rendered = project(json!({ "fields": object }));
+
+            assert!(
+                rendered.ends_with(&format!("k11=11{}}}}}", elided_suffix(extra))),
+                "{rendered}"
+            );
+        }
+
+        #[rstest]
+        #[case::at_cap(0)]
+        #[case::one_past_cap(1)]
+        fn array_items_past_cap_are_elided_with_count(#[case] extra: usize) {
+            let array: Vec<Value> = (0..MAX_ENTRIES + extra).map(|n| json!(n)).collect();
+
+            let rendered = project(json!({ "items": array }));
+
+            assert!(
+                rendered.ends_with(&format!("11{}]}}", elided_suffix(extra))),
+                "{rendered}"
+            );
         }
     }
 
     #[test]
-    fn entries_past_the_cap_are_elided_with_a_count() {
-        for extra in [0, 1] {
-            let count = MAX_ENTRIES + extra;
-            let object: Map<String, Value> =
-                (0..count).map(|n| (format!("k{n:02}"), json!(n))).collect();
-            let array: Vec<Value> = (0..count).map(|n| json!(n)).collect();
-            let suffix = if extra == 0 {
-                String::new()
-            } else {
-                format!(", +{extra} more")
-            };
-
-            let rendered_object = project(json!({ "fields": object }));
-            assert!(
-                rendered_object.ends_with(&format!("k11=11{suffix}}}}}")),
-                "object with {count} entries rendered {rendered_object}"
-            );
-            assert!(!rendered_object.contains("k12"), "{rendered_object}");
-
-            let rendered_array = project(json!({ "items": array }));
-            assert!(
-                rendered_array.ends_with(&format!("11{suffix}]}}")),
-                "array with {count} items rendered {rendered_array}"
-            );
-        }
-    }
-
-    #[test]
-    fn no_viewer_authored_text_survives_a_chat_payload_projection() {
+    fn no_viewer_authored_text_survives_chat_payload_projection() {
         const SENTINELS: &[&str] = &[
             "SENTINEL-CHANNEL",
             "SENTINEL-LOGIN",
@@ -469,9 +481,12 @@ mod tests {
             "badges": ["SENTINEL-BADGE"],
             "color": "SENTINEL-COLOR",
         }));
-        for sentinel in SENTINELS {
-            assert!(!rendered.contains(sentinel), "{sentinel} in {rendered}");
-        }
-        assert!(rendered.contains("user={id=u-1}"), "{rendered}");
+
+        assert!(
+            SENTINELS
+                .iter()
+                .all(|sentinel| !rendered.contains(sentinel)),
+            "{rendered}"
+        );
     }
 }

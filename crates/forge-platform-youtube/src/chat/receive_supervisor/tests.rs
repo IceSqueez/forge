@@ -450,55 +450,111 @@ fn ids(raw: &[&str]) -> Vec<String> {
     raw.iter().map(|id| (*id).to_owned()).collect()
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_live_stream_is_received_without_polling() {
-    let transports = Scripted::new().streams(vec![Item::Page(page("s-1", &["m-1", "m-2"]))]);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        (transports.calls(), rig.chat_ids()),
-        (vec![open(None)], ids(&["m-1", "m-2"]))
-    );
+fn polling_until_the_reprobe() -> Scripted {
+    (1..=6).fold(
+        Scripted::new().refuses(StreamOutcome::ProtocolNotOffered),
+        |script, page| script.polls(page_every(100_000, &format!("p-{page}"))),
+    )
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_closed_stream_reopens_after_exactly_the_reconnect_pause_from_the_resume_token() {
-    let transports = Scripted::new().streams(vec![
-        Item::Page(page("s-1", &["m-1"])),
+const MOVED_ON_AT: Duration = Duration::from_secs(1);
+const LONG_PAUSE: Duration = Duration::from_secs(1_000);
+
+fn other_chat() -> CheckedChat {
+    CheckedChat::Open {
+        live_chat_id: OTHER_CHAT.to_owned(),
+    }
+}
+
+fn long_poll_interval() -> Scripted {
+    Scripted::new()
+        .refuses(StreamOutcome::ProtocolNotOffered)
+        .polls(page_every(
+            u64::try_from(LONG_PAUSE.as_millis()).unwrap(),
+            "p-1",
+        ))
+}
+
+fn quiet_then_closed(token: &str, ids: &[&str], quiet: Duration) -> Vec<Item> {
+    vec![
+        Item::Page(page(token, ids)),
+        Item::Quiet(quiet),
         Item::End(StreamOutcome::Closed),
-    ]);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        transports.timeline(),
-        [(open(None), Duration::ZERO), (open(Some("s-1")), RECONNECT)]
-    );
+    ]
 }
 
-#[tokio::test(start_paused = true)]
-async fn long_interval_mode_stretches_the_reconnect_pause() {
-    let transports = Scripted::new()
-        .in_long_interval_mode()
-        .streams(vec![Item::End(StreamOutcome::Closed)]);
-    let mut rig = rig();
+mod streaming {
+    use super::*;
 
-    rig.receive(&mut supervisor(&transports)).await;
+    #[tokio::test(start_paused = true)]
+    async fn receives_live_stream_without_polling() {
+        let transports = Scripted::new().streams(vec![Item::Page(page("s-1", &["m-1", "m-2"]))]);
+        let mut rig = rig();
 
-    assert_eq!(transports.gaps(), [LONG_INTERVAL]);
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            (transports.calls(), rig.chat_ids()),
+            (vec![open(None)], ids(&["m-1", "m-2"]))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reopens_closed_stream_from_resume_token_after_reconnect_pause() {
+        let transports = Scripted::new().streams(vec![
+            Item::Page(page("s-1", &["m-1"])),
+            Item::End(StreamOutcome::Closed),
+        ]);
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            transports.timeline(),
+            [(open(None), Duration::ZERO), (open(Some("s-1")), RECONNECT)]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_interval_mode_stretches_reconnect_pause() {
+        let transports = Scripted::new()
+            .in_long_interval_mode()
+            .streams(vec![Item::End(StreamOutcome::Closed)]);
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(transports.gaps(), [LONG_INTERVAL]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn new_live_chat_opens_without_previous_resume_token() {
+        let transports = Scripted::new().streams(vec![Item::Page(page("s-1", &["m-1"]))]);
+        let mut rig = rig();
+        let mut supervisor = supervisor(&transports);
+
+        rig.receive_on(&mut supervisor, CHAT).await;
+        rig.receive_on(&mut supervisor, OTHER_CHAT).await;
+
+        assert_eq!(transports.calls(), [open(None), open(None)]);
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_stream_the_upstream_does_not_offer_falls_back_to_polling_at_the_page_interval_or_floor()
-{
-    for (label, interval_ms, long_interval, wait) in [
-        ("page interval", 10_000, false, Duration::from_secs(10)),
-        ("floor", 1_000, false, POLL_FLOOR),
-        ("long interval", 10_000, true, LONG_INTERVAL),
-    ] {
+mod fallback {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::page_interval(10_000, false, Duration::from_secs(10))]
+    #[case::floor(1_000, false, POLL_FLOOR)]
+    #[case::long_interval(10_000, true, LONG_INTERVAL)]
+    #[tokio::test(start_paused = true)]
+    async fn polls_at_interval_when_stream_is_not_offered(
+        #[case] interval_ms: u64,
+        #[case] long_interval: bool,
+        #[case] wait: Duration,
+    ) {
         let mut transports = Scripted::new()
             .refuses(StreamOutcome::ProtocolNotOffered)
             .polls(page_every(interval_ms, "p-1"))
@@ -520,539 +576,535 @@ async fn a_stream_the_upstream_does_not_offer_falls_back_to_polling_at_the_page_
                     (poll(Some("p-1")), wait),
                     (poll(Some("p-2")), wait * 2),
                 ]
-            ),
-            "{label}"
+            )
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn polls_after_three_failures_with_backoff() {
+        let transports = Scripted::new()
+            .refuses_times(3, broken)
+            .polls(page("p-1", &[]));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        let gaps = transports.gaps();
+        assert_eq!(
+            transports.calls()[..4],
+            [open(None), open(None), open(None), poll(None)]
+        );
+        for (gap, ceiling) in gaps.iter().zip(BACKOFF_CEILINGS) {
+            assert!(*gap <= ceiling, "{gaps:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn page_resets_failure_count() {
+        let transports = Scripted::new()
+            .refuses_times(2, broken)
+            .streams(vec![Item::Page(page("s-1", &["m-1"])), Item::End(broken())])
+            .refuses(broken());
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert!(
+            transports
+                .calls()
+                .iter()
+                .all(|call| matches!(call, Call::Open(_))),
+            "{:?}",
+            transports.calls()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_republish_stream_messages_after_handover() {
+        let transports = Scripted::new()
+            .streams(vec![
+                Item::Page(page("s-1", &["m-1", "m-2"])),
+                Item::End(broken()),
+            ])
+            .refuses_times(2, broken)
+            .polls(page("p-1", &["m-1", "m-2", "m-3"]));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            (rig.chat_ids(), transports.calls().get(3).cloned()),
+            (ids(&["m-1", "m-2", "m-3"]), Some(poll(None)))
         );
     }
 }
 
-fn polling_until_the_reprobe() -> Scripted {
-    (1..=6).fold(
-        Scripted::new().refuses(StreamOutcome::ProtocolNotOffered),
-        |script, page| script.polls(page_every(100_000, &format!("p-{page}"))),
-    )
-}
+mod reprobe {
+    use super::*;
 
-#[tokio::test(start_paused = true)]
-async fn polling_reprobes_the_stream_after_the_reprobe_interval_without_the_poll_token() {
-    let transports = polling_until_the_reprobe();
-    let mut rig = rig();
+    #[tokio::test(start_paused = true)]
+    async fn opens_stream_without_poll_token_after_reprobe_interval() {
+        let transports = polling_until_the_reprobe();
+        let mut rig = rig();
 
-    rig.receive(&mut supervisor(&transports)).await;
+        rig.receive(&mut supervisor(&transports)).await;
 
-    let timeline = transports.timeline();
-    assert_eq!(
-        (timeline.len(), timeline.last().cloned()),
-        (8, Some((open(None), REPROBE)))
-    );
-}
+        let timeline = transports.timeline();
+        assert_eq!(
+            (timeline.len(), timeline.last().cloned()),
+            (8, Some((open(None), REPROBE)))
+        );
+    }
 
-#[tokio::test(start_paused = true)]
-async fn a_successful_probe_switches_back_to_streaming() {
-    let transports = polling_until_the_reprobe().streams(vec![
-        Item::Page(page("s-1", &["m-1"])),
-        Item::End(StreamOutcome::Closed),
-    ]);
-    let mut rig = rig();
+    #[tokio::test(start_paused = true)]
+    async fn switches_to_streaming_on_success() {
+        let transports = polling_until_the_reprobe().streams(vec![
+            Item::Page(page("s-1", &["m-1"])),
+            Item::End(StreamOutcome::Closed),
+        ]);
+        let mut rig = rig();
 
-    rig.receive(&mut supervisor(&transports)).await;
+        rig.receive(&mut supervisor(&transports)).await;
 
-    let timeline = transports.timeline();
-    assert_eq!(
-        timeline[7..],
-        [
-            (open(None), REPROBE),
-            (open(Some("s-1")), REPROBE + RECONNECT)
-        ]
-    );
-}
+        let timeline = transports.timeline();
+        assert_eq!(
+            timeline[7..],
+            [
+                (open(None), REPROBE),
+                (open(Some("s-1")), REPROBE + RECONNECT)
+            ]
+        );
+    }
 
-#[tokio::test(start_paused = true)]
-async fn a_failed_probe_returns_to_polling_after_one_failure() {
-    let transports = polling_until_the_reprobe()
-        .refuses(broken())
-        .polls(page_every(100_000, "p-7"));
-    let mut rig = rig();
+    #[tokio::test(start_paused = true)]
+    async fn returns_to_polling_after_one_failure() {
+        let transports = polling_until_the_reprobe()
+            .refuses(broken())
+            .polls(page_every(100_000, "p-7"));
+        let mut rig = rig();
 
-    rig.receive(&mut supervisor(&transports)).await;
+        rig.receive(&mut supervisor(&transports)).await;
 
-    let calls = transports.calls();
-    assert!(
-        matches!(calls[7..9], [Call::Open(None), Call::Poll(_)]),
-        "{calls:?}"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn three_consecutive_stream_failures_fall_back_to_polling_after_backoff_pauses() {
-    let transports = Scripted::new()
-        .refuses_times(3, broken)
-        .polls(page("p-1", &[]));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    let gaps = transports.gaps();
-    assert_eq!(
-        transports.calls()[..4],
-        [open(None), open(None), open(None), poll(None)]
-    );
-    for (gap, ceiling) in gaps.iter().zip(BACKOFF_CEILINGS) {
-        assert!(*gap <= ceiling, "{gaps:?}");
+        let calls = transports.calls();
+        assert!(
+            matches!(calls[7..9], [Call::Open(None), Call::Poll(_)]),
+            "{calls:?}"
+        );
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_page_resets_the_stream_failure_count() {
-    let transports = Scripted::new()
-        .refuses_times(2, broken)
-        .streams(vec![Item::Page(page("s-1", &["m-1"])), Item::End(broken())])
-        .refuses(broken());
-    let mut rig = rig();
+mod quota {
+    use super::*;
 
-    rig.receive(&mut supervisor(&transports)).await;
+    #[tokio::test(start_paused = true)]
+    async fn waits_until_reset_margin_then_resolves() {
+        let transports = Scripted::new().refuses(StreamOutcome::QuotaExhausted);
+        let mut rig = rig();
+        let started = Instant::now();
 
-    assert!(
-        transports
-            .calls()
-            .iter()
-            .all(|call| matches!(call, Call::Open(_))),
-        "{:?}",
-        transports.calls()
-    );
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            (exit, started.elapsed()),
+            (ReceiveExit::Resolve, RESET_WAKE)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn resumes_on_stream_after_exhaustion_while_polling() {
+        let transports = Scripted::new()
+            .refuses(StreamOutcome::ProtocolNotOffered)
+            .poll_fails(StreamOutcome::QuotaExhausted);
+        let mut rig = rig();
+        let mut supervisor = supervisor(&transports);
+
+        rig.receive(&mut supervisor).await;
+        rig.receive(&mut supervisor).await;
+
+        assert_eq!(transports.calls(), [open(None), poll(None), open(None)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_wait_ignores_check_moving_on() {
+        let transports = Scripted::new().refuses(StreamOutcome::QuotaExhausted);
+        let mut rig = rig();
+        let checked = Arc::clone(&rig.checked);
+        let mut supervisor = supervisor(&transports);
+        let started = Instant::now();
+
+        let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+            tokio::time::sleep(MOVED_ON_AT).await;
+            checked.send_replace(CheckedChat::Ended);
+        });
+
+        assert_eq!(
+            (exit, started.elapsed()),
+            (ReceiveExit::Resolve, RESET_WAKE)
+        );
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn quota_exhaustion_waits_until_the_reset_margin_then_resolves() {
-    let transports = Scripted::new().refuses(StreamOutcome::QuotaExhausted);
-    let mut rig = rig();
-    let started = Instant::now();
+mod throttle {
+    use super::*;
 
-    let exit = rig.receive(&mut supervisor(&transports)).await;
+    #[tokio::test(start_paused = true)]
+    async fn waits_retry_after_before_reopening() {
+        let transports = Scripted::new().refuses(throttled(Duration::from_secs(30)));
+        let mut rig = rig();
 
-    assert_eq!(
-        (exit, started.elapsed()),
-        (ReceiveExit::Resolve, RESET_WAKE)
-    );
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(transports.gaps(), [Duration::from_secs(30)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_retrying_through_five_in_row() {
+        let transports = Scripted::new().refuses_times(5, || throttled(Duration::from_secs(1)));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(transports.gaps(), [Duration::from_secs(1); 5]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_quota_reset_on_sixth_in_row() {
+        let transports = Scripted::new().refuses_times(6, || throttled(Duration::from_secs(1)));
+        let mut rig = rig();
+        let started = Instant::now();
+
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        let last_open = transports.timeline().last().unwrap().1;
+        assert_eq!(
+            (
+                exit,
+                transports.calls().len(),
+                started.elapsed() - last_open
+            ),
+            (ReceiveExit::Resolve, 6, RESET_WAKE)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_link_lost() {
+        let transports = Scripted::new().refuses_times(3, || throttled(Duration::from_secs(1)));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(rig.reports(), [PollLinkHealth::Lost]);
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn quota_exhaustion_while_polling_comes_back_on_the_stream() {
-    let transports = Scripted::new()
-        .refuses(StreamOutcome::ProtocolNotOffered)
-        .poll_fails(StreamOutcome::QuotaExhausted);
-    let mut rig = rig();
-    let mut supervisor = supervisor(&transports);
+mod local_limiter {
+    use super::*;
 
-    rig.receive(&mut supervisor).await;
-    rig.receive(&mut supervisor).await;
+    #[tokio::test(start_paused = true)]
+    async fn waits_hint_before_reopening() {
+        let hint = Duration::from_secs(12);
+        let transports = Scripted::new().refuses(locally_throttled(hint));
+        let mut rig = rig();
 
-    assert_eq!(transports.calls(), [open(None), poll(None), open(None)]);
-}
+        rig.receive(&mut supervisor(&transports)).await;
 
-#[tokio::test(start_paused = true)]
-async fn a_throttle_waits_its_retry_after_before_reopening() {
-    let transports = Scripted::new().refuses(throttled(Duration::from_secs(30)));
-    let mut rig = rig();
+        assert_eq!(transports.gaps(), [hint]);
+    }
 
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(transports.gaps(), [Duration::from_secs(30)]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn five_consecutive_throttles_keep_retrying_the_stream() {
-    let transports = Scripted::new().refuses_times(5, || throttled(Duration::from_secs(1)));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(transports.gaps(), [Duration::from_secs(1); 5]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_sixth_consecutive_throttle_waits_for_the_quota_reset() {
-    let transports = Scripted::new().refuses_times(6, || throttled(Duration::from_secs(1)));
-    let mut rig = rig();
-    let started = Instant::now();
-
-    let exit = rig.receive(&mut supervisor(&transports)).await;
-
-    let last_open = transports.timeline().last().unwrap().1;
-    assert_eq!(
-        (
-            exit,
-            transports.calls().len(),
-            started.elapsed() - last_open
-        ),
-        (ReceiveExit::Resolve, 6, RESET_WAKE)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn server_throttles_report_the_link_lost() {
-    let transports = Scripted::new().refuses_times(3, || throttled(Duration::from_secs(1)));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(rig.reports(), [PollLinkHealth::Lost]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_local_limiter_refusal_waits_its_hint_before_reopening() {
-    let hint = Duration::from_secs(12);
-    let transports = Scripted::new().refuses(locally_throttled(hint));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(transports.gaps(), [hint]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn local_limiter_refusals_in_a_row_never_wait_for_the_quota_reset() {
-    let transports = Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
-    let mut rig = rig();
-
-    let exit = rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        (exit, transports.gaps()),
-        (ReceiveExit::Stop, vec![Duration::from_secs(1); 7])
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn local_limiter_refusals_never_report_the_link_lost() {
-    let transports = Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(rig.reports(), []);
-}
-
-#[tokio::test(start_paused = true)]
-async fn local_limiter_refusals_inside_a_throttle_streak_neither_reset_nor_extend_it() {
-    let second = Duration::from_secs(1);
-    let transports = Scripted::new()
-        .refuses_times(3, || throttled(second))
-        .refuses_times(3, || locally_throttled(second))
-        .refuses_times(3, || throttled(second));
-    let mut rig = rig();
-
-    let exit = rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!((exit, transports.calls().len()), (ReceiveExit::Resolve, 9));
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_unauthorized_stream_refreshes_the_token_and_reopens_at_once() {
-    let transports = Scripted::new().refuses(StreamOutcome::Unauthorized);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        transports.timeline(),
-        [
-            (open(None), Duration::ZERO),
-            (Call::Refresh, Duration::ZERO),
-            (open(None), Duration::ZERO),
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_second_consecutive_unauthorized_backs_off_without_another_refresh() {
-    let transports = Scripted::new().refuses_times(2, || StreamOutcome::Unauthorized);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    let gaps = transports.gaps();
-    assert_eq!(
-        transports.calls(),
-        [open(None), Call::Refresh, open(None), open(None)]
-    );
-    assert!(gaps[2] <= BACKOFF_CEILINGS[0], "{gaps:?}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_page_between_unauthorized_answers_rearms_the_refresh() {
-    let transports = Scripted::new()
-        .refuses(StreamOutcome::Unauthorized)
-        .streams(vec![
-            Item::Page(page("s-1", &["m-1"])),
-            Item::End(StreamOutcome::Unauthorized),
-        ]);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        transports.calls(),
-        [
-            open(None),
-            Call::Refresh,
-            open(None),
-            Call::Refresh,
-            open(Some("s-1"))
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_failed_refresh_counts_as_a_stream_failure() {
-    let transports = Scripted::new()
-        .refuses(StreamOutcome::Unauthorized)
-        .refresh_fails()
-        .refuses_times(2, broken)
-        .polls(page("p-1", &[]));
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        transports.calls()[..5],
-        [
-            open(None),
-            Call::Refresh,
-            open(None),
-            open(None),
-            poll(None)
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_chat_ended_event_on_the_stream_publishes_one_offline_and_ends_the_broadcast() {
-    let transports = Scripted::new().streams(vec![
-        Item::Page(page_of(
-            "s-1",
-            vec![text_item("m-1"), ended_item("end-1")],
-            PAGE_INTERVAL_MS,
-        )),
-        Item::End(StreamOutcome::ChatEnded),
-    ]);
-    let mut rig = rig();
-
-    let exit = rig.receive(&mut supervisor(&transports)).await;
-
-    let offline = rig
-        .published()
-        .into_iter()
-        .filter(|event| event.kind == event_kinds::STREAM_OFFLINE)
-        .count();
-    assert_eq!(
-        (exit, offline, rig.is_live),
-        (ReceiveExit::BroadcastEnded, 1, false)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_chat_end_reported_by_the_stream_ends_the_broadcast_and_forgets_the_resume_token() {
-    let transports = Scripted::new().streams(vec![
-        Item::Page(page("s-1", &["m-1"])),
-        Item::End(StreamOutcome::ChatEnded),
-    ]);
-    let mut rig = rig();
-    let mut supervisor = supervisor(&transports);
-
-    let exit = rig.receive(&mut supervisor).await;
-    rig.receive(&mut supervisor).await;
-
-    assert_eq!(
-        (exit, transports.calls()),
-        (ReceiveExit::BroadcastEnded, vec![open(None), open(None)])
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_chat_end_seen_while_polling_ends_the_broadcast() {
-    for (label, transports) in [
-        (
-            "refusal",
-            Scripted::new()
-                .refuses(StreamOutcome::ProtocolNotOffered)
-                .poll_fails(StreamOutcome::ChatEnded),
-        ),
-        (
-            "event",
-            Scripted::new()
-                .refuses(StreamOutcome::ProtocolNotOffered)
-                .polls(page_of("p-1", vec![ended_item("end-1")], PAGE_INTERVAL_MS)),
-        ),
-    ] {
+    #[tokio::test(start_paused = true)]
+    async fn never_waits_for_quota_reset() {
+        let transports =
+            Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
         let mut rig = rig();
 
         let exit = rig.receive(&mut supervisor(&transports)).await;
 
-        assert_eq!(exit, ReceiveExit::BroadcastEnded, "{label}");
+        assert_eq!(
+            (exit, transports.gaps()),
+            (ReceiveExit::Stop, vec![Duration::from_secs(1); 7])
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn never_reports_link_lost() {
+        let transports =
+            Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(rig.reports(), []);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaves_throttle_streak_unchanged() {
+        let second = Duration::from_secs(1);
+        let transports = Scripted::new()
+            .refuses_times(3, || throttled(second))
+            .refuses_times(3, || locally_throttled(second))
+            .refuses_times(3, || throttled(second));
+        let mut rig = rig();
+
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!((exit, transports.calls().len()), (ReceiveExit::Resolve, 9));
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn messages_seen_on_the_stream_are_not_republished_after_the_hand_over_to_polling() {
-    let transports = Scripted::new()
-        .streams(vec![
-            Item::Page(page("s-1", &["m-1", "m-2"])),
-            Item::End(broken()),
-        ])
-        .refuses_times(2, broken)
-        .polls(page("p-1", &["m-1", "m-2", "m-3"]));
-    let mut rig = rig();
+mod unauthorized {
+    use super::*;
 
-    rig.receive(&mut supervisor(&transports)).await;
+    #[tokio::test(start_paused = true)]
+    async fn refreshes_token_then_reopens_at_once() {
+        let transports = Scripted::new().refuses(StreamOutcome::Unauthorized);
+        let mut rig = rig();
 
-    assert_eq!(
-        (rig.chat_ids(), transports.calls().get(3).cloned()),
-        (ids(&["m-1", "m-2", "m-3"]), Some(poll(None)))
-    );
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            transports.timeline(),
+            [
+                (open(None), Duration::ZERO),
+                (Call::Refresh, Duration::ZERO),
+                (open(None), Duration::ZERO),
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn backs_off_without_refresh_on_second_in_row() {
+        let transports = Scripted::new().refuses_times(2, || StreamOutcome::Unauthorized);
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        let gaps = transports.gaps();
+        assert_eq!(
+            transports.calls(),
+            [open(None), Call::Refresh, open(None), open(None)]
+        );
+        assert!(gaps[2] <= BACKOFF_CEILINGS[0], "{gaps:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn page_rearms_refresh() {
+        let transports = Scripted::new()
+            .refuses(StreamOutcome::Unauthorized)
+            .streams(vec![
+                Item::Page(page("s-1", &["m-1"])),
+                Item::End(StreamOutcome::Unauthorized),
+            ]);
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            transports.calls(),
+            [
+                open(None),
+                Call::Refresh,
+                open(None),
+                Call::Refresh,
+                open(Some("s-1"))
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_refresh_counts_as_stream_failure() {
+        let transports = Scripted::new()
+            .refuses(StreamOutcome::Unauthorized)
+            .refresh_fails()
+            .refuses_times(2, broken)
+            .polls(page("p-1", &[]));
+        let mut rig = rig();
+
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            transports.calls()[..5],
+            [
+                open(None),
+                Call::Refresh,
+                open(None),
+                open(None),
+                poll(None)
+            ]
+        );
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancelling_a_held_stream_stops_at_once() {
-    let transports = Scripted::new().streams(vec![Item::Hold]);
-    let mut rig = rig();
-    let cancel = rig.cancel.clone();
-    let opened = Arc::clone(&transports.opened);
-    let mut supervisor = supervisor(&transports);
-    let started = Instant::now();
+mod chat_end {
+    use rstest::rstest;
 
-    let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
-        opened.notified().await;
-        cancel.cancel();
-    });
+    use super::*;
 
-    assert_eq!(
-        (exit, started.elapsed()),
-        (ReceiveExit::Stop, Duration::ZERO)
-    );
+    #[tokio::test(start_paused = true)]
+    async fn stream_event_publishes_one_offline_and_ends_broadcast() {
+        let transports = Scripted::new().streams(vec![
+            Item::Page(page_of(
+                "s-1",
+                vec![text_item("m-1"), ended_item("end-1")],
+                PAGE_INTERVAL_MS,
+            )),
+            Item::End(StreamOutcome::ChatEnded),
+        ]);
+        let mut rig = rig();
+
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        let offline = rig
+            .published()
+            .into_iter()
+            .filter(|event| event.kind == event_kinds::STREAM_OFFLINE)
+            .count();
+        assert_eq!(
+            (exit, offline, rig.is_live),
+            (ReceiveExit::BroadcastEnded, 1, false)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stream_outcome_ends_broadcast() {
+        let transports = Scripted::new().streams(vec![
+            Item::Page(page("s-1", &["m-1"])),
+            Item::End(StreamOutcome::ChatEnded),
+        ]);
+        let mut rig = rig();
+
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(exit, ReceiveExit::BroadcastEnded);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stream_outcome_forgets_resume_token() {
+        let transports = Scripted::new().streams(vec![
+            Item::Page(page("s-1", &["m-1"])),
+            Item::End(StreamOutcome::ChatEnded),
+        ]);
+        let mut rig = rig();
+        let mut supervisor = supervisor(&transports);
+
+        rig.receive(&mut supervisor).await;
+        rig.receive(&mut supervisor).await;
+
+        assert_eq!(transports.calls(), [open(None), open(None)]);
+    }
+
+    #[rstest]
+    #[case::refusal(Scripted::new()
+        .refuses(StreamOutcome::ProtocolNotOffered)
+        .poll_fails(StreamOutcome::ChatEnded))]
+    #[case::event(Scripted::new()
+        .refuses(StreamOutcome::ProtocolNotOffered)
+        .polls(page_of("p-1", vec![ended_item("end-1")], PAGE_INTERVAL_MS)))]
+    #[tokio::test(start_paused = true)]
+    async fn ends_broadcast_while_polling(#[case] transports: Scripted) {
+        let mut rig = rig();
+
+        let exit = rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(exit, ReceiveExit::BroadcastEnded);
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancelling_during_the_quota_wait_stops_at_once() {
-    let transports = Scripted::new()
+mod cancel {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::held_stream(Scripted::new().streams(vec![Item::Hold]))]
+    #[case::quota_wait(Scripted::new()
         .resetting_in(Duration::from_secs(3600))
-        .refuses(StreamOutcome::QuotaExhausted);
-    let mut rig = rig();
-    let cancel = rig.cancel.clone();
-    let opened = Arc::clone(&transports.opened);
-    let mut supervisor = supervisor(&transports);
-    let started = Instant::now();
+        .refuses(StreamOutcome::QuotaExhausted))]
+    #[tokio::test(start_paused = true)]
+    async fn stops_at_once(#[case] transports: Scripted) {
+        let mut rig = rig();
+        let cancel = rig.cancel.clone();
+        let opened = Arc::clone(&transports.opened);
+        let mut supervisor = supervisor(&transports);
+        let started = Instant::now();
 
-    let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
-        opened.notified().await;
-        cancel.cancel();
-    });
+        let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+            opened.notified().await;
+            cancel.cancel();
+        });
 
-    assert_eq!(
-        (exit, started.elapsed()),
-        (ReceiveExit::Stop, Duration::ZERO)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_broadcast_check_that_moves_on_waits_for_the_open_stream_to_end_then_resolves() {
-    const HELD_FOR: Duration = Duration::from_secs(60);
-    let release = Arc::new(Notify::new());
-    let transports = Scripted::new().streams(vec![
-        Item::Page(page("s-1", &["m-1"])),
-        Item::HoldUntil(Arc::clone(&release)),
-        Item::End(StreamOutcome::Closed),
-    ]);
-    let mut rig = rig();
-    let checked = Arc::clone(&rig.checked);
-    let opened = Arc::clone(&transports.opened);
-    let mut supervisor = supervisor(&transports);
-    let started = Instant::now();
-
-    let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
-        opened.notified().await;
-        checked.send_replace(CheckedChat::Ended);
-        tokio::time::sleep(HELD_FOR).await;
-        release.notify_one();
-    });
-
-    assert_eq!(
-        (exit, started.elapsed(), transports.calls()),
-        (ReceiveExit::Resolve, HELD_FOR, vec![open(None)])
-    );
-}
-
-const MOVED_ON_AT: Duration = Duration::from_secs(1);
-const LONG_PAUSE: Duration = Duration::from_secs(1_000);
-
-fn moved_on_checks() -> [(&'static str, CheckedChat); 2] {
-    [
-        ("ended", CheckedChat::Ended),
-        (
-            "new chat",
-            CheckedChat::Open {
-                live_chat_id: OTHER_CHAT.to_owned(),
-            },
-        ),
-    ]
-}
-
-#[tokio::test(start_paused = true)]
-async fn every_in_session_pause_resolves_as_soon_as_the_check_moves_on() {
-    let pauses = || {
-        [
-            (
-                "poll interval",
-                Scripted::new()
-                    .refuses(StreamOutcome::ProtocolNotOffered)
-                    .polls(page_every(
-                        u64::try_from(LONG_PAUSE.as_millis()).unwrap(),
-                        "p-1",
-                    )),
-                vec![open(None), poll(None)],
-            ),
-            (
-                "reconnect",
-                Scripted::new().streams(vec![Item::End(StreamOutcome::Closed)]),
-                vec![open(None)],
-            ),
-            (
-                "throttle",
-                Scripted::new().refuses(throttled(LONG_PAUSE)),
-                vec![open(None)],
-            ),
-            (
-                "local throttle",
-                Scripted::new().refuses(locally_throttled(LONG_PAUSE)),
-                vec![open(None)],
-            ),
-        ]
-    };
-    for (check_label, moved_to) in moved_on_checks() {
-        for (pause_label, transports, expected_calls) in pauses() {
-            let mut rig = rig();
-            let checked = Arc::clone(&rig.checked);
-            let mut supervisor = supervisor(&transports);
-            let started = Instant::now();
-
-            let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
-                tokio::time::sleep(MOVED_ON_AT).await;
-                checked.send_replace(moved_to.clone());
-            });
-
-            assert_eq!(
-                (exit, started.elapsed(), transports.calls()),
-                (ReceiveExit::Resolve, MOVED_ON_AT, expected_calls),
-                "{pause_label} / {check_label}"
-            );
-        }
+        assert_eq!(
+            (exit, started.elapsed()),
+            (ReceiveExit::Stop, Duration::ZERO)
+        );
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_transport_failure_after_the_check_moved_on_resolves_without_a_backoff_pause() {
-    const HELD_FOR: Duration = Duration::from_secs(60);
-    for (label, moved_to) in moved_on_checks() {
+mod broadcast_check {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_open_stream_to_end_when_check_moves_on() {
+        const HELD_FOR: Duration = Duration::from_secs(60);
+        let release = Arc::new(Notify::new());
+        let transports = Scripted::new().streams(vec![
+            Item::Page(page("s-1", &["m-1"])),
+            Item::HoldUntil(Arc::clone(&release)),
+            Item::End(StreamOutcome::Closed),
+        ]);
+        let mut rig = rig();
+        let checked = Arc::clone(&rig.checked);
+        let opened = Arc::clone(&transports.opened);
+        let mut supervisor = supervisor(&transports);
+        let started = Instant::now();
+
+        let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+            opened.notified().await;
+            checked.send_replace(CheckedChat::Ended);
+            tokio::time::sleep(HELD_FOR).await;
+            release.notify_one();
+        });
+
+        assert_eq!(
+            (exit, started.elapsed(), transports.calls()),
+            (ReceiveExit::Resolve, HELD_FOR, vec![open(None)])
+        );
+    }
+
+    #[rstest]
+    #[case::poll_interval(long_poll_interval(), vec![open(None), poll(None)])]
+    #[case::reconnect(Scripted::new().streams(vec![Item::End(StreamOutcome::Closed)]), vec![open(None)])]
+    #[case::throttle(Scripted::new().refuses(throttled(LONG_PAUSE)), vec![open(None)])]
+    #[case::local_throttle(Scripted::new().refuses(locally_throttled(LONG_PAUSE)), vec![open(None)])]
+    #[tokio::test(start_paused = true)]
+    async fn cuts_pause_short_when_check_moves_on(
+        #[case] transports: Scripted,
+        #[case] expected_calls: Vec<Call>,
+        #[values(CheckedChat::Ended, other_chat())] moved_to: CheckedChat,
+    ) {
+        let mut rig = rig();
+        let checked = Arc::clone(&rig.checked);
+        let mut supervisor = supervisor(&transports);
+        let started = Instant::now();
+
+        let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+            tokio::time::sleep(MOVED_ON_AT).await;
+            checked.send_replace(moved_to);
+        });
+
+        assert_eq!(
+            (exit, started.elapsed(), transports.calls()),
+            (ReceiveExit::Resolve, MOVED_ON_AT, expected_calls)
+        );
+    }
+
+    #[rstest]
+    #[case::ended(CheckedChat::Ended)]
+    #[case::new_chat(other_chat())]
+    #[tokio::test(start_paused = true)]
+    async fn skips_backoff_after_check_moves_on(#[case] moved_to: CheckedChat) {
+        const HELD_FOR: Duration = Duration::from_secs(60);
         let release = Arc::new(Notify::new());
         let transports = Scripted::new().streams(vec![
             Item::HoldUntil(Arc::clone(&release)),
@@ -1067,80 +1119,53 @@ async fn a_transport_failure_after_the_check_moved_on_resolves_without_a_backoff
         let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
             opened.notified().await;
             tokio::time::sleep(HELD_FOR).await;
-            checked.send_replace(moved_to.clone());
+            checked.send_replace(moved_to);
             release.notify_one();
         });
 
         assert_eq!(
             (exit, started.elapsed(), transports.calls()),
-            (ReceiveExit::Resolve, HELD_FOR, vec![open(None)]),
-            "{label}"
+            (ReceiveExit::Resolve, HELD_FOR, vec![open(None)])
         );
     }
-}
 
-#[tokio::test(start_paused = true)]
-async fn a_dropped_broadcast_check_never_cuts_a_pause_short() {
-    const INTERVAL: Duration = Duration::from_secs(10);
-    let transports = Scripted::new()
-        .refuses(StreamOutcome::ProtocolNotOffered)
-        .polls(page_every(
-            u64::try_from(INTERVAL.as_millis()).unwrap(),
-            "p-1",
-        ));
-    let mut rig = rig();
-    let unwatched = Arc::new(watch::channel(CheckedChat::Ended).0);
-    let checked = std::mem::replace(&mut rig.checked, unwatched);
-    let mut supervisor = supervisor(&transports);
+    #[tokio::test(start_paused = true)]
+    async fn dropped_check_never_cuts_pause_short() {
+        const INTERVAL: Duration = Duration::from_secs(10);
+        let transports = Scripted::new()
+            .refuses(StreamOutcome::ProtocolNotOffered)
+            .polls(page_every(
+                u64::try_from(INTERVAL.as_millis()).unwrap(),
+                "p-1",
+            ));
+        let mut rig = rig();
+        let unwatched = Arc::new(watch::channel(CheckedChat::Ended).0);
+        let checked = std::mem::replace(&mut rig.checked, unwatched);
+        let mut supervisor = supervisor(&transports);
 
-    let (exit, ()) = tokio::join!(rig.receive_as_checked(&mut supervisor, CHAT), async {
-        tokio::time::sleep(MOVED_ON_AT).await;
-        drop(checked);
-    });
+        let (exit, ()) = tokio::join!(rig.receive_as_checked(&mut supervisor, CHAT), async {
+            tokio::time::sleep(MOVED_ON_AT).await;
+            drop(checked);
+        });
 
-    assert_eq!(
-        (exit, transports.timeline()),
-        (
-            ReceiveExit::Stop,
-            vec![
-                (open(None), Duration::ZERO),
-                (poll(None), Duration::ZERO),
-                (poll(Some("p-1")), INTERVAL),
-            ]
-        )
-    );
-}
+        assert_eq!(
+            (exit, transports.timeline()),
+            (
+                ReceiveExit::Stop,
+                vec![
+                    (open(None), Duration::ZERO),
+                    (poll(None), Duration::ZERO),
+                    (poll(Some("p-1")), INTERVAL),
+                ]
+            )
+        );
+    }
 
-#[tokio::test(start_paused = true)]
-async fn the_quota_reset_wait_ignores_a_check_that_moves_on() {
-    let transports = Scripted::new().refuses(StreamOutcome::QuotaExhausted);
-    let mut rig = rig();
-    let checked = Arc::clone(&rig.checked);
-    let mut supervisor = supervisor(&transports);
-    let started = Instant::now();
-
-    let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
-        tokio::time::sleep(MOVED_ON_AT).await;
-        checked.send_replace(CheckedChat::Ended);
-    });
-
-    assert_eq!(
-        (exit, started.elapsed()),
-        (ReceiveExit::Resolve, RESET_WAKE)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_receive_for_a_chat_the_check_no_longer_names_resolves_without_opening() {
-    for (label, checked) in [
-        ("ended", CheckedChat::Ended),
-        (
-            "new chat",
-            CheckedChat::Open {
-                live_chat_id: OTHER_CHAT.to_owned(),
-            },
-        ),
-    ] {
+    #[rstest]
+    #[case::ended(CheckedChat::Ended)]
+    #[case::new_chat(other_chat())]
+    #[tokio::test(start_paused = true)]
+    async fn resolves_without_opening_when_check_names_other_chat(#[case] checked: CheckedChat) {
         let transports = Scripted::new().streams(vec![Item::Hold]);
         let mut rig = rig();
         rig.checked.send_replace(checked);
@@ -1151,86 +1176,78 @@ async fn a_receive_for_a_chat_the_check_no_longer_names_resolves_without_opening
 
         assert_eq!(
             (exit, transports.calls()),
-            (ReceiveExit::Resolve, Vec::new()),
-            "{label}"
+            (ReceiveExit::Resolve, Vec::new())
         );
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_reconnect_pause_widens_with_each_silence_tier_and_narrows_on_the_next_fresh_item() {
-    let quiet_then_closed = |token: &str, ids: &[&str], quiet: Duration| {
-        vec![
-            Item::Page(page(token, ids)),
-            Item::Quiet(quiet),
-            Item::End(StreamOutcome::Closed),
-        ]
-    };
-    for (label, long_interval, first, second, expected_gaps) in [
-        (
-            "one second short of quiet",
-            false,
-            quiet_then_closed("s-1", &["m-1"], QUIET_AFTER - Duration::from_secs(1)),
-            None,
-            vec![QUIET_AFTER - Duration::from_secs(1) + RECONNECT],
-        ),
-        (
-            "quiet with no item ever",
-            false,
-            quiet_then_closed("s-1", &[], QUIET_AFTER),
-            None,
-            vec![QUIET_AFTER + QUIET_RECONNECT],
-        ),
-        (
-            "quiet since the last item",
-            false,
-            quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
-            None,
-            vec![QUIET_AFTER + QUIET_RECONNECT],
-        ),
-        (
-            "a fresh item after the quiet spell",
-            false,
-            quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
-            Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
-            vec![QUIET_AFTER + QUIET_RECONNECT, RECONNECT],
-        ),
-        (
-            "only a repeated item after the quiet spell",
-            false,
-            quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
-            Some(quiet_then_closed("s-2", &["m-1"], Duration::ZERO)),
-            vec![QUIET_AFTER + QUIET_RECONNECT, QUIET_RECONNECT],
-        ),
-        (
-            "one second short of silent",
-            false,
-            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER - Duration::from_secs(1)),
-            None,
-            vec![SILENT_AFTER - Duration::from_secs(1) + QUIET_RECONNECT],
-        ),
-        (
-            "silent since the last item",
-            false,
-            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
-            None,
-            vec![SILENT_AFTER + SILENT_RECONNECT],
-        ),
-        (
-            "a fresh item after the silent spell",
-            false,
-            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
-            Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
-            vec![SILENT_AFTER + SILENT_RECONNECT, RECONNECT],
-        ),
-        (
-            "quiet in long-interval mode",
-            true,
-            quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
-            None,
-            vec![QUIET_AFTER + LONG_INTERVAL],
-        ),
-    ] {
+mod silence_tiers {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::one_second_short_of_quiet(
+        false,
+        quiet_then_closed("s-1", &["m-1"], QUIET_AFTER - Duration::from_secs(1)),
+        None,
+        vec![QUIET_AFTER - Duration::from_secs(1) + RECONNECT],
+    )]
+    #[case::quiet_with_no_item_ever(
+        false,
+        quiet_then_closed("s-1", &[], QUIET_AFTER),
+        None,
+        vec![QUIET_AFTER + QUIET_RECONNECT],
+    )]
+    #[case::quiet_since_last_item(
+        false,
+        quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
+        None,
+        vec![QUIET_AFTER + QUIET_RECONNECT],
+    )]
+    #[case::fresh_item_after_quiet_spell(
+        false,
+        quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
+        Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
+        vec![QUIET_AFTER + QUIET_RECONNECT, RECONNECT],
+    )]
+    #[case::only_repeated_item_after_quiet_spell(
+        false,
+        quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
+        Some(quiet_then_closed("s-2", &["m-1"], Duration::ZERO)),
+        vec![QUIET_AFTER + QUIET_RECONNECT, QUIET_RECONNECT],
+    )]
+    #[case::one_second_short_of_silent(
+        false,
+        quiet_then_closed("s-1", &["m-1"], SILENT_AFTER - Duration::from_secs(1)),
+        None,
+        vec![SILENT_AFTER - Duration::from_secs(1) + QUIET_RECONNECT],
+    )]
+    #[case::silent_since_last_item(
+        false,
+        quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
+        None,
+        vec![SILENT_AFTER + SILENT_RECONNECT],
+    )]
+    #[case::fresh_item_after_silent_spell(
+        false,
+        quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
+        Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
+        vec![SILENT_AFTER + SILENT_RECONNECT, RECONNECT],
+    )]
+    #[case::quiet_in_long_interval_mode(
+        true,
+        quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
+        None,
+        vec![QUIET_AFTER + LONG_INTERVAL],
+    )]
+    #[tokio::test(start_paused = true)]
+    async fn reconnect_pause_follows_silence_tier(
+        #[case] long_interval: bool,
+        #[case] first: Vec<Item>,
+        #[case] second: Option<Vec<Item>>,
+        #[case] expected_gaps: Vec<Duration>,
+    ) {
         let mut transports = Scripted::new().streams(first);
         if let Some(second) = second {
             transports = transports.streams(second);
@@ -1242,120 +1259,117 @@ async fn the_reconnect_pause_widens_with_each_silence_tier_and_narrows_on_the_ne
 
         rig.receive(&mut supervisor(&transports)).await;
 
-        assert_eq!(transports.gaps(), expected_gaps, "{label}");
+        assert_eq!(transports.gaps(), expected_gaps);
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_new_live_chat_opens_without_the_previous_resume_token() {
-    let transports = Scripted::new().streams(vec![Item::Page(page("s-1", &["m-1"]))]);
-    let mut rig = rig();
-    let mut supervisor = supervisor(&transports);
+mod link_health {
+    use super::*;
 
-    rig.receive_on(&mut supervisor, CHAT).await;
-    rig.receive_on(&mut supervisor, OTHER_CHAT).await;
+    #[tokio::test(start_paused = true)]
+    async fn follows_link_state_across_transports() {
+        let transports = Scripted::new()
+            .streams(vec![Item::Page(page("s-1", &["m-1"])), Item::End(broken())])
+            .refuses_times(2, broken)
+            .polls(page("p-1", &[]));
+        let mut rig = rig();
 
-    assert_eq!(transports.calls(), [open(None), open(None)]);
+        rig.receive(&mut supervisor(&transports)).await;
+
+        assert_eq!(
+            rig.reports(),
+            [
+                PollLinkHealth::Healthy,
+                PollLinkHealth::Lost,
+                PollLinkHealth::Healthy
+            ]
+        );
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn link_health_follows_success_and_loss_across_stream_and_polling() {
-    let transports = Scripted::new()
-        .streams(vec![Item::Page(page("s-1", &["m-1"])), Item::End(broken())])
-        .refuses_times(2, broken)
-        .polls(page("p-1", &[]));
-    let mut rig = rig();
+mod transport_mode {
+    use rstest::rstest;
 
-    rig.receive(&mut supervisor(&transports)).await;
+    use super::*;
 
-    assert_eq!(
-        rig.reports(),
-        [
-            PollLinkHealth::Healthy,
-            PollLinkHealth::Lost,
-            PollLinkHealth::Healthy
-        ]
-    );
-}
+    #[test]
+    fn starts_as_streaming() {
+        let (mode_tx, mode_rx) = watch::channel(ChatTransportMode::Polling);
 
-#[test]
-fn attaching_a_mode_sink_publishes_streaming() {
-    let (mode_tx, mode_rx) = watch::channel(ChatTransportMode::Polling);
+        let _supervisor = supervisor_reporting(&Scripted::new(), mode_tx);
 
-    let _supervisor = supervisor_reporting(&Scripted::new(), mode_tx);
+        assert_eq!(*mode_rx.borrow(), ChatTransportMode::Streaming);
+    }
 
-    assert_eq!(*mode_rx.borrow(), ChatTransportMode::Streaming);
-}
-
-#[tokio::test(start_paused = true)]
-async fn entering_polling_publishes_polling_before_the_first_poll() {
-    use ChatTransportMode::{Polling, Streaming};
-    for (label, script, expected) in [
-        (
-            "protocol not offered",
-            Scripted::new().refuses(StreamOutcome::ProtocolNotOffered),
-            vec![
-                (open(None), Streaming),
-                (poll(None), Polling),
-                (poll(Some("p-1")), Polling),
-            ],
-        ),
-        (
-            "three transport failures",
-            Scripted::new().refuses_times(3, broken),
-            vec![
-                (open(None), Streaming),
-                (open(None), Streaming),
-                (open(None), Streaming),
-                (poll(None), Polling),
-                (poll(Some("p-1")), Polling),
-            ],
-        ),
-    ] {
+    #[rstest]
+    #[case::protocol_not_offered(
+        Scripted::new().refuses(StreamOutcome::ProtocolNotOffered),
+        vec![
+            (open(None), ChatTransportMode::Streaming),
+            (poll(None), ChatTransportMode::Polling),
+            (poll(Some("p-1")), ChatTransportMode::Polling),
+        ],
+    )]
+    #[case::three_transport_failures(
+        Scripted::new().refuses_times(3, broken),
+        vec![
+            (open(None), ChatTransportMode::Streaming),
+            (open(None), ChatTransportMode::Streaming),
+            (open(None), ChatTransportMode::Streaming),
+            (poll(None), ChatTransportMode::Polling),
+            (poll(Some("p-1")), ChatTransportMode::Polling),
+        ],
+    )]
+    #[tokio::test(start_paused = true)]
+    async fn publishes_polling_before_first_poll(
+        #[case] script: Scripted,
+        #[case] expected: Vec<(Call, ChatTransportMode)>,
+    ) {
         let (transports, mut supervisor) = mode_reporting(script.polls(page("p-1", &[])));
         let mut rig = rig();
 
         rig.receive(&mut supervisor).await;
 
-        assert_eq!(transports.modes(), expected, "{label}");
+        assert_eq!(transports.modes(), expected);
     }
-}
 
-#[tokio::test(start_paused = true)]
-async fn the_first_streamed_page_after_polling_publishes_streaming() {
-    let (transports, mut supervisor) = mode_reporting(polling_until_the_reprobe().streams(vec![
-        Item::Page(page("s-1", &["m-1"])),
-        Item::End(StreamOutcome::Closed),
-    ]));
-    let mut rig = rig();
+    #[tokio::test(start_paused = true)]
+    async fn publishes_streaming_on_first_page_after_polling() {
+        let (transports, mut supervisor) =
+            mode_reporting(polling_until_the_reprobe().streams(vec![
+                Item::Page(page("s-1", &["m-1"])),
+                Item::End(StreamOutcome::Closed),
+            ]));
+        let mut rig = rig();
 
-    rig.receive(&mut supervisor).await;
+        rig.receive(&mut supervisor).await;
 
-    assert_eq!(
-        transports.modes()[7..],
-        [
-            (open(None), ChatTransportMode::Polling),
-            (open(Some("s-1")), ChatTransportMode::Streaming)
-        ]
-    );
-}
+        assert_eq!(
+            transports.modes()[7..],
+            [
+                (open(None), ChatTransportMode::Polling),
+                (open(Some("s-1")), ChatTransportMode::Streaming)
+            ]
+        );
+    }
 
-#[tokio::test(start_paused = true)]
-async fn a_failed_reprobe_returns_to_polling_without_publishing_streaming() {
-    let (transports, mut supervisor) = mode_reporting(
-        polling_until_the_reprobe()
-            .refuses(broken())
-            .polls(page_every(100_000, "p-7")),
-    );
-    let mut rig = rig();
+    #[tokio::test(start_paused = true)]
+    async fn failed_reprobe_keeps_polling() {
+        let (transports, mut supervisor) = mode_reporting(
+            polling_until_the_reprobe()
+                .refuses(broken())
+                .polls(page_every(100_000, "p-7")),
+        );
+        let mut rig = rig();
 
-    rig.receive(&mut supervisor).await;
+        rig.receive(&mut supervisor).await;
 
-    let after_fallback: Vec<_> = transports
-        .mode_log()
-        .into_iter()
-        .skip(2)
-        .map(|(_, mode, woke)| (mode, woke))
-        .collect();
-    assert_eq!(after_fallback, [(ChatTransportMode::Polling, false); 8]);
+        let after_fallback: Vec<_> = transports
+            .mode_log()
+            .into_iter()
+            .skip(2)
+            .map(|(_, mode, woke)| (mode, woke))
+            .collect();
+        assert_eq!(after_fallback, [(ChatTransportMode::Polling, false); 8]);
+    }
 }

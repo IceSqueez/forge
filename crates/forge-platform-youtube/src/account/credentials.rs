@@ -43,34 +43,46 @@ mod tests {
         serde_json::from_str(SAVED_BUNDLE).expect("a saved bundle loads")
     }
 
-    #[test]
-    fn a_saved_bundle_loads_its_tokens_and_saves_back_byte_identical() {
-        let loaded = saved();
+    mod saved_bundle {
+        use super::*;
 
-        assert_eq!(
-            (loaded.access_token.expose(), loaded.refresh_token.expose()),
-            (ACCESS, REFRESH)
-        );
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
+        #[test]
+        fn loads_tokens() {
+            let loaded = saved();
+
+            assert_eq!(
+                (loaded.access_token.expose(), loaded.refresh_token.expose()),
+                (ACCESS, REFRESH)
+            );
+        }
+
+        #[test]
+        fn round_trips_byte_identical() {
+            assert_eq!(serde_json::to_string(&saved()).unwrap(), SAVED_BUNDLE);
+        }
+
+        #[test]
+        fn loads_without_handle_when_field_is_absent() {
+            let without_handle = SAVED_BUNDLE.replace(r#""channel_handle":"@handle","#, "");
+
+            let loaded: YouTubeCredentials = serde_json::from_str(&without_handle).unwrap();
+
+            assert_eq!(loaded.channel_handle, None);
+        }
     }
 
-    #[test]
-    fn a_bundle_saved_before_the_handle_existed_loads_without_one() {
-        let without_handle = SAVED_BUNDLE.replace(r#""channel_handle":"@handle","#, "");
+    mod debug {
+        use super::*;
 
-        let loaded: YouTubeCredentials = serde_json::from_str(&without_handle).unwrap();
+        #[test]
+        fn omits_tokens() {
+            let loaded = saved();
 
-        assert_eq!(loaded.channel_handle, None);
-    }
+            let rendered = format!("{loaded:?} {loaded:#?}");
 
-    #[test]
-    fn debug_of_saved_credentials_never_carries_a_token() {
-        let loaded = saved();
-
-        let rendered = format!("{loaded:?} {loaded:#?}");
-
-        for secret in [ACCESS, REFRESH] {
-            assert!(!rendered.contains(secret), "leaked: {rendered}");
+            for secret in [ACCESS, REFRESH] {
+                assert!(!rendered.contains(secret), "leaked: {rendered}");
+            }
         }
     }
 }

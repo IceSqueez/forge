@@ -103,17 +103,21 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_title_change_keeps_the_previous_title_apart_from_the_one_that_replaced_it() {
-        let stack = ChannelBroadcastTitleChangedDescriptor
-            .build_arg_stack(&title_changed_event("Morning Coding", "Afternoon Coding"));
-        assert_eq!(
-            stack.get("stream.title_old"),
-            Some(&Variant::String("Morning Coding".to_owned()))
-        );
-        assert_eq!(
-            stack.get("stream.title_new"),
-            Some(&Variant::String("Afternoon Coding".to_owned()))
-        );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_old_and_new_title_separately() {
+            let stack = ChannelBroadcastTitleChangedDescriptor
+                .build_arg_stack(&title_changed_event("Morning Coding", "Afternoon Coding"));
+            assert_eq!(
+                stack.get("stream.title_old"),
+                Some(&Variant::String("Morning Coding".to_owned()))
+            );
+            assert_eq!(
+                stack.get("stream.title_new"),
+                Some(&Variant::String("Afternoon Coding".to_owned()))
+            );
+        }
     }
 }

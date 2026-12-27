@@ -66,7 +66,7 @@ impl Pacing {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_wake_cuts_the_offline_wait_then_three_follow_ups_precede_the_offline_cadence() {
+async fn wake_cuts_wait_then_follows_up_three_times() {
     let mut pacing = Pacing::new();
 
     let mut waits = vec![pacing.woken_wait().await];
@@ -87,7 +87,7 @@ async fn a_wake_cuts_the_offline_wait_then_three_follow_ups_precede_the_offline_
 }
 
 #[tokio::test(start_paused = true)]
-async fn going_live_drops_the_follow_ups_left_from_a_wake() {
+async fn going_live_drops_pending_follow_ups() {
     let mut pacing = Pacing::new();
     pacing.woken_wait().await;
 
@@ -97,7 +97,7 @@ async fn going_live_drops_the_follow_ups_left_from_a_wake() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cancelling_during_the_offline_wait_stops_at_once() {
+async fn cancel_stops_wait_at_once() {
     let mut pacing = Pacing::new();
     pacing.cancel.cancel();
 

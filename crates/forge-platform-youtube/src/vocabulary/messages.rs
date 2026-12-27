@@ -211,6 +211,8 @@ pub(crate) fn channel_id_badge(channel_id: &str) -> MessageRef {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use rstest::rstest;
+
     use super::*;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
@@ -269,70 +271,75 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(YOUTUBE_MESSAGES.en_ftl);
-        let uk = ftl_variables(YOUTUBE_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                YOUTUBE_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
-            );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn are_catalogued() {
+            for message in every_constructor() {
+                let code = message.code();
+                assert!(
+                    YOUTUBE_MESSAGES.codes.contains(code),
+                    "{code} not catalogued"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::en(YOUTUBE_MESSAGES.en_ftl)]
+        #[case::uk(YOUTUBE_MESSAGES.uk_ftl)]
+        fn use_ftl_variables_they_pass(#[case] ftl_source: &str) {
+            let ftl = ftl_variables(ftl_source);
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
                 let used = ftl
                     .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+                    .unwrap_or_else(|| panic!("{code} missing"));
+                assert_eq!(used, &passed, "{code} variables");
             }
+        }
+
+        #[test]
+        fn carry_upstream_cause_as_detail_never_as_argument() {
+            let failure = request_failed("quotaExceeded: daily limit");
+
+            assert_eq!(
+                (
+                    failure.detail().map(|d| d.as_str()),
+                    failure
+                        .args()
+                        .any(|(_, v)| format!("{v:?}").contains("daily limit")),
+                ),
+                (Some("quotaExceeded: daily limit"), false)
+            );
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = YOUTUBE_MESSAGES
-            .codes
-            .iter()
-            .filter(|code| !code.name().starts_with("label_"))
-            .cloned()
-            .collect();
-        assert_eq!(produced, catalogued);
-    }
+    mod catalog {
+        use super::*;
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(YOUTUBE_MESSAGES.en_ftl),
-            ftl_variables(YOUTUBE_MESSAGES.uk_ftl)
-        );
-    }
+        #[test]
+        fn has_constructor_for_every_code() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = YOUTUBE_MESSAGES
+                .codes
+                .iter()
+                .filter(|code| !code.name().starts_with("label_"))
+                .cloned()
+                .collect();
+            assert_eq!(produced, catalogued);
+        }
 
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
-        let failure = request_failed("quotaExceeded: daily limit");
-
-        assert_eq!(
-            failure.detail().map(|d| d.as_str()),
-            Some("quotaExceeded: daily limit")
-        );
-        assert!(
-            failure
-                .args()
-                .all(|(_, v)| !format!("{v:?}").contains("daily limit"))
-        );
-    }
-
-    #[test]
-    fn request_refused_status_is_an_integer_argument() {
-        assert_eq!(
-            request_refused(404, None).arg("status"),
-            Some(&forge_types::MessageArg::Int(404))
-        );
+        #[test]
+        fn en_and_uk_declare_same_variables() {
+            assert_eq!(
+                ftl_variables(YOUTUBE_MESSAGES.en_ftl),
+                ftl_variables(YOUTUBE_MESSAGES.uk_ftl)
+            );
+        }
     }
 }

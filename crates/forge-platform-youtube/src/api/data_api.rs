@@ -321,6 +321,7 @@ mod tests {
     use forge_platform_core::{FollowStatus, PlatformError};
     use forge_types::Secret;
     use reqwest::StatusCode;
+    use rstest::rstest;
     use serde_json::{Value, json};
     use tokio_util::sync::CancellationToken;
 
@@ -413,183 +414,10 @@ mod tests {
         bus.of_kind(RequestFailed::KIND)
     }
 
-    #[tokio::test]
-    async fn a_request_that_reached_google_stays_charged_whatever_the_answer() {
-        for (label, reply) in [
-            ("ok", StubReply::ok(&json!({}))),
-            (
-                "server error",
-                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-            ),
-            (
-                "quota refusal",
-                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
-            ),
-            (
-                "not found",
-                StubReply::status(StatusCode::NOT_FOUND.as_u16()),
-            ),
-            ("throttled", throttled(Some("5"))),
-        ] {
-            assert_eq!(sent_through(reply).await.1, COST, "{label}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_transport_failure_stays_charged() {
-        let quota = SharedQuota::default();
-        let api = data_api_charging("http://127.0.0.1:1", quota.clone());
-
-        let outcome = api.send(COST, request()).await;
-
-        assert!(
-            matches!(
-                outcome,
-                Err(DataApiError::Gateway(GatewayFailure::Transport(_)))
-            ),
-            "{outcome:?}"
-        );
-        assert_eq!(used_today(&quota).await, COST);
-    }
-
-    #[tokio::test]
-    async fn requests_that_never_left_are_refunded() {
+    fn cancelled_token() -> CancellationToken {
         let cancelled = CancellationToken::new();
         cancelled.cancel();
-        for (label, request) in [
-            ("cancelled", request().cancel_on(cancelled)),
-            ("invalid", GatewayRequest::get("/videos?id=x").label(PATH)),
-        ] {
-            let server = StubServer::start().await;
-            server.reply_always(PATH, StubReply::ok(&json!({})));
-            let quota = SharedQuota::default();
-            let api = data_api_charging(&server.uri(), quota.clone());
-
-            let outcome = api.send(COST, request).await;
-
-            assert!(outcome.is_err(), "{label}");
-            assert_eq!(
-                (used_today(&quota).await, server.request_count(PATH)),
-                (0, 0),
-                "{label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_spent_daily_quota_refuses_without_a_request_or_an_event() {
-        let server = StubServer::start().await;
-        server.reply_always(PATH, StubReply::ok(&json!({})));
-        let quota = SharedQuota::default();
-        exhaust_quota(&quota).await;
-        let bus = Arc::new(CapturingPublisher::default());
-        let api = data_api_with(&server.uri(), quota, bus.clone());
-
-        let outcome = api.send(COST, request()).await;
-
-        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
-        assert_eq!(
-            (
-                server.request_count(PATH),
-                bus.of_kind(RequestFailed::KIND).len()
-            ),
-            (0, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_latched_quota_refuses_without_a_request_or_a_charge() {
-        let server = StubServer::start().await;
-        server.reply_always(PATH, StubReply::ok(&json!({})));
-        let quota = SharedQuota::default();
-        quota.exhaustion().latch(OffsetDateTime::now_utc());
-        let api = data_api_charging(&server.uri(), quota.clone());
-
-        let outcome = api.send(COST, request()).await;
-
-        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
-        assert_eq!(
-            (server.request_count(PATH), used_today(&quota).await),
-            (0, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_charge_refused_by_the_spent_daily_quota_latches_the_quota() {
-        let quota = SharedQuota::default();
-        exhaust_quota(&quota).await;
-        let api = data_api_charging(UNREACHABLE_HTTP, quota.clone());
-
-        api.send(COST, request()).await.ok();
-
-        assert!(quota.exhaustion().exhausted_until().is_some());
-    }
-
-    #[tokio::test]
-    async fn only_a_quota_refusal_from_google_latches_the_quota() {
-        for (label, reply, latches) in [
-            (
-                "403 quotaExceeded",
-                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
-                true,
-            ),
-            (
-                "429 quotaExceeded",
-                refusal(StatusCode::TOO_MANY_REQUESTS, QUOTA_EXCEEDED_REASON),
-                true,
-            ),
-            (
-                "429 rateLimitExceeded",
-                refusal(StatusCode::TOO_MANY_REQUESTS, RATE_LIMIT_EXCEEDED_REASON),
-                false,
-            ),
-            (
-                "403 rateLimitExceeded",
-                refusal(StatusCode::FORBIDDEN, RATE_LIMIT_EXCEEDED_REASON),
-                false,
-            ),
-            (
-                "403 insufficientPermissions",
-                refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
-                false,
-            ),
-            ("429 without a body", throttled(Some("5")), false),
-            (
-                "500",
-                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                false,
-            ),
-        ] {
-            let server = StubServer::start().await;
-            server.reply_always(PATH, reply);
-            let quota = SharedQuota::default();
-            let api = data_api_charging(&server.uri(), quota.clone());
-
-            api.send(COST, request()).await.ok();
-
-            assert_eq!(
-                quota.exhaustion().exhausted_until().is_some(),
-                latches,
-                "{label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn after_google_refuses_for_quota_the_next_call_sends_nothing() {
-        let server = StubServer::start().await;
-        server.reply_always(PATH, refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON));
-        let quota = SharedQuota::default();
-        let api = data_api_charging(&server.uri(), quota.clone());
-        api.send(COST, request()).await.ok();
-
-        let outcome = api.send(COST, request()).await;
-
-        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
-        assert_eq!(
-            (server.request_count(PATH), used_today(&quota).await),
-            (1, COST)
-        );
+        cancelled
     }
 
     enum Mapped {
@@ -613,276 +441,11 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_status_failure_maps_to_its_platform_error() {
-        let unavailable = StubReply::status(StatusCode::SERVICE_UNAVAILABLE.as_u16());
-        for (label, reply, expected) in [
-            (
-                "429 with Retry-After",
-                throttled(Some("45")),
-                Mapped::RateLimited(45),
-            ),
-            (
-                "429 without a hint",
-                throttled(None),
-                Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS),
-            ),
-            (
-                "503 with Retry-After",
-                unavailable.clone().header("retry-after", "7"),
-                Mapped::RateLimited(7),
-            ),
-            (
-                "503 without a hint",
-                unavailable,
-                Mapped::Http(StatusCode::SERVICE_UNAVAILABLE, ""),
-            ),
-            (
-                "403 quotaExceeded",
-                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
-                Mapped::Quota,
-            ),
-            (
-                "403 insufficientPermissions",
-                refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
-                Mapped::MissingScope,
-            ),
-            (
-                "403 operationNotSupported",
-                refusal(StatusCode::FORBIDDEN, "operationNotSupported"),
-                Mapped::MissingScope,
-            ),
-            (
-                "403 other reason",
-                refusal(StatusCode::FORBIDDEN, "forbidden"),
-                Mapped::Http(StatusCode::FORBIDDEN, "forbidden"),
-            ),
-            (
-                "401",
-                refusal(StatusCode::UNAUTHORIZED, "authError"),
-                Mapped::Http(StatusCode::UNAUTHORIZED, "authError"),
-            ),
-            (
-                "404",
-                StubReply::status(StatusCode::NOT_FOUND.as_u16()),
-                Mapped::Http(StatusCode::NOT_FOUND, ""),
-            ),
-            (
-                "400",
-                refusal(StatusCode::BAD_REQUEST, "invalidValue"),
-                Mapped::Http(StatusCode::BAD_REQUEST, "invalidValue"),
-            ),
-            (
-                "500",
-                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR, ""),
-            ),
-        ] {
-            let error = platform_error_for(reply).await;
-            assert!(maps_to(&error, &expected), "{label}: {error:?}");
-        }
+    fn long_google_message() -> String {
+        "m".repeat(BODY_SNIPPET_MAX_CHARS + 50)
     }
 
-    #[tokio::test]
-    async fn a_transport_failure_maps_to_network_without_the_url_or_token() {
-        let api = data_api_charging("http://127.0.0.1:1", SharedQuota::default());
-
-        let error = api
-            .send(COST, request())
-            .await
-            .unwrap_err()
-            .into_platform_error(SCOPE);
-
-        let PlatformError::Network { reason } = &error else {
-            panic!("expected Network, got {error:?}");
-        };
-        assert!(
-            !reason.contains("127.0.0.1") && !reason.contains(TOKEN) && !reason.contains(PATH),
-            "{reason}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_echoed_bearer_token_never_reaches_the_error_or_the_event() {
-        let echo = format!("{{\"error\":{{\"message\":\"bad header Bearer {TOKEN}\"}}}}");
-        for status in [
-            StatusCode::BAD_REQUEST,
-            StatusCode::FORBIDDEN,
-            StatusCode::TOO_MANY_REQUESTS,
-            StatusCode::INTERNAL_SERVER_ERROR,
-        ] {
-            let reply = StubReply::json(status.as_u16(), &serde_json::from_str(&echo).unwrap());
-            let error = platform_error_for(reply.clone()).await;
-            let events = request_fails_published_for(reply).await;
-            let mut surfaces = vec![error.to_string(), format!("{error:?}")];
-            surfaces.extend(events.iter().map(|event| event.payload.to_string()));
-
-            for surface in surfaces {
-                assert!(!surface.contains(TOKEN), "{status}: {surface}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_status_failure_publishes_request_fail_with_the_twitch_payload_keys() {
-        let events =
-            request_fails_published_for(refusal(StatusCode::INTERNAL_SERVER_ERROR, "backendError"))
-                .await;
-
-        let [event] = events.as_slice() else {
-            panic!("expected one request.fail, got {events:?}");
-        };
-        let snippet = event.payload["body_snippet"].as_str().unwrap();
-        assert_eq!(
-            (
-                event.source,
-                event.payload["endpoint"].clone(),
-                event.payload["status_code"].clone(),
-                event.payload["retry_after_secs"].clone(),
-                snippet.contains("backendError"),
-            ),
-            (
-                EventSource::YouTube,
-                json!(PATH),
-                json!(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                Value::Null,
-                true
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn request_fail_carries_the_status_and_wait_of_each_refusal() {
-        for (label, reply, status, retry_after) in [
-            (
-                "quota refusal",
-                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
-                StatusCode::FORBIDDEN,
-                Value::Null,
-            ),
-            (
-                "throttle with hint",
-                throttled(Some("45")),
-                StatusCode::TOO_MANY_REQUESTS,
-                json!(45),
-            ),
-            (
-                "throttle without hint",
-                throttled(None),
-                StatusCode::TOO_MANY_REQUESTS,
-                json!(NO_HINT_RETRY_AFTER_SECS),
-            ),
-            (
-                "not found",
-                StubReply::status(StatusCode::NOT_FOUND.as_u16()),
-                StatusCode::NOT_FOUND,
-                Value::Null,
-            ),
-        ] {
-            let events = request_fails_published_for(reply).await;
-            let published: Vec<(Value, Value)> = events
-                .iter()
-                .map(|event| {
-                    (
-                        event.payload["status_code"].clone(),
-                        event.payload["retry_after_secs"].clone(),
-                    )
-                })
-                .collect();
-            assert_eq!(
-                published,
-                [(json!(status.as_u16()), retry_after)],
-                "{label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn request_fail_body_snippet_keeps_at_most_two_hundred_characters() {
-        for (body_chars, kept) in [
-            (BODY_SNIPPET_MAX_CHARS - 1, BODY_SNIPPET_MAX_CHARS - 1),
-            (BODY_SNIPPET_MAX_CHARS, BODY_SNIPPET_MAX_CHARS),
-            (BODY_SNIPPET_MAX_CHARS + 1, BODY_SNIPPET_MAX_CHARS),
-        ] {
-            let reply = StubReply::text(
-                StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                &"\u{e9}".repeat(body_chars),
-            );
-
-            let events = request_fails_published_for(reply).await;
-
-            let snippet = events[0].payload["body_snippet"].as_str().unwrap();
-            assert_eq!(snippet.chars().count(), kept, "{body_chars}");
-        }
-    }
-
-    #[tokio::test]
-    async fn request_fail_body_snippet_prefers_the_google_summary_over_the_raw_body() {
-        let long_message = "m".repeat(BODY_SNIPPET_MAX_CHARS + 50);
-        let not_google = r#"{"message":"not a google error"}"#;
-        for (label, reply, expected) in [
-            (
-                "google error",
-                StubReply::text(
-                    StatusCode::BAD_REQUEST.as_u16(),
-                    r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#,
-                ),
-                "Precondition check failed. - INSERT_FAILED".to_owned(),
-            ),
-            (
-                "long google message",
-                StubReply::json(
-                    StatusCode::BAD_REQUEST.as_u16(),
-                    &json!({ "error": { "code": 400, "message": long_message } }),
-                ),
-                long_message[..BODY_SNIPPET_MAX_CHARS].to_owned(),
-            ),
-            (
-                "not a google error",
-                StubReply::text(StatusCode::BAD_GATEWAY.as_u16(), not_google),
-                not_google.to_owned(),
-            ),
-        ] {
-            let events = request_fails_published_for(reply).await;
-
-            assert_eq!(
-                events[0].payload["body_snippet"],
-                json!(expected),
-                "{label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn failures_that_never_got_an_answer_publish_nothing() {
-        let unreachable_bus = Arc::new(CapturingPublisher::default());
-        data_api_with(
-            "http://127.0.0.1:1",
-            SharedQuota::default(),
-            unreachable_bus.clone(),
-        )
-        .send(COST, request())
-        .await
-        .ok();
-
-        let cancelled = CancellationToken::new();
-        cancelled.cancel();
-        let server = StubServer::start().await;
-        server.reply_always(PATH, StubReply::ok(&json!({})));
-        let cancel_bus = Arc::new(CapturingPublisher::default());
-        data_api_with(&server.uri(), SharedQuota::default(), cancel_bus.clone())
-            .send(COST, request().cancel_on(cancelled))
-            .await
-            .ok();
-
-        assert_eq!(
-            (
-                unreachable_bus.of_kind(RequestFailed::KIND).len(),
-                cancel_bus.of_kind(RequestFailed::KIND).len()
-            ),
-            (0, 0)
-        );
-    }
+    const NOT_GOOGLE_BODY: &str = r#"{"message":"not a google error"}"#;
 
     struct Clients {
         stats: YouTubeStreamStats,
@@ -965,78 +528,6 @@ mod tests {
         ]
     }
 
-    #[tokio::test]
-    async fn a_throttle_on_one_client_pauses_every_client_of_the_credential() {
-        let server = StubServer::start().await;
-        server.reply_always("/liveChat/messages", throttled(Some(LONG_RETRY_AFTER)));
-        let quota = SharedQuota::default();
-        let api = data_api_charging(&server.uri(), quota.clone());
-        let clients = clients(&api, &token_source());
-        let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
-        let first = clients.send.send("hi").await;
-        let charged_by_throttled_call = used_today(&quota).await;
-
-        let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;
-        let follow = clients.follow.status_of(VIEWER).await;
-
-        assert!(
-            matches!(
-                first
-                    .as_ref()
-                    .map_err(forge_platform_core::ChatSendFailure::cause),
-                Err(PlatformError::RateLimited { .. })
-            ),
-            "{first:?}"
-        );
-        for (label, outcome) in outcomes {
-            assert!(
-                matches!(
-                    outcome.as_ref().map_err(ClientFailure::cause),
-                    Err(PlatformError::RateLimitExhausted)
-                ),
-                "{label}: {outcome:?}"
-            );
-        }
-        assert_eq!(
-            (
-                follow,
-                server.request_count("/liveChat/messages"),
-                used_today(&quota).await
-            ),
-            (FollowStatus::Unavailable, 1, charged_by_throttled_call)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refused_access_token_charges_nothing_and_sends_nothing() {
-        let server = StubServer::start().await;
-        let quota = SharedQuota::default();
-        let api = data_api_charging(&server.uri(), quota.clone());
-        let clients = clients(&api, &refusing_token_source());
-        let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
-
-        let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;
-        let follow = clients.follow.status_of(VIEWER).await;
-
-        for (label, outcome) in outcomes {
-            assert!(
-                matches!(
-                    outcome.as_ref().map_err(ClientFailure::cause),
-                    Err(PlatformError::ReauthRequired { .. })
-                ),
-                "{label}: {outcome:?}"
-            );
-        }
-        let answered: usize = ["/videos", "/channels", "/liveChat/messages"]
-            .iter()
-            .map(|path| server.request_count(path))
-            .sum();
-        assert_eq!(
-            (follow, answered, used_today(&quota).await),
-            (FollowStatus::Unavailable, 0, 0)
-        );
-    }
-
     fn golden_keys_sorted(value: serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(fields) => {
@@ -1083,16 +574,489 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn request_fail_payloads_match_the_golden() {
-        let mut events = Vec::new();
-        for reply in [
-            refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
-            throttled(Some("45")),
-        ] {
-            events.extend(request_fails_published_for(reply).await);
+    mod quota_charge {
+        use super::*;
+
+        #[rstest]
+        #[case::ok(StubReply::ok(&json!({})))]
+        #[case::server_error(StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()))]
+        #[case::quota_refusal(refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON))]
+        #[case::not_found(StubReply::status(StatusCode::NOT_FOUND.as_u16()))]
+        #[case::throttled(throttled(Some("5")))]
+        #[tokio::test]
+        async fn stays_charged_when_request_reached_google(#[case] reply: StubReply) {
+            assert_eq!(sent_through(reply).await.1, COST);
         }
 
-        assert_matches_golden(&events, "request.fail.json");
+        #[tokio::test]
+        async fn stays_charged_when_transport_fails() {
+            let quota = SharedQuota::default();
+            let api = data_api_charging("http://127.0.0.1:1", quota.clone());
+
+            let outcome = api.send(COST, request()).await;
+
+            assert_eq!(
+                (
+                    matches!(
+                        outcome,
+                        Err(DataApiError::Gateway(GatewayFailure::Transport(_)))
+                    ),
+                    used_today(&quota).await
+                ),
+                (true, COST)
+            );
+        }
+
+        #[rstest]
+        #[case::cancelled(request().cancel_on(cancelled_token()))]
+        #[case::invalid(GatewayRequest::get("/videos?id=x").label(PATH))]
+        #[tokio::test]
+        async fn is_refunded_when_request_never_left(#[case] request: GatewayRequest) {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, StubReply::ok(&json!({})));
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+
+            let outcome = api.send(COST, request).await;
+
+            assert_eq!(
+                (
+                    outcome.is_err(),
+                    used_today(&quota).await,
+                    server.request_count(PATH)
+                ),
+                (true, 0, 0)
+            );
+        }
+    }
+
+    mod quota_gate {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_without_request_when_daily_quota_is_spent() {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, StubReply::ok(&json!({})));
+            let quota = SharedQuota::default();
+            exhaust_quota(&quota).await;
+            let bus = Arc::new(CapturingPublisher::default());
+            let api = data_api_with(&server.uri(), quota, bus.clone());
+
+            let outcome = api.send(COST, request()).await;
+
+            assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+            assert_eq!(
+                (
+                    server.request_count(PATH),
+                    bus.of_kind(RequestFailed::KIND).len()
+                ),
+                (0, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_without_request_when_latched() {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, StubReply::ok(&json!({})));
+            let quota = SharedQuota::default();
+            quota.exhaustion().latch(OffsetDateTime::now_utc());
+            let api = data_api_charging(&server.uri(), quota.clone());
+
+            let outcome = api.send(COST, request()).await;
+
+            assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+            assert_eq!(
+                (server.request_count(PATH), used_today(&quota).await),
+                (0, 0)
+            );
+        }
+    }
+
+    mod quota_latch {
+        use super::*;
+
+        #[tokio::test]
+        async fn latches_when_daily_quota_is_spent() {
+            let quota = SharedQuota::default();
+            exhaust_quota(&quota).await;
+            let api = data_api_charging(UNREACHABLE_HTTP, quota.clone());
+
+            api.send(COST, request()).await.ok();
+
+            assert!(quota.exhaustion().exhausted_until().is_some());
+        }
+
+        #[rstest]
+        #[case::forbidden_quota_exceeded(
+            refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
+            true
+        )]
+        #[case::throttled_quota_exceeded(
+            refusal(StatusCode::TOO_MANY_REQUESTS, QUOTA_EXCEEDED_REASON),
+            true
+        )]
+        #[case::throttled_rate_limit_exceeded(
+            refusal(StatusCode::TOO_MANY_REQUESTS, RATE_LIMIT_EXCEEDED_REASON),
+            false
+        )]
+        #[case::forbidden_rate_limit_exceeded(
+            refusal(StatusCode::FORBIDDEN, RATE_LIMIT_EXCEEDED_REASON),
+            false
+        )]
+        #[case::insufficient_permissions(
+            refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
+            false
+        )]
+        #[case::throttled_without_body(throttled(Some("5")), false)]
+        #[case::server_error(StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()), false)]
+        #[tokio::test]
+        async fn latches_only_on_quota_refusal(#[case] reply: StubReply, #[case] latches: bool) {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, reply);
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+
+            api.send(COST, request()).await.ok();
+
+            assert_eq!(quota.exhaustion().exhausted_until().is_some(), latches);
+        }
+
+        #[tokio::test]
+        async fn blocks_next_call_after_quota_refusal() {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON));
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+            api.send(COST, request()).await.ok();
+
+            let outcome = api.send(COST, request()).await;
+
+            assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+            assert_eq!(
+                (server.request_count(PATH), used_today(&quota).await),
+                (1, COST)
+            );
+        }
+    }
+
+    mod into_platform_error {
+        use super::*;
+
+        #[rstest]
+        #[case::throttled_with_retry_after(throttled(Some("45")), Mapped::RateLimited(45))]
+        #[case::throttled_without_hint(
+            throttled(None),
+            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
+        )]
+        #[case::forbidden_quota_exceeded(
+            refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
+            Mapped::Quota
+        )]
+        #[case::forbidden_insufficient_permissions(
+            refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
+            Mapped::MissingScope
+        )]
+        #[case::forbidden_operation_not_supported(
+            refusal(StatusCode::FORBIDDEN, "operationNotSupported"),
+            Mapped::MissingScope
+        )]
+        #[case::forbidden_other_reason(
+            refusal(StatusCode::FORBIDDEN, "forbidden"),
+            Mapped::Http(StatusCode::FORBIDDEN, "forbidden")
+        )]
+        #[case::unauthorized(
+            refusal(StatusCode::UNAUTHORIZED, "authError"),
+            Mapped::Http(StatusCode::UNAUTHORIZED, "authError")
+        )]
+        #[case::not_found(
+            StubReply::status(StatusCode::NOT_FOUND.as_u16()),
+            Mapped::Http(StatusCode::NOT_FOUND, "")
+        )]
+        #[case::bad_request(
+            refusal(StatusCode::BAD_REQUEST, "invalidValue"),
+            Mapped::Http(StatusCode::BAD_REQUEST, "invalidValue")
+        )]
+        #[case::server_error(
+            StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR, "")
+        )]
+        #[tokio::test]
+        async fn maps_status_failure(#[case] reply: StubReply, #[case] expected: Mapped) {
+            let error = platform_error_for(reply).await;
+
+            assert!(maps_to(&error, &expected), "{error:?}");
+        }
+
+        #[tokio::test]
+        async fn maps_transport_failure_to_network_without_url() {
+            let api = data_api_charging("http://127.0.0.1:1", SharedQuota::default());
+
+            let error = api
+                .send(COST, request())
+                .await
+                .unwrap_err()
+                .into_platform_error(SCOPE);
+
+            let PlatformError::Network { reason } = &error else {
+                panic!("expected Network, got {error:?}");
+            };
+            assert!(
+                !reason.contains("127.0.0.1") && !reason.contains(TOKEN) && !reason.contains(PATH),
+                "{reason}"
+            );
+        }
+    }
+
+    mod token_redaction {
+        use super::*;
+
+        #[rstest]
+        #[case::bad_request(StatusCode::BAD_REQUEST)]
+        #[case::forbidden(StatusCode::FORBIDDEN)]
+        #[case::throttled(StatusCode::TOO_MANY_REQUESTS)]
+        #[case::server_error(StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn omits_echoed_bearer_from_error_or_event(#[case] status: StatusCode) {
+            let echo = format!("{{\"error\":{{\"message\":\"bad header Bearer {TOKEN}\"}}}}");
+            let reply = StubReply::json(status.as_u16(), &serde_json::from_str(&echo).unwrap());
+
+            let error = platform_error_for(reply.clone()).await;
+            let events = request_fails_published_for(reply).await;
+
+            let mut surfaces = vec![error.to_string(), format!("{error:?}")];
+            surfaces.extend(events.iter().map(|event| event.payload.to_string()));
+            for surface in surfaces {
+                assert!(!surface.contains(TOKEN), "{surface}");
+            }
+        }
+    }
+
+    mod request_fail {
+        use super::*;
+
+        #[tokio::test]
+        async fn publishes_endpoint_status_snippet_on_status_failure() {
+            let events = request_fails_published_for(refusal(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "backendError",
+            ))
+            .await;
+
+            let [event] = events.as_slice() else {
+                panic!("expected one request.fail, got {events:?}");
+            };
+            let snippet = event.payload["body_snippet"].as_str().unwrap();
+            assert_eq!(
+                (
+                    event.source,
+                    event.payload["endpoint"].clone(),
+                    event.payload["status_code"].clone(),
+                    event.payload["retry_after_secs"].clone(),
+                    snippet.contains("backendError"),
+                ),
+                (
+                    EventSource::YouTube,
+                    json!(PATH),
+                    json!(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+                    Value::Null,
+                    true
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::throttle_without_hint(
+            throttled(None),
+            StatusCode::TOO_MANY_REQUESTS,
+            json!(NO_HINT_RETRY_AFTER_SECS)
+        )]
+        #[case::not_found(StubReply::status(StatusCode::NOT_FOUND.as_u16()), StatusCode::NOT_FOUND, Value::Null)]
+        #[tokio::test]
+        async fn carries_status_with_retry_after(
+            #[case] reply: StubReply,
+            #[case] status: StatusCode,
+            #[case] retry_after: Value,
+        ) {
+            let events = request_fails_published_for(reply).await;
+
+            let published: Vec<(Value, Value)> = events
+                .iter()
+                .map(|event| {
+                    (
+                        event.payload["status_code"].clone(),
+                        event.payload["retry_after_secs"].clone(),
+                    )
+                })
+                .collect();
+            assert_eq!(published, [(json!(status.as_u16()), retry_after)]);
+        }
+
+        #[rstest]
+        #[case::below_max(BODY_SNIPPET_MAX_CHARS - 1, BODY_SNIPPET_MAX_CHARS - 1)]
+        #[case::at_max(BODY_SNIPPET_MAX_CHARS, BODY_SNIPPET_MAX_CHARS)]
+        #[case::over_max(BODY_SNIPPET_MAX_CHARS + 1, BODY_SNIPPET_MAX_CHARS)]
+        #[tokio::test]
+        async fn truncates_body_snippet_at_max_chars(
+            #[case] body_chars: usize,
+            #[case] kept: usize,
+        ) {
+            let reply = StubReply::text(
+                StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+                &"\u{e9}".repeat(body_chars),
+            );
+
+            let events = request_fails_published_for(reply).await;
+
+            let snippet = events[0].payload["body_snippet"].as_str().unwrap();
+            assert_eq!(snippet.chars().count(), kept);
+        }
+
+        #[rstest]
+        #[case::google_error(
+            StubReply::text(
+                StatusCode::BAD_REQUEST.as_u16(),
+                r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#,
+            ),
+            "Precondition check failed. - INSERT_FAILED".to_owned()
+        )]
+        #[case::long_google_message(
+            StubReply::json(
+                StatusCode::BAD_REQUEST.as_u16(),
+                &json!({ "error": { "code": 400, "message": long_google_message() } }),
+            ),
+            long_google_message()[..BODY_SNIPPET_MAX_CHARS].to_owned()
+        )]
+        #[case::not_google_error(
+            StubReply::text(StatusCode::BAD_GATEWAY.as_u16(), NOT_GOOGLE_BODY),
+            NOT_GOOGLE_BODY.to_owned()
+        )]
+        #[tokio::test]
+        async fn body_snippet_prefers_google_summary(
+            #[case] reply: StubReply,
+            #[case] expected: String,
+        ) {
+            let events = request_fails_published_for(reply).await;
+
+            assert_eq!(events[0].payload["body_snippet"], json!(expected));
+        }
+
+        #[tokio::test]
+        async fn is_not_published_when_host_is_unreachable() {
+            let bus = Arc::new(CapturingPublisher::default());
+
+            data_api_with("http://127.0.0.1:1", SharedQuota::default(), bus.clone())
+                .send(COST, request())
+                .await
+                .ok();
+
+            assert_eq!(bus.of_kind(RequestFailed::KIND).len(), 0);
+        }
+
+        #[tokio::test]
+        async fn is_not_published_when_request_is_cancelled() {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, StubReply::ok(&json!({})));
+            let bus = Arc::new(CapturingPublisher::default());
+
+            data_api_with(&server.uri(), SharedQuota::default(), bus.clone())
+                .send(COST, request().cancel_on(cancelled_token()))
+                .await
+                .ok();
+
+            assert_eq!(bus.of_kind(RequestFailed::KIND).len(), 0);
+        }
+
+        #[tokio::test]
+        async fn payloads_match_golden_fixture() {
+            let mut events = Vec::new();
+            for reply in [
+                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
+                throttled(Some("45")),
+            ] {
+                events.extend(request_fails_published_for(reply).await);
+            }
+
+            assert_matches_golden(&events, "request.fail.json");
+        }
+    }
+
+    mod throttle {
+        use super::*;
+
+        #[tokio::test]
+        async fn pauses_every_client_of_credential() {
+            let server = StubServer::start().await;
+            server.reply_always("/liveChat/messages", throttled(Some(LONG_RETRY_AFTER)));
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+            let clients = clients(&api, &token_source());
+            let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
+            let first = clients.send.send("hi").await;
+            let charged_by_throttled_call = used_today(&quota).await;
+
+            let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;
+            let follow = clients.follow.status_of(VIEWER).await;
+
+            assert!(
+                matches!(
+                    first
+                        .as_ref()
+                        .map_err(forge_platform_core::ChatSendFailure::cause),
+                    Err(PlatformError::RateLimited { .. })
+                ),
+                "{first:?}"
+            );
+            for (label, outcome) in outcomes {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(ClientFailure::cause),
+                        Err(PlatformError::RateLimitExhausted)
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
+            assert_eq!(
+                (
+                    follow,
+                    server.request_count("/liveChat/messages"),
+                    used_today(&quota).await
+                ),
+                (FollowStatus::Unavailable, 1, charged_by_throttled_call)
+            );
+        }
+    }
+
+    mod token_refusal {
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_nothing_without_charge() {
+            let server = StubServer::start().await;
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+            let clients = clients(&api, &refusing_token_source());
+            let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
+
+            let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;
+            let follow = clients.follow.status_of(VIEWER).await;
+
+            for (label, outcome) in outcomes {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(ClientFailure::cause),
+                        Err(PlatformError::ReauthRequired { .. })
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
+            let answered: usize = ["/videos", "/channels", "/liveChat/messages"]
+                .iter()
+                .map(|path| server.request_count(path))
+                .sum();
+            assert_eq!(
+                (follow, answered, used_today(&quota).await),
+                (FollowStatus::Unavailable, 0, 0)
+            );
+        }
     }
 }

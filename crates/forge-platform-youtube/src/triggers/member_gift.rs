@@ -95,13 +95,14 @@ impl TriggerKindDescriptor for ChannelMemberGiftDescriptor {
 mod tests {
     use super::*;
     use forge_types::Variant;
+    use rstest::rstest;
     use serde_json::json;
 
     fn gift_event(payload: serde_json::Value) -> Event {
         Event::new(EventSource::YouTube, "youtube.channel.member_gift", payload)
     }
 
-    fn a_batch_of_five() -> Event {
+    fn batch_of_five() -> Event {
         gift_event(json!({
             "count": 5_i64,
             "level_name": "Diamond",
@@ -109,65 +110,77 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn the_gifter_is_published_as_both_the_principal_and_the_gifter_role() {
-        let stack = ChannelMemberGiftDescriptor.build_arg_stack(&a_batch_of_five());
-        for (name, value) in [
-            ("user_id", "UCgifter"),
-            ("user_name", "Generous"),
-            ("gifter_id", "UCgifter"),
-            ("gifter_name", "Generous"),
-            ("sub_tier", "Diamond"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_gifter_as_principal_and_gifter_role() {
+            let stack = ChannelMemberGiftDescriptor.build_arg_stack(&batch_of_five());
+            for (name, value) in [
+                ("user_id", "UCgifter"),
+                ("user_name", "Generous"),
+                ("gifter_id", "UCgifter"),
+                ("gifter_name", "Generous"),
+                ("sub_tier", "Diamond"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+        }
+
+        #[test]
+        fn actor_slots_are_empty_when_payload_is_empty() {
+            let stack = ChannelMemberGiftDescriptor.build_arg_stack(&gift_event(json!({})));
+            for name in [
+                "user_id",
+                "user_name",
+                "gifter_id",
+                "gifter_name",
+                "sub_tier",
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(String::new())),
+                    "'{name}'"
+                );
+            }
+        }
+
+        #[test]
+        fn publishes_gift_count_under_both_names() {
+            let stack = ChannelMemberGiftDescriptor.build_arg_stack(&batch_of_five());
+            for name in ["gift_count", "gift.count"] {
+                assert_eq!(stack.get(name), Some(&Variant::Int(5)), "'{name}'");
+            }
         }
     }
 
-    #[test]
-    fn the_gift_count_comes_from_the_batch_size_floored_at_one() {
-        for (wire_count, expected) in [
-            (json!(5_i64), 5),
-            (json!(1_i64), 1),
-            (json!(0_i64), 1),
-            (json!(-3_i64), 1),
-            (json!(null), 1),
-            (json!("5"), 1),
-        ] {
+    mod gift_count {
+        use super::*;
+
+        #[rstest]
+        #[case::five(json!(5_i64), 5)]
+        #[case::one(json!(1_i64), 1)]
+        #[case::zero(json!(0_i64), 1)]
+        #[case::negative(json!(-3_i64), 1)]
+        #[case::null(json!(null), 1)]
+        #[case::string(json!("5"), 1)]
+        fn is_floored_at_one(#[case] wire_count: serde_json::Value, #[case] expected: i64) {
             let event = gift_event(json!({
-                "count": wire_count.clone(),
+                "count": wire_count,
                 "level_name": "Diamond",
             }));
             let stack = ChannelMemberGiftDescriptor.build_arg_stack(&event);
-            assert_eq!(
-                stack.get("gift_count"),
-                Some(&Variant::Int(expected)),
-                "wire count {wire_count}"
-            );
+            assert_eq!(stack.get("gift_count"), Some(&Variant::Int(expected)));
         }
-    }
 
-    #[test]
-    fn a_gift_batch_the_wire_leaves_blank_names_nobody_and_counts_one_gift() {
-        let stack = ChannelMemberGiftDescriptor.build_arg_stack(&gift_event(json!({})));
-        for name in [
-            "user_id",
-            "user_name",
-            "gifter_id",
-            "gifter_name",
-            "sub_tier",
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
-            );
-        }
-        for name in ["gift_count", "gift.count"] {
-            assert_eq!(stack.get(name), Some(&Variant::Int(1)), "'{name}'");
+        #[test]
+        fn is_one_when_count_is_missing() {
+            let stack = ChannelMemberGiftDescriptor.build_arg_stack(&gift_event(json!({})));
+            assert_eq!(stack.get("gift_count"), Some(&Variant::Int(1)));
         }
     }
 }

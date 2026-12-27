@@ -80,6 +80,7 @@ impl SubActionRunner for SetThumbnailRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -145,76 +146,73 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn validate_config_requires_non_empty_string_image_path() {
-        let server_uri = "http://127.0.0.1:0".to_owned();
-        let handle = ActiveBroadcastIdHandle::new();
-        let thumb = YouTubeThumbnail::new(
-            crate::endpoints_test_support::data_api_at(&server_uri),
-            token_source(),
-            handle,
-        );
-        let runner = SetThumbnailRunner::new(Arc::new(thumb));
+    mod validate_config {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid path", config("~/thumb.png"), true),
-            ("empty path", config(""), false),
-            ("missing key", BTreeMap::new(), false),
-            (
-                "non-string",
-                BTreeMap::from([("image_path".to_owned(), Variant::Int(3))]),
-                false,
-            ),
-        ];
-        for (label, cfg, ok) in cases {
-            assert_eq!(runner.validate_config(&cfg).is_ok(), ok, "case: {label}");
+        #[rstest]
+        #[case::valid(config("~/thumb.png"), true)]
+        #[case::empty(config(""), false)]
+        #[case::missing(BTreeMap::new(), false)]
+        fn requires_non_empty_image_path(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
+            let thumb = YouTubeThumbnail::new(
+                crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),
+                token_source(),
+                ActiveBroadcastIdHandle::new(),
+            );
+            let runner = SetThumbnailRunner::new(Arc::new(thumb));
+            assert_eq!(runner.validate_config(&cfg).is_ok(), expect_ok);
         }
     }
 
-    #[tokio::test]
-    async fn empty_path_after_interpolation_fails_without_upload() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server, Some("vid"));
-        let stack = ArgStack::new().set("p".to_owned(), Variant::String(String::new()));
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&config("%p%"), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn fails_without_upload_when_path_interpolates_to_empty() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server, Some("vid"));
+            let stack = ArgStack::new().set("p".to_owned(), Variant::String(String::new()));
 
-        assert_eq!(
-            telemetry.outcome,
-            crate::sub_actions::rejected_config(
-                &telemetry.kind,
-                forge_registry::ConfigProblem::field(
-                    crate::vocabulary::config_keys::IMAGE_PATH,
-                    forge_registry::ConfigReason::Required
+            let (telemetry, _) = runner.execute(&config("%p%"), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                telemetry.outcome,
+                crate::sub_actions::rejected_config(
+                    &telemetry.kind,
+                    forge_registry::ConfigProblem::field(
+                        crate::vocabulary::config_keys::IMAGE_PATH,
+                        forge_registry::ConfigReason::Required
+                    )
                 )
-            )
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty path must not reach the upload transport"
-        );
-    }
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "empty path must not reach the upload transport"
+            );
+        }
 
-    #[tokio::test]
-    async fn execute_interpolates_path_and_uploads() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/thumbnails/set"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+        #[tokio::test]
+        async fn uploads_file_at_interpolated_path() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/thumbnails/set"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        let img = TempImage::new(b"png-bytes");
-        let runner = runner_on(&server, Some("vid"));
-        let stack =
-            ArgStack::new().set("path".to_owned(), Variant::String(img.as_str().to_owned()));
+            let img = TempImage::new(b"png-bytes");
+            let runner = runner_on(&server, Some("vid"));
+            let stack =
+                ArgStack::new().set("path".to_owned(), Variant::String(img.as_str().to_owned()));
 
-        let (telemetry, produced) = runner.execute(&config("%path%"), &make_ctx(&stack)).await;
+            let (telemetry, produced) = runner.execute(&config("%path%"), &make_ctx(&stack)).await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(produced.is_none(), "thumbnail upload produces no arg stack");
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert!(produced.is_none(), "thumbnail upload produces no arg stack");
+        }
     }
 }

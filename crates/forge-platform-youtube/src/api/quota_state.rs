@@ -175,6 +175,7 @@ pub(crate) fn pacific_date(at: OffsetDateTime) -> time::Date {
 #[cfg(test)]
 mod tests {
     use forge_platform_core::PlatformError;
+    use rstest::rstest;
     use time::{Month, PrimitiveDateTime, Time};
 
     use super::*;
@@ -200,307 +201,358 @@ mod tests {
         }
     }
 
-    #[test]
-    fn same_day_charge_accepts_up_to_the_daily_limit_and_rejects_past_it() {
-        let cases = [
-            (0, CHAT_POLL_COST, true, CHAT_POLL_COST),
-            (
-                QUOTA_DAILY_LIMIT - CHAT_POLL_COST,
-                CHAT_POLL_COST,
-                true,
-                QUOTA_DAILY_LIMIT,
-            ),
-            (
-                QUOTA_DAILY_LIMIT - CHAT_POLL_COST + 1,
-                CHAT_POLL_COST,
-                false,
-                QUOTA_DAILY_LIMIT - CHAT_POLL_COST + 1,
-            ),
-            (QUOTA_DAILY_LIMIT, BROADCAST_COST, false, QUOTA_DAILY_LIMIT),
-        ];
-        for (used, cost, accepted, used_after) in cases {
+    const HOUR: u64 = 3_600;
+
+    mod charge {
+        use super::*;
+
+        #[rstest]
+        #[case::from_zero(0, CHAT_POLL_COST, CHAT_POLL_COST)]
+        #[case::exactly_to_limit(QUOTA_DAILY_LIMIT - CHAT_POLL_COST, CHAT_POLL_COST, QUOTA_DAILY_LIMIT)]
+        fn accepts_up_to_daily_limit(
+            #[case] used: u32,
+            #[case] cost: u32,
+            #[case] used_after: u32,
+        ) {
             let mut qt = used_on_day(used);
+
             let result = qt.charge(cost, DAY);
-            assert_eq!(
-                (result.is_ok(), qt.used_on(DAY)),
-                (accepted, used_after),
-                "used {used} + cost {cost}"
-            );
+
+            assert_eq!((result.is_ok(), qt.used_on(DAY)), (true, used_after));
         }
-    }
 
-    #[test]
-    fn rejected_charge_reports_quota_exhausted() {
-        let mut qt = used_on_day(QUOTA_DAILY_LIMIT);
-        let result = qt.charge(BROADCAST_COST, DAY);
-        assert!(
-            matches!(result, Err(PlatformError::QuotaExhausted)),
-            "got {result:?}"
-        );
-    }
-
-    #[test]
-    fn long_interval_mode_engages_at_the_high_water_mark() {
-        for (used, expected) in [
-            (QUOTA_HIGH_WATER - 1, false),
-            (QUOTA_HIGH_WATER, true),
-            (QUOTA_HIGH_WATER + 1, true),
-        ] {
-            assert_eq!(
-                used_on_day(used).long_interval_mode(DAY),
-                expected,
-                "used {used}"
-            );
-        }
-    }
-
-    #[test]
-    fn charge_that_crosses_the_high_water_mark_engages_long_interval_mode_at_once() {
-        let mut qt = used_on_day(QUOTA_HIGH_WATER - 1);
-        qt.charge(CHAT_POLL_COST, DAY).unwrap();
-        assert!(qt.long_interval_mode(DAY));
-    }
-
-    #[test]
-    fn a_new_pacific_day_reads_as_untouched_before_any_charge() {
-        let qt = used_on_day(QUOTA_HIGH_WATER + 500);
-        assert_eq!(
-            (
-                qt.long_interval_mode(DAY),
-                qt.long_interval_mode(NEXT_DAY),
-                qt.used_on(NEXT_DAY)
-            ),
-            (true, false, 0)
-        );
-    }
-
-    #[test]
-    fn first_charge_on_a_new_day_counts_only_that_charge() {
-        let mut qt = used_on_day(QUOTA_DAILY_LIMIT - 1);
-        qt.charge(CHAT_POLL_COST, NEXT_DAY).unwrap();
-        assert_eq!(
-            (qt.used_on(NEXT_DAY), qt.long_interval_mode(NEXT_DAY)),
-            (CHAT_POLL_COST, false)
-        );
-    }
-
-    #[test]
-    fn charge_near_u32_max_saturates_into_quota_exhausted_instead_of_overflowing() {
-        for (used, cost) in [(u32::MAX, CHAT_POLL_COST), (CHAT_POLL_COST, u32::MAX)] {
+        #[rstest]
+        #[case::one_over_limit(QUOTA_DAILY_LIMIT - CHAT_POLL_COST + 1, CHAT_POLL_COST)]
+        #[case::already_at_limit(QUOTA_DAILY_LIMIT, BROADCAST_COST)]
+        fn rejects_past_daily_limit_without_counting(#[case] used: u32, #[case] cost: u32) {
             let mut qt = used_on_day(used);
+
             let result = qt.charge(cost, DAY);
-            assert!(
-                matches!(result, Err(PlatformError::QuotaExhausted)) && qt.used_on(DAY) == used,
-                "used {used} + cost {cost}: got {result:?}, used now {}",
-                qt.used_on(DAY)
-            );
-        }
-    }
 
-    #[test]
-    fn a_same_day_refund_gives_the_charge_back() {
-        let mut qt = used_on_day(QUOTA_HIGH_WATER - 1);
-        qt.charge(CHAT_POLL_COST, DAY).unwrap();
-
-        qt.refund(CHAT_POLL_COST, DAY);
-
-        assert_eq!(
-            (qt.used_on(DAY), qt.long_interval_mode(DAY)),
-            (QUOTA_HIGH_WATER - 1, false)
-        );
-    }
-
-    #[test]
-    fn a_refund_for_a_day_already_rolled_over_leaves_the_new_day_untouched() {
-        let mut qt = used_on_day(QUOTA_HIGH_WATER);
-        qt.charge(CHAT_POLL_COST, NEXT_DAY).unwrap();
-
-        qt.refund(CHAT_POLL_COST, DAY);
-
-        assert_eq!(qt.used_on(NEXT_DAY), CHAT_POLL_COST);
-    }
-
-    #[test]
-    fn a_refund_larger_than_the_usage_floors_at_zero() {
-        let mut qt = used_on_day(BROADCAST_COST);
-
-        qt.refund(CHAT_POLL_COST, DAY);
-
-        assert_eq!(qt.used_on(DAY), 0);
-    }
-
-    #[test]
-    fn pacific_date_follows_daylight_saving_time() {
-        let cases = [
-            ((Month::July, 15, 6, 59, 59), (Month::July, 14)),
-            ((Month::July, 15, 7, 0, 0), (Month::July, 15)),
-            ((Month::July, 15, 7, 30, 0), (Month::July, 15)),
-            ((Month::January, 15, 7, 30, 0), (Month::January, 14)),
-            ((Month::January, 15, 7, 59, 59), (Month::January, 14)),
-            ((Month::January, 15, 8, 0, 0), (Month::January, 15)),
-            ((Month::March, 8, 7, 59, 59), (Month::March, 7)),
-            ((Month::March, 8, 8, 0, 0), (Month::March, 8)),
-            ((Month::March, 8, 9, 59, 59), (Month::March, 8)),
-            ((Month::March, 8, 10, 0, 0), (Month::March, 8)),
-            ((Month::March, 9, 6, 59, 59), (Month::March, 8)),
-            ((Month::March, 9, 7, 0, 0), (Month::March, 9)),
-            ((Month::November, 1, 6, 59, 59), (Month::October, 31)),
-            ((Month::November, 1, 7, 0, 0), (Month::November, 1)),
-            ((Month::November, 1, 8, 30, 0), (Month::November, 1)),
-            ((Month::November, 1, 9, 30, 0), (Month::November, 1)),
-            ((Month::November, 2, 7, 59, 59), (Month::November, 1)),
-            ((Month::November, 2, 8, 0, 0), (Month::November, 2)),
-        ];
-        for ((month, date, hour, minute, second), (local_month, local_date)) in cases {
-            let at = utc(day(2026, month, date), hour, minute, second);
             assert_eq!(
-                pacific_date(at),
-                day(2026, local_month, local_date),
-                "at {at}"
+                (
+                    matches!(result, Err(PlatformError::QuotaExhausted)),
+                    qt.used_on(DAY)
+                ),
+                (true, used)
+            );
+        }
+
+        #[rstest]
+        #[case::used_at_max(u32::MAX, CHAT_POLL_COST)]
+        #[case::cost_at_max(CHAT_POLL_COST, u32::MAX)]
+        fn rejects_without_overflow_near_u32_max(#[case] used: u32, #[case] cost: u32) {
+            let mut qt = used_on_day(used);
+
+            let result = qt.charge(cost, DAY);
+
+            assert_eq!(
+                (
+                    matches!(result, Err(PlatformError::QuotaExhausted)),
+                    qt.used_on(DAY)
+                ),
+                (true, used)
             );
         }
     }
 
-    #[test]
-    fn pacific_date_ignores_the_offset_the_instant_is_expressed_in() {
-        assert_eq!(
-            pacific_date(
-                utc(day(2026, Month::July, 15), 22, 0, 0)
-                    .to_offset(time::UtcOffset::from_hms(3, 0, 0).unwrap())
-            ),
+    mod long_interval_mode {
+        use super::*;
+
+        #[rstest]
+        #[case::below(QUOTA_HIGH_WATER - 1, false)]
+        #[case::at(QUOTA_HIGH_WATER, true)]
+        #[case::above(QUOTA_HIGH_WATER + 1, true)]
+        fn engages_at_high_water_mark(#[case] used: u32, #[case] expected: bool) {
+            assert_eq!(used_on_day(used).long_interval_mode(DAY), expected);
+        }
+
+        #[test]
+        fn engages_when_charge_crosses_high_water_mark() {
+            let mut qt = used_on_day(QUOTA_HIGH_WATER - 1);
+            qt.charge(CHAT_POLL_COST, DAY).unwrap();
+            assert!(qt.long_interval_mode(DAY));
+        }
+    }
+
+    mod rollover {
+        use super::*;
+
+        #[test]
+        fn reads_new_day_as_untouched_before_any_charge() {
+            let qt = used_on_day(QUOTA_HIGH_WATER + 500);
+            assert_eq!(
+                (
+                    qt.long_interval_mode(DAY),
+                    qt.long_interval_mode(NEXT_DAY),
+                    qt.used_on(NEXT_DAY)
+                ),
+                (true, false, 0)
+            );
+        }
+
+        #[test]
+        fn first_charge_on_new_day_counts_only_itself() {
+            let mut qt = used_on_day(QUOTA_DAILY_LIMIT - 1);
+            qt.charge(CHAT_POLL_COST, NEXT_DAY).unwrap();
+            assert_eq!(
+                (qt.used_on(NEXT_DAY), qt.long_interval_mode(NEXT_DAY)),
+                (CHAT_POLL_COST, false)
+            );
+        }
+    }
+
+    mod refund {
+        use super::*;
+
+        #[test]
+        fn restores_same_day_charge() {
+            let mut qt = used_on_day(QUOTA_HIGH_WATER - 1);
+            qt.charge(CHAT_POLL_COST, DAY).unwrap();
+
+            qt.refund(CHAT_POLL_COST, DAY);
+
+            assert_eq!(
+                (qt.used_on(DAY), qt.long_interval_mode(DAY)),
+                (QUOTA_HIGH_WATER - 1, false)
+            );
+        }
+
+        #[test]
+        fn ignores_day_already_rolled_over() {
+            let mut qt = used_on_day(QUOTA_HIGH_WATER);
+            qt.charge(CHAT_POLL_COST, NEXT_DAY).unwrap();
+
+            qt.refund(CHAT_POLL_COST, DAY);
+
+            assert_eq!(qt.used_on(NEXT_DAY), CHAT_POLL_COST);
+        }
+
+        #[test]
+        fn floors_usage_at_zero() {
+            let mut qt = used_on_day(BROADCAST_COST);
+
+            qt.refund(CHAT_POLL_COST, DAY);
+
+            assert_eq!(qt.used_on(DAY), 0);
+        }
+    }
+
+    mod pacific_date {
+        use super::*;
+
+        #[rstest]
+        #[case::summer_before_reset(
+            utc(day(2026, Month::July, 15), 6, 59, 59),
+            day(2026, Month::July, 14)
+        )]
+        #[case::summer_at_reset(
+            utc(day(2026, Month::July, 15), 7, 0, 0),
             day(2026, Month::July, 15)
-        );
-    }
+        )]
+        #[case::summer_after_reset(
+            utc(day(2026, Month::July, 15), 7, 30, 0),
+            day(2026, Month::July, 15)
+        )]
+        #[case::winter_before_reset_in_summer_hour(
+            utc(day(2026, Month::January, 15), 7, 30, 0),
+            day(2026, Month::January, 14)
+        )]
+        #[case::winter_before_reset(
+            utc(day(2026, Month::January, 15), 7, 59, 59),
+            day(2026, Month::January, 14)
+        )]
+        #[case::winter_at_reset(
+            utc(day(2026, Month::January, 15), 8, 0, 0),
+            day(2026, Month::January, 15)
+        )]
+        #[case::spring_forward_eve_before_reset(
+            utc(day(2026, Month::March, 8), 7, 59, 59),
+            day(2026, Month::March, 7)
+        )]
+        #[case::spring_forward_eve_at_reset(
+            utc(day(2026, Month::March, 8), 8, 0, 0),
+            day(2026, Month::March, 8)
+        )]
+        #[case::spring_forward_before_switch(
+            utc(day(2026, Month::March, 8), 9, 59, 59),
+            day(2026, Month::March, 8)
+        )]
+        #[case::spring_forward_at_switch(
+            utc(day(2026, Month::March, 8), 10, 0, 0),
+            day(2026, Month::March, 8)
+        )]
+        #[case::spring_forward_next_before_reset(
+            utc(day(2026, Month::March, 9), 6, 59, 59),
+            day(2026, Month::March, 8)
+        )]
+        #[case::spring_forward_next_at_reset(
+            utc(day(2026, Month::March, 9), 7, 0, 0),
+            day(2026, Month::March, 9)
+        )]
+        #[case::fall_back_eve_before_reset(
+            utc(day(2026, Month::November, 1), 6, 59, 59),
+            day(2026, Month::October, 31)
+        )]
+        #[case::fall_back_eve_at_reset(
+            utc(day(2026, Month::November, 1), 7, 0, 0),
+            day(2026, Month::November, 1)
+        )]
+        #[case::fall_back_before_switch(
+            utc(day(2026, Month::November, 1), 8, 30, 0),
+            day(2026, Month::November, 1)
+        )]
+        #[case::fall_back_after_switch(
+            utc(day(2026, Month::November, 1), 9, 30, 0),
+            day(2026, Month::November, 1)
+        )]
+        #[case::fall_back_next_before_reset(
+            utc(day(2026, Month::November, 2), 7, 59, 59),
+            day(2026, Month::November, 1)
+        )]
+        #[case::fall_back_next_at_reset(
+            utc(day(2026, Month::November, 2), 8, 0, 0),
+            day(2026, Month::November, 2)
+        )]
+        fn follows_daylight_saving_time(#[case] at: OffsetDateTime, #[case] local: time::Date) {
+            assert_eq!(pacific_date(at), local);
+        }
 
-    #[test]
-    fn until_next_reset_counts_down_to_the_next_pacific_midnight() {
-        let cases = [
-            ((Month::July, 15, 6, 59, 59), 1),
-            ((Month::July, 15, 7, 0, 0), SECONDS_PER_DAY),
-            ((Month::July, 15, 7, 0, 1), SECONDS_PER_DAY - 1),
-            ((Month::July, 15, 19, 0, 0), SECONDS_PER_DAY / 2),
-            ((Month::January, 15, 7, 59, 59), 1),
-            ((Month::January, 15, 8, 0, 0), SECONDS_PER_DAY),
-        ];
-        for ((month, date, hour, minute, second), seconds) in cases {
-            let at = utc(day(2026, month, date), hour, minute, second);
+        #[test]
+        fn ignores_instant_offset() {
             assert_eq!(
-                until_next_reset(at),
-                std::time::Duration::from_secs(seconds),
-                "at {at}"
+                pacific_date(
+                    utc(day(2026, Month::July, 15), 22, 0, 0)
+                        .to_offset(time::UtcOffset::from_hms(3, 0, 0).unwrap())
+                ),
+                day(2026, Month::July, 15)
             );
         }
     }
 
-    #[test]
-    fn until_next_reset_spans_the_short_and_the_long_daylight_saving_day() {
-        const HOUR: u64 = 3_600;
-        let cases = [
-            ((Month::March, 8, 8, 0, 0), 23 * HOUR),
-            ((Month::March, 8, 12, 0, 0), 19 * HOUR),
-            ((Month::November, 1, 7, 0, 0), 25 * HOUR),
-            ((Month::November, 1, 10, 0, 0), 22 * HOUR),
-        ];
-        for ((month, date, hour, minute, second), seconds) in cases {
-            let at = utc(day(2026, month, date), hour, minute, second);
+    mod until_next_reset {
+        use super::*;
+
+        #[rstest]
+        #[case::summer_second_before_reset(utc(day(2026, Month::July, 15), 6, 59, 59), 1)]
+        #[case::summer_at_reset(utc(day(2026, Month::July, 15), 7, 0, 0), SECONDS_PER_DAY)]
+        #[case::summer_second_after_reset(utc(day(2026, Month::July, 15), 7, 0, 1), SECONDS_PER_DAY - 1)]
+        #[case::summer_half_day(utc(day(2026, Month::July, 15), 19, 0, 0), SECONDS_PER_DAY / 2)]
+        #[case::winter_second_before_reset(utc(day(2026, Month::January, 15), 7, 59, 59), 1)]
+        #[case::winter_at_reset(utc(day(2026, Month::January, 15), 8, 0, 0), SECONDS_PER_DAY)]
+        fn counts_down_to_next_pacific_midnight(#[case] at: OffsetDateTime, #[case] seconds: u64) {
             assert_eq!(
                 until_next_reset(at),
-                std::time::Duration::from_secs(seconds),
-                "at {at}"
+                std::time::Duration::from_secs(seconds)
+            );
+        }
+
+        #[rstest]
+        #[case::spring_forward_at_reset(utc(day(2026, Month::March, 8), 8, 0, 0), 23 * HOUR)]
+        #[case::spring_forward_noon(utc(day(2026, Month::March, 8), 12, 0, 0), 19 * HOUR)]
+        #[case::fall_back_at_reset(utc(day(2026, Month::November, 1), 7, 0, 0), 25 * HOUR)]
+        #[case::fall_back_late_morning(utc(day(2026, Month::November, 1), 10, 0, 0), 22 * HOUR)]
+        fn spans_daylight_saving_day(#[case] at: OffsetDateTime, #[case] seconds: u64) {
+            assert_eq!(
+                until_next_reset(at),
+                std::time::Duration::from_secs(seconds)
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_cloned_shared_quota_draws_on_the_same_daily_budget() {
-        let poller = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT - CHAT_POLL_COST));
-        let sender = poller.clone();
+    mod shared_quota {
+        use super::*;
 
-        sender.lock().await.charge(CHAT_POLL_COST, DAY).unwrap();
-        let result = poller.lock().await.charge(BROADCAST_COST, DAY);
+        #[tokio::test]
+        async fn clones_share_daily_budget() {
+            let poller = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT - CHAT_POLL_COST));
+            let sender = poller.clone();
 
-        assert!(
-            matches!(result, Err(PlatformError::QuotaExhausted)),
-            "a spend through one clone must exhaust the other; got {result:?}"
-        );
-    }
+            sender.lock().await.charge(CHAT_POLL_COST, DAY).unwrap();
+            let result = poller.lock().await.charge(BROADCAST_COST, DAY);
 
-    #[tokio::test]
-    async fn an_accepted_charge_notifies_change_subscribers() {
-        let quota = SharedQuota::new(used_on_day(0));
-        let changes = quota.subscribe_changes();
-
-        quota.charge(CHAT_POLL_COST, DAY).await.unwrap();
-
-        assert!(changes.has_changed().unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_refund_notifies_change_subscribers() {
-        let quota = SharedQuota::new(used_on_day(BROADCAST_COST));
-        let changes = quota.subscribe_changes();
-
-        quota.refund(CHAT_POLL_COST, DAY).await;
-
-        assert!(changes.has_changed().unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_charge_rejected_as_quota_exhausted_does_not_notify_change_subscribers() {
-        let quota = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT));
-        let changes = quota.subscribe_changes();
-
-        let result = quota.charge(BROADCAST_COST, DAY).await;
-
-        assert_eq!(
-            (
+            assert!(
                 matches!(result, Err(PlatformError::QuotaExhausted)),
-                changes.has_changed().unwrap()
-            ),
-            (true, false)
-        );
-    }
-
-    #[tokio::test]
-    async fn the_session_count_starts_at_zero_and_adds_only_accepted_charges() {
-        let quota = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT - BROADCAST_COST));
-        let counted_from_start = quota.spent_this_session();
-
-        quota.charge(BROADCAST_COST, DAY).await.unwrap();
-        let rejected = quota.charge(CHAT_POLL_COST, DAY).await;
-
-        assert_eq!(
-            (
-                counted_from_start,
-                matches!(rejected, Err(PlatformError::QuotaExhausted)),
-                quota.spent_this_session()
-            ),
-            (0, true, u64::from(BROADCAST_COST))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refund_lowers_the_session_count_and_never_below_zero() {
-        let quota = SharedQuota::new(used_on_day(0));
-        quota.charge(5, DAY).await.unwrap();
-
-        quota.refund(3, DAY).await;
-        let after_partial_refund = quota.spent_this_session();
-        quota.refund(10, DAY).await;
-
-        assert_eq!((after_partial_refund, quota.spent_this_session()), (2, 0));
-    }
-
-    #[tokio::test]
-    async fn several_charges_before_a_read_leave_a_single_pending_change() {
-        let quota = SharedQuota::new(used_on_day(0));
-        let mut changes = quota.subscribe_changes();
-        for _ in 0..3 {
-            quota.charge(CHAT_POLL_COST, DAY).await.unwrap();
+                "a spend through one clone must exhaust the other; got {result:?}"
+            );
         }
 
-        changes.changed().await.unwrap();
+        #[tokio::test]
+        async fn notifies_subscribers_on_accepted_charge() {
+            let quota = SharedQuota::new(used_on_day(0));
+            let changes = quota.subscribe_changes();
 
-        assert!(!changes.has_changed().unwrap());
+            quota.charge(CHAT_POLL_COST, DAY).await.unwrap();
+
+            assert!(changes.has_changed().unwrap());
+        }
+
+        #[tokio::test]
+        async fn notifies_subscribers_on_refund() {
+            let quota = SharedQuota::new(used_on_day(BROADCAST_COST));
+            let changes = quota.subscribe_changes();
+
+            quota.refund(CHAT_POLL_COST, DAY).await;
+
+            assert!(changes.has_changed().unwrap());
+        }
+
+        #[tokio::test]
+        async fn does_not_notify_when_charge_is_rejected() {
+            let quota = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT));
+            let changes = quota.subscribe_changes();
+
+            let result = quota.charge(BROADCAST_COST, DAY).await;
+
+            assert_eq!(
+                (
+                    matches!(result, Err(PlatformError::QuotaExhausted)),
+                    changes.has_changed().unwrap()
+                ),
+                (true, false)
+            );
+        }
+    }
+
+    mod session_count {
+        use super::*;
+
+        #[tokio::test]
+        async fn counts_only_accepted_charges() {
+            let quota = SharedQuota::new(used_on_day(QUOTA_DAILY_LIMIT - BROADCAST_COST));
+            let counted_from_start = quota.spent_this_session();
+
+            quota.charge(BROADCAST_COST, DAY).await.unwrap();
+            let rejected = quota.charge(CHAT_POLL_COST, DAY).await;
+
+            assert_eq!(
+                (
+                    counted_from_start,
+                    matches!(rejected, Err(PlatformError::QuotaExhausted)),
+                    quota.spent_this_session()
+                ),
+                (0, true, u64::from(BROADCAST_COST))
+            );
+        }
+
+        #[tokio::test]
+        async fn refund_lowers_count() {
+            let quota = SharedQuota::new(used_on_day(0));
+            quota.charge(5, DAY).await.unwrap();
+
+            quota.refund(3, DAY).await;
+
+            assert_eq!(quota.spent_this_session(), 2);
+        }
+
+        #[tokio::test]
+        async fn refund_floors_at_zero() {
+            let quota = SharedQuota::new(used_on_day(0));
+            quota.charge(5, DAY).await.unwrap();
+
+            quota.refund(10, DAY).await;
+
+            assert_eq!(quota.spent_this_session(), 0);
+        }
     }
 }

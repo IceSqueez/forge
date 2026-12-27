@@ -105,20 +105,24 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_milestone_publishes_the_member_their_note_and_the_months_as_a_cumulative_count() {
-        let stack = SupportMemberMilestoneDescriptor.build_arg_stack(&milestone_event());
-        for (name, value) in [
-            ("user_id", "UCfan"),
-            ("user_name", "LongTimeFan"),
-            ("message_text", "One year!"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn maps_milestone_payload_to_canonical_variables() {
+            let stack = SupportMemberMilestoneDescriptor.build_arg_stack(&milestone_event());
+            for (name, value) in [
+                ("user_id", "UCfan"),
+                ("user_name", "LongTimeFan"),
+                ("message_text", "One year!"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+            assert_eq!(stack.get("sub_cumulative_months"), Some(&Variant::Int(12)));
         }
-        assert_eq!(stack.get("sub_cumulative_months"), Some(&Variant::Int(12)));
     }
 }

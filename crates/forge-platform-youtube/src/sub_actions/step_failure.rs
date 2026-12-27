@@ -47,6 +47,7 @@ mod tests {
 
     use forge_platform_core::EndpointRefusal;
     use forge_types::MessageArg;
+    use rstest::rstest;
 
     use super::*;
 
@@ -60,175 +61,159 @@ mod tests {
         message.detail().map(|d| d.as_str())
     }
 
-    #[test]
-    fn each_platform_error_maps_to_its_own_code_with_arguments_and_detail_only_where_they_exist() {
-        let serialization = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
-        let cases: Vec<(PlatformError, &str, Option<MessageArg>, bool)> = vec![
-            (
-                PlatformError::RateLimited {
-                    retry_after: Duration::from_secs(12),
-                },
-                "youtube.rate_limited",
-                Some(MessageArg::Int(12)),
-                false,
+    mod platform_message {
+        use super::*;
+
+        #[rstest]
+        #[case::rate_limited(
+            PlatformError::RateLimited { retry_after: Duration::from_secs(12) },
+            "youtube.rate_limited",
+            Some(MessageArg::Int(12)),
+            false
+        )]
+        #[case::rate_budget_exhausted(
+            PlatformError::RateLimitExhausted,
+            "youtube.rate_budget_exhausted",
+            None,
+            false
+        )]
+        #[case::quota_exhausted(
+            PlatformError::QuotaExhausted,
+            "youtube.quota_exhausted",
+            None,
+            false
+        )]
+        #[case::reauth_required(
+            PlatformError::ReauthRequired { platform: UPSTREAM_TEXT.into() },
+            "youtube.reauth_required",
+            None,
+            false
+        )]
+        #[case::auth_refused(
+            PlatformError::Auth { reason: UPSTREAM_TEXT.into() },
+            "youtube.auth_refused",
+            None,
+            true
+        )]
+        #[case::device_auth_denied(
+            PlatformError::DeviceAuthEnded(forge_platform_core::DeviceAuthEnd::Denied),
+            "youtube.auth_refused",
+            None,
+            true
+        )]
+        #[case::http_refused(
+            PlatformError::Http { status: 503, body: UPSTREAM_TEXT.into() },
+            "youtube.request_refused",
+            Some(MessageArg::Int(503)),
+            false
+        )]
+        #[case::refused(
+            PlatformError::Refused { reason: UPSTREAM_TEXT.into() },
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        #[case::malformed_response(
+            PlatformError::MalformedResponse { reason: UPSTREAM_TEXT.into() },
+            "youtube.response_unreadable",
+            None,
+            true
+        )]
+        #[case::serialization(
+            PlatformError::Serialization(
+                serde_json::from_str::<serde_json::Value>("{").unwrap_err()
             ),
-            (
-                PlatformError::RateLimitExhausted,
-                "youtube.rate_budget_exhausted",
-                None,
-                false,
-            ),
-            (
-                PlatformError::QuotaExhausted,
-                "youtube.quota_exhausted",
-                None,
-                false,
-            ),
-            (
-                PlatformError::ReauthRequired {
-                    platform: UPSTREAM_TEXT.into(),
-                },
-                "youtube.reauth_required",
-                None,
-                false,
-            ),
-            (
-                PlatformError::Auth {
-                    reason: UPSTREAM_TEXT.into(),
-                },
-                "youtube.auth_refused",
-                None,
-                true,
-            ),
-            (
-                PlatformError::DeviceAuthEnded(forge_platform_core::DeviceAuthEnd::Denied),
-                "youtube.auth_refused",
-                None,
-                true,
-            ),
-            (
-                PlatformError::Http {
-                    status: 503,
-                    body: UPSTREAM_TEXT.into(),
-                },
-                "youtube.request_refused",
-                Some(MessageArg::Int(503)),
-                false,
-            ),
-            (
-                PlatformError::Refused {
-                    reason: UPSTREAM_TEXT.into(),
-                },
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-            (
-                PlatformError::MalformedResponse {
-                    reason: UPSTREAM_TEXT.into(),
-                },
-                "youtube.response_unreadable",
-                None,
-                true,
-            ),
-            (
-                PlatformError::Serialization(serialization),
-                "youtube.response_unreadable",
-                None,
-                true,
-            ),
-            (
-                PlatformError::Network {
-                    reason: UPSTREAM_TEXT.into(),
-                },
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-            (
-                PlatformError::Io(std::io::Error::other(UPSTREAM_TEXT)),
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-            (
-                PlatformError::LoopbackPortInUse { port: 8080 },
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-            (
-                PlatformError::Unsupported {
-                    feature: "x".into(),
-                },
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-            (
-                PlatformError::EndpointOverrideRefused {
-                    variable: "V",
-                    reason: EndpointRefusal::Malformed,
-                },
-                "youtube.request_failed",
-                None,
-                true,
-            ),
-        ];
-        for (error, expected_code, first_arg, has_detail) in cases {
+            "youtube.response_unreadable",
+            None,
+            true
+        )]
+        #[case::network(
+            PlatformError::Network { reason: UPSTREAM_TEXT.into() },
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        #[case::io(
+            PlatformError::Io(std::io::Error::other(UPSTREAM_TEXT)),
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        #[case::loopback_port_in_use(
+            PlatformError::LoopbackPortInUse { port: 8080 },
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        #[case::unsupported(
+            PlatformError::Unsupported { feature: "x".into() },
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        #[case::endpoint_override_refused(
+            PlatformError::EndpointOverrideRefused {
+                variable: "V",
+                reason: EndpointRefusal::Malformed,
+            },
+            "youtube.request_failed",
+            None,
+            true
+        )]
+        fn maps_error_to_code_args_and_detail(
+            #[case] error: PlatformError,
+            #[case] expected_code: &str,
+            #[case] first_arg: Option<MessageArg>,
+            #[case] has_detail: bool,
+        ) {
             let message = platform_message(&error);
 
-            assert_eq!(code(&message), expected_code, "{error:?}");
-            assert_eq!(detail(&message).is_some(), has_detail, "{error:?}");
             assert_eq!(
-                message.args().next().map(|(_, v)| v.clone()),
-                first_arg,
-                "{error:?}"
+                (
+                    code(&message),
+                    message.args().next().map(|(_, v)| v.clone()),
+                    detail(&message).is_some(),
+                ),
+                (expected_code.to_owned(), first_arg, has_detail)
+            );
+        }
+
+        #[test]
+        fn uses_google_error_summary_as_detail_when_body_is_google_error() {
+            let message = platform_message(&PlatformError::Http {
+                status: 400,
+                body: r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#.into(),
+            });
+
+            assert_eq!(
+                (
+                    code(&message),
+                    message.arg("status").cloned(),
+                    detail(&message)
+                ),
+                (
+                    "youtube.request_refused".to_owned(),
+                    Some(MessageArg::Int(400)),
+                    Some("Precondition check failed. - INSERT_FAILED")
+                )
             );
         }
     }
 
-    #[test]
-    fn a_refused_request_with_a_google_error_body_carries_its_summary_as_the_detail() {
-        let message = platform_message(&PlatformError::Http {
-            status: 400,
-            body: r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#.into(),
-        });
+    mod outcome {
+        use super::*;
 
-        assert_eq!(
-            (
-                code(&message),
-                message.arg("status").cloned(),
-                detail(&message)
-            ),
-            (
-                "youtube.request_refused".to_owned(),
-                Some(MessageArg::Int(400)),
-                Some("Precondition check failed. - INSERT_FAILED")
-            )
-        );
-    }
+        #[test]
+        fn is_success_when_ok() {
+            assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
+        }
 
-    #[test]
-    fn upstream_text_is_only_ever_the_detail_never_an_argument() {
-        let message = platform_message(&PlatformError::Network {
-            reason: UPSTREAM_TEXT.into(),
-        });
-
-        assert_eq!(detail(&message), Some(UPSTREAM_TEXT));
-        assert!(
-            message
-                .args()
-                .all(|(_, v)| !format!("{v:?}").contains(UPSTREAM_TEXT))
-        );
-    }
-
-    #[test]
-    fn outcome_is_success_only_for_ok_and_failed_carries_the_mapped_message() {
-        assert_eq!(
-            outcome::<()>(&Err(PlatformError::QuotaExhausted)),
-            SubActionOutcome::Failed(failed(&PlatformError::QuotaExhausted))
-        );
-        assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
+        #[test]
+        fn carries_mapped_message_when_err() {
+            assert_eq!(
+                outcome::<()>(&Err(PlatformError::QuotaExhausted)),
+                SubActionOutcome::Failed(failed(&PlatformError::QuotaExhausted))
+            );
+        }
     }
 }

@@ -147,6 +147,7 @@ impl SubActionRunner for UpdatePrivacyRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -191,129 +192,136 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_interpolates_privacy_template_then_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("vis".to_owned(), Variant::String("unlisted".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("%vis%"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let reqs = server.received_requests().await.unwrap();
-        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
-        assert_eq!(body["status"]["privacyStatus"], "unlisted");
-    }
-
-    #[tokio::test]
-    async fn execute_without_a_stored_privacy_status_sets_the_video_public() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
-
-        let (telemetry, _) = runner_on(&server)
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let reqs = server.received_requests().await.unwrap();
-        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
-        assert_eq!(body["status"]["privacyStatus"], "public");
-    }
-
-    #[tokio::test]
-    async fn empty_privacy_after_interpolation_fails_without_http() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner.execute(&config("%x%"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            telemetry.outcome,
-            crate::sub_actions::rejected_config(
-                &telemetry.kind,
-                forge_registry::ConfigProblem::field(
-                    crate::vocabulary::config_keys::PRIVACY_STATUS,
-                    unknown_privacy()
+        #[tokio::test]
+        async fn puts_interpolated_privacy_status() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
+                    })),
                 )
-            )
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty privacy status must not reach the transport"
-        );
+                .mount(&server)
+                .await;
+            Mock::given(method("PUT"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack =
+                ArgStack::new().set("vis".to_owned(), Variant::String("unlisted".to_owned()));
+
+            let (telemetry, _) = runner.execute(&config("%vis%"), &make_ctx(&stack)).await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let reqs = server.received_requests().await.unwrap();
+            let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
+            assert_eq!(body["status"]["privacyStatus"], "unlisted");
+        }
+
+        #[tokio::test]
+        async fn sets_public_when_privacy_status_is_missing() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
+                    })),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("PUT"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .mount(&server)
+                .await;
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let reqs = server.received_requests().await.unwrap();
+            let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
+            assert_eq!(body["status"]["privacyStatus"], "public");
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_privacy_interpolates_to_empty() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner.execute(&config("%x%"), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                telemetry.outcome,
+                crate::sub_actions::rejected_config(
+                    &telemetry.kind,
+                    forge_registry::ConfigProblem::field(
+                        crate::vocabulary::config_keys::PRIVACY_STATUS,
+                        unknown_privacy()
+                    )
+                )
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "empty privacy status must not reach the transport"
+            );
+        }
     }
 
-    #[test]
-    fn validate_config_accepts_each_offered_value_and_rejects_anything_else_listing_the_offered_choices()
-     {
-        let server_uri = "http://127.0.0.1:0".to_owned();
-        let handle = ActiveBroadcastIdHandle::new();
-        let meta = YouTubeStreamMetadata::new(
-            crate::endpoints_test_support::data_api_at(&server_uri),
-            token_source(),
-            handle,
-        );
-        let runner = UpdatePrivacyRunner::new(Arc::new(meta));
+    mod validate_config {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("public", config("public"), true),
-            ("unlisted", config("unlisted"), true),
-            ("private", config("private"), true),
-            ("off-enum value", config("hidden"), false),
-            ("empty", config(""), false),
-            ("missing key falls back to public", BTreeMap::new(), true),
-            (
-                "non-string",
-                BTreeMap::from([("privacy_status".to_owned(), Variant::Int(1))]),
-                false,
-            ),
-        ];
-        let offered_choices = Some(forge_registry::ConfigProblem::field(
-            "privacy_status",
-            ConfigReason::choices(["public", "unlisted", "private"]),
-        ));
-        for (label, cfg, ok) in cases {
-            let problem = runner
-                .validate_config(&cfg)
-                .err()
-                .map(RegistryError::into_config_problem);
-            let expected = if ok { None } else { offered_choices.clone() };
-            assert_eq!(problem, expected, "case: {label}");
+        fn validating_runner() -> UpdatePrivacyRunner {
+            let meta = YouTubeStreamMetadata::new(
+                crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),
+                token_source(),
+                ActiveBroadcastIdHandle::new(),
+            );
+            UpdatePrivacyRunner::new(Arc::new(meta))
+        }
+
+        #[rstest]
+        #[case::public(config("public"))]
+        #[case::unlisted(config("unlisted"))]
+        #[case::private(config("private"))]
+        #[case::missing_defaults_public(BTreeMap::new())]
+        fn accepts_offered_privacy_value(#[case] cfg: SubActionConfig) {
+            assert!(validating_runner().validate_config(&cfg).is_ok());
+        }
+
+        #[rstest]
+        #[case::off_enum(config("hidden"))]
+        #[case::empty(config(""))]
+        #[case::non_string(BTreeMap::from([("privacy_status".to_owned(), Variant::Int(1))]))]
+        fn lists_offered_choices_when_value_is_invalid(#[case] cfg: SubActionConfig) {
+            assert_eq!(
+                validating_runner()
+                    .validate_config(&cfg)
+                    .err()
+                    .map(RegistryError::into_config_problem),
+                Some(forge_registry::ConfigProblem::field(
+                    "privacy_status",
+                    ConfigReason::choices(["public", "unlisted", "private"]),
+                ))
+            );
         }
     }
 }

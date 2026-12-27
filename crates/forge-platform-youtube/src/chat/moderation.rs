@@ -313,9 +313,12 @@ fn ledger_failure(error: StorageError) -> PlatformError {
 
 #[cfg(test)]
 mod tests {
+
     use serde_json::json;
     use wiremock::matchers::{method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use rstest::rstest;
 
     use super::*;
     use crate::api::quota_state::{QuotaState, SharedQuota, today_pacific};
@@ -417,131 +420,6 @@ mod tests {
             .mount(server)
     }
 
-    #[tokio::test]
-    async fn ban_posts_permanent_ban_with_target_channel_id() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        moderation.ban(TARGET_CHANNEL, None).await.unwrap();
-
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(body["snippet"]["type"], "permanent");
-        assert_eq!(
-            body["snippet"]["bannedUserDetails"]["channelId"],
-            TARGET_CHANNEL
-        );
-        assert!(
-            body["snippet"].get("banDurationSeconds").is_none(),
-            "permanent ban must not carry a duration"
-        );
-    }
-
-    #[tokio::test]
-    async fn timeout_posts_temporary_ban_carrying_the_duration() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        moderation.timeout(TARGET_CHANNEL, 600, None).await.unwrap();
-
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(body["snippet"]["type"], "temporary");
-        assert_eq!(body["snippet"]["banDurationSeconds"], "600");
-    }
-
-    #[tokio::test]
-    async fn unban_deletes_the_ban_resource_recorded_by_a_prior_ban() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/bans"))
-            .and(query_param("id", BAN_RESOURCE_ID))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        moderation.ban(TARGET_CHANNEL, None).await.unwrap();
-        moderation.unban(TARGET_CHANNEL).await.unwrap();
-
-        let delete = server
-            .received_requests()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|r| r.method == wiremock::http::Method::DELETE)
-            .expect("a DELETE must reach the server");
-        assert!(
-            delete
-                .url
-                .query_pairs()
-                .any(|(k, v)| k == "id" && v == BAN_RESOURCE_ID),
-            "unban must target the recorded ban resource id"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_successful_ban_charges_the_ban_cost() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        let (moderation, quota) = moderation_on(&server);
-
-        moderation.ban(TARGET_CHANNEL, None).await.unwrap();
-
-        assert_eq!(
-            quota.lock().await.used_today,
-            BAN_COST,
-            "a successful insert must charge the documented ban cost"
-        );
-    }
-
-    #[tokio::test]
-    async fn add_moderator_inserts_with_target_channel_id_in_snippet() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param("part", "snippet"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(json!({"id": MODERATOR_RESOURCE_ID})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        moderation.add_moderator(TARGET_CHANNEL).await.unwrap();
-
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(
-            body["snippet"]["moderatorDetails"]["channelId"],
-            TARGET_CHANNEL
-        );
-    }
-
-    #[tokio::test]
-    async fn adding_a_moderator_charges_the_ban_cost() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/moderators"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(json!({"id": MODERATOR_RESOURCE_ID})),
-            )
-            .mount(&server)
-            .await;
-        let (moderation, quota) = moderation_on(&server);
-
-        moderation.add_moderator(TARGET_CHANNEL).await.unwrap();
-
-        assert_eq!(quota.lock().await.used_today, MODERATOR_COST);
-    }
-
     async fn mount_list_single_page(server: &MockServer, channel_id: &str, resource_id: &str) {
         Mock::given(method("GET"))
             .and(path("/liveChat/moderators"))
@@ -557,53 +435,172 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
-    async fn remove_moderator_deletes_the_resolved_moderator_resource_id() {
-        let server = MockServer::start().await;
-        mount_list_single_page(&server, TARGET_CHANNEL, MODERATOR_RESOURCE_ID).await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param("id", MODERATOR_RESOURCE_ID))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
-
-        let delete = server
-            .received_requests()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|r| r.method == wiremock::http::Method::DELETE)
-            .expect("a DELETE must reach the server");
-        assert!(
-            delete
-                .url
-                .query_pairs()
-                .any(|(k, v)| k == "id" && v == MODERATOR_RESOURCE_ID),
-            "delete must target the resolved moderator resource id"
-        );
+    enum Issue {
+        Ban,
+        Timeout(u32),
     }
 
-    #[tokio::test]
-    async fn remove_moderator_with_a_matching_entry_lacking_an_id_is_malformed_and_sends_no_delete()
-    {
-        for (label, entry) in [
-            (
-                "id absent",
-                json!({ "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } } }),
-            ),
-            (
-                "id empty",
-                json!({
-                    "id": "",
-                    "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } },
-                }),
-            ),
-        ] {
+    async fn issue(
+        moderation: &YouTubeModeration,
+        issue: &Issue,
+        display_name: Option<&str>,
+    ) -> Result<(), PlatformError> {
+        match issue {
+            Issue::Ban => moderation.ban(TARGET_CHANNEL, display_name).await,
+            Issue::Timeout(seconds) => {
+                moderation
+                    .timeout(TARGET_CHANNEL, *seconds, display_name)
+                    .await
+            }
+        }
+    }
+
+    mod ban {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_permanent_ban_for_target_channel() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            moderation.ban(TARGET_CHANNEL, None).await.unwrap();
+
+            let req = &server.received_requests().await.unwrap()[0];
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["snippet"]["type"], "permanent");
+            assert_eq!(
+                body["snippet"]["bannedUserDetails"]["channelId"],
+                TARGET_CHANNEL
+            );
+            assert!(
+                body["snippet"].get("banDurationSeconds").is_none(),
+                "permanent ban must not carry a duration"
+            );
+        }
+
+        #[tokio::test]
+        async fn charges_ban_cost() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let (moderation, quota) = moderation_on(&server);
+
+            moderation.ban(TARGET_CHANNEL, None).await.unwrap();
+
+            assert_eq!(
+                quota.lock().await.used_today,
+                BAN_COST,
+                "a successful insert must charge the documented ban cost"
+            );
+        }
+    }
+
+    mod timeout {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_temporary_ban_with_duration() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            moderation.timeout(TARGET_CHANNEL, 600, None).await.unwrap();
+
+            let req = &server.received_requests().await.unwrap()[0];
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["snippet"]["type"], "temporary");
+            assert_eq!(body["snippet"]["banDurationSeconds"], "600");
+        }
+    }
+
+    mod add_moderator {
+        use super::*;
+
+        #[tokio::test]
+        async fn inserts_target_channel_id() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param("part", "snippet"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"id": MODERATOR_RESOURCE_ID})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            moderation.add_moderator(TARGET_CHANNEL).await.unwrap();
+
+            let req = &server.received_requests().await.unwrap()[0];
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(
+                body["snippet"]["moderatorDetails"]["channelId"],
+                TARGET_CHANNEL
+            );
+        }
+
+        #[tokio::test]
+        async fn charges_moderator_cost() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/moderators"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"id": MODERATOR_RESOURCE_ID})),
+                )
+                .mount(&server)
+                .await;
+            let (moderation, quota) = moderation_on(&server);
+
+            moderation.add_moderator(TARGET_CHANNEL).await.unwrap();
+
+            assert_eq!(quota.lock().await.used_today, MODERATOR_COST);
+        }
+    }
+
+    mod remove_moderator {
+        use super::*;
+
+        #[tokio::test]
+        async fn deletes_resolved_resource_id() {
+            let server = MockServer::start().await;
+            mount_list_single_page(&server, TARGET_CHANNEL, MODERATOR_RESOURCE_ID).await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param("id", MODERATOR_RESOURCE_ID))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
+
+            let delete = server
+                .received_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|r| r.method == wiremock::http::Method::DELETE)
+                .expect("a DELETE must reach the server");
+            assert!(
+                delete
+                    .url
+                    .query_pairs()
+                    .any(|(k, v)| k == "id" && v == MODERATOR_RESOURCE_ID),
+                "delete must target the resolved moderator resource id"
+            );
+        }
+        #[rstest]
+        #[case::id_absent(json!({ "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } } }))]
+        #[case::id_empty(json!({
+            "id": "",
+            "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } },
+        }))]
+        #[tokio::test]
+        async fn is_malformed_without_delete_when_entry_lacks_id(#[case] entry: serde_json::Value) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/liveChat/moderators"))
@@ -622,7 +619,120 @@ mod tests {
 
             assert!(
                 matches!(err, PlatformError::MalformedResponse { .. }),
-                "{label}: {err:?}"
+                "{err:?}"
+            );
+            assert!(
+                server
+                    .received_requests()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .all(|r| r.method != wiremock::http::Method::DELETE)
+            );
+        }
+
+        #[tokio::test]
+        async fn follows_page_token_to_second_page() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param_is_missing("pageToken"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": "mod-other",
+                            "snippet": { "moderatorDetails": { "channelId": "UC-someone-else" } },
+                        }],
+                        "nextPageToken": "PAGE2",
+                    })),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param("pageToken", "PAGE2"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": MODERATOR_RESOURCE_ID,
+                            "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } },
+                        }],
+                    })),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param("id", MODERATOR_RESOURCE_ID))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
+
+            let delete = server
+                .received_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|r| r.method == wiremock::http::Method::DELETE)
+                .expect("a DELETE must reach the server");
+            assert!(
+                delete
+                    .url
+                    .query_pairs()
+                    .any(|(k, v)| k == "id" && v == MODERATOR_RESOURCE_ID),
+                "delete must target the id resolved on the paged-to second page"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_unsupported_without_delete_when_target_is_not_moderator() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param_is_missing("pageToken"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": "mod-a",
+                            "snippet": { "moderatorDetails": { "channelId": "UC-a" } },
+                        }],
+                        "nextPageToken": "PAGE2",
+                    })),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/liveChat/moderators"))
+                .and(query_param("pageToken", "PAGE2"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": "mod-b",
+                            "snippet": { "moderatorDetails": { "channelId": "UC-b" } },
+                        }],
+                    })),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/moderators"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .mount(&server)
+                .await;
+            let (moderation, _quota) = moderation_on(&server);
+
+            let err = moderation
+                .remove_moderator(TARGET_CHANNEL)
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::Unsupported { .. }),
+                "expected Unsupported, got {err:?}"
             );
             assert!(
                 server
@@ -631,179 +741,50 @@ mod tests {
                     .unwrap()
                     .iter()
                     .all(|r| r.method != wiremock::http::Method::DELETE),
-                "{label}: no DELETE may be sent"
+                "a non-moderator must not trigger a DELETE"
+            );
+        }
+
+        #[tokio::test]
+        async fn charges_list_and_delete_cost() {
+            let server = MockServer::start().await;
+            mount_list_single_page(&server, TARGET_CHANNEL, MODERATOR_RESOURCE_ID).await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/moderators"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .mount(&server)
+                .await;
+            let (moderation, quota) = moderation_on(&server);
+
+            moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
+
+            assert_eq!(
+                quota.lock().await.used_today,
+                MODERATOR_LIST_COST + MODERATOR_COST,
             );
         }
     }
 
-    #[tokio::test]
-    async fn remove_moderator_follows_page_token_to_resolve_target_on_second_page() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param_is_missing("pageToken"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": "mod-other",
-                        "snippet": { "moderatorDetails": { "channelId": "UC-someone-else" } },
-                    }],
-                    "nextPageToken": "PAGE2",
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param("pageToken", "PAGE2"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": MODERATOR_RESOURCE_ID,
-                        "snippet": { "moderatorDetails": { "channelId": TARGET_CHANNEL } },
-                    }],
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param("id", MODERATOR_RESOURCE_ID))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let (moderation, _quota) = moderation_on(&server);
+    mod issued_ban {
+        use super::*;
 
-        moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
-
-        let delete = server
-            .received_requests()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|r| r.method == wiremock::http::Method::DELETE)
-            .expect("a DELETE must reach the server");
-        assert!(
-            delete
-                .url
-                .query_pairs()
-                .any(|(k, v)| k == "id" && v == MODERATOR_RESOURCE_ID),
-            "delete must target the id resolved on the paged-to second page"
-        );
-    }
-
-    #[tokio::test]
-    async fn remove_moderator_when_target_is_not_a_moderator_fails_and_sends_no_delete() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param_is_missing("pageToken"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": "mod-a",
-                        "snippet": { "moderatorDetails": { "channelId": "UC-a" } },
-                    }],
-                    "nextPageToken": "PAGE2",
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/liveChat/moderators"))
-            .and(query_param("pageToken", "PAGE2"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": "mod-b",
-                        "snippet": { "moderatorDetails": { "channelId": "UC-b" } },
-                    }],
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/moderators"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .mount(&server)
-            .await;
-        let (moderation, _quota) = moderation_on(&server);
-
-        let err = moderation
-            .remove_moderator(TARGET_CHANNEL)
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::Unsupported { .. }),
-            "expected Unsupported, got {err:?}"
-        );
-        assert!(
-            server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .all(|r| r.method != wiremock::http::Method::DELETE),
-            "a non-moderator must not trigger a DELETE"
-        );
-    }
-
-    #[tokio::test]
-    async fn remove_moderator_charges_one_unit_per_list_page_plus_fifty_for_delete() {
-        let server = MockServer::start().await;
-        mount_list_single_page(&server, TARGET_CHANNEL, MODERATOR_RESOURCE_ID).await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/moderators"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .mount(&server)
-            .await;
-        let (moderation, quota) = moderation_on(&server);
-
-        moderation.remove_moderator(TARGET_CHANNEL).await.unwrap();
-
-        assert_eq!(
-            quota.lock().await.used_today,
-            MODERATOR_LIST_COST + MODERATOR_COST,
-        );
-    }
-
-    enum Issue {
-        Ban,
-        Timeout(u32),
-    }
-
-    async fn issue(moderation: &YouTubeModeration, issue: &Issue) -> Result<(), PlatformError> {
-        match issue {
-            Issue::Ban => moderation.ban(TARGET_CHANNEL, None).await,
-            Issue::Timeout(seconds) => moderation.timeout(TARGET_CHANNEL, *seconds, None).await,
-        }
-    }
-
-    #[tokio::test]
-    async fn issued_ban_is_recorded_with_its_ban_id_term_and_broadcaster_as_moderator() {
-        for (issued, insert_body, expected_ban_id, expected_term) in [
-            (
-                Issue::Ban,
-                json!({"id": BAN_RESOURCE_ID}),
-                Some(BAN_RESOURCE_ID),
-                None,
-            ),
-            (
-                Issue::Timeout(600),
-                json!({"id": BAN_RESOURCE_ID}),
-                Some(BAN_RESOURCE_ID),
-                Some(time::Duration::seconds(600)),
-            ),
-            (Issue::Ban, json!({"id": ""}), None, None),
-            (
-                Issue::Timeout(1),
-                json!({}),
-                None,
-                Some(time::Duration::SECOND),
-            ),
-        ] {
+        #[rstest]
+        #[case::ban(Issue::Ban, json!({"id": BAN_RESOURCE_ID}), Some(BAN_RESOURCE_ID), None)]
+        #[case::timeout(
+            Issue::Timeout(600),
+            json!({"id": BAN_RESOURCE_ID}),
+            Some(BAN_RESOURCE_ID),
+            Some(time::Duration::seconds(600))
+        )]
+        #[case::ban_without_id(Issue::Ban, json!({"id": ""}), None, None)]
+        #[case::timeout_without_id(Issue::Timeout(1), json!({}), None, Some(time::Duration::SECOND))]
+        #[tokio::test]
+        async fn records_ban_id_term_and_moderator(
+            #[case] issued: Issue,
+            #[case] insert_body: serde_json::Value,
+            #[case] expected_ban_id: Option<&str>,
+            #[case] expected_term: Option<time::Duration>,
+        ) {
             let server = MockServer::start().await;
             mount_insert_returning(&server, insert_body).await;
             let ledger = Arc::new(MemoryBanLedger::default());
@@ -811,7 +792,7 @@ mod tests {
                 moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
 
             let before = OffsetDateTime::now_utc();
-            issue(&moderation, &issued).await.unwrap();
+            issue(&moderation, &issued, None).await.unwrap();
             let after = OffsetDateTime::now_utc();
 
             let row = ledger
@@ -828,94 +809,117 @@ mod tests {
             assert_eq!(row.viewer_name, TARGET_CHANNEL);
             assert_eq!(row.reason, None);
         }
-    }
-
-    #[tokio::test]
-    async fn issued_ban_names_the_viewer_by_display_name_then_stored_name_then_channel_id() {
-        for issued in [Issue::Ban, Issue::Timeout(600)] {
-            for (stored, display_name, expected) in [
-                (false, Some("Alice"), "Alice"),
-                (false, None, TARGET_CHANNEL),
-                (true, None, "Troll"),
-                (true, Some("Alice"), "Alice"),
-            ] {
-                let server = MockServer::start().await;
-                mount_insert_ok(&server).await;
-                let ledger = Arc::new(MemoryBanLedger::default());
-                if stored {
-                    ledger.seed(stored_ban(None, BanOrigin::Observed));
-                }
-                let (moderation, _quota) =
-                    moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
-
-                match issued {
-                    Issue::Ban => moderation.ban(TARGET_CHANNEL, display_name).await,
-                    Issue::Timeout(seconds) => {
-                        moderation
-                            .timeout(TARGET_CHANNEL, seconds, display_name)
-                            .await
-                    }
-                }
-                .unwrap();
-
-                let row = ledger.stored(&target_key()).unwrap();
-                assert_eq!(
-                    (row.viewer_name.as_str(), row.origin),
-                    (expected, BanOrigin::IssuedByForge),
-                    "stored {stored}, display {display_name:?}"
-                );
+        #[rstest]
+        #[case::display_name(false, Some("Alice"), "Alice")]
+        #[case::channel_id_fallback(false, None, TARGET_CHANNEL)]
+        #[case::stored_name(true, None, "Troll")]
+        #[case::display_over_stored(true, Some("Alice"), "Alice")]
+        #[tokio::test]
+        async fn names_viewer(
+            #[values(Issue::Ban, Issue::Timeout(600))] issued: Issue,
+            #[case] stored: bool,
+            #[case] display_name: Option<&str>,
+            #[case] expected: &str,
+        ) {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            if stored {
+                ledger.seed(stored_ban(None, BanOrigin::Observed));
             }
+            let (moderation, _quota) =
+                moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
+
+            issue(&moderation, &issued, display_name).await.unwrap();
+
+            let row = ledger.stored(&target_key()).unwrap();
+            assert_eq!(
+                (row.viewer_name.as_str(), row.origin),
+                (expected, BanOrigin::IssuedByForge)
+            );
+        }
+        #[rstest]
+        #[case::upsert_fails(Some(LedgerOp::Upsert), broadcaster_source())]
+        #[case::get_fails(Some(LedgerOp::Get), broadcaster_source())]
+        #[case::signed_out(None, signed_out_broadcaster_source())]
+        #[tokio::test]
+        async fn succeeds_when_recording_fails(
+            #[values(Issue::Ban, Issue::Timeout(60))] issued: Issue,
+            #[case] ledger_failure: Option<LedgerOp>,
+            #[case] broadcaster: BroadcasterSource,
+        ) {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let ledger = Arc::new(
+                ledger_failure.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
+            );
+            let (moderation, _quota) = moderation_with(&server, ledger, broadcaster);
+
+            let outcome = issue(&moderation, &issued, None).await;
+
+            assert!(outcome.is_ok(), "{outcome:?}");
+        }
+
+        #[tokio::test]
+        async fn is_recorded_when_name_lookup_fails() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
+            let (moderation, _quota) =
+                moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
+
+            moderation.ban(TARGET_CHANNEL, None).await.unwrap();
+
+            assert_eq!(
+                ledger
+                    .stored(&target_key())
+                    .and_then(|row| row.platform_ban_id),
+                Some(BAN_RESOURCE_ID.to_owned())
+            );
         }
     }
 
-    #[tokio::test]
-    async fn issued_ban_reports_success_when_recording_it_fails() {
-        for (ledger_failure, broadcaster) in [
-            (Some(LedgerOp::Upsert), broadcaster_source()),
-            (Some(LedgerOp::Get), broadcaster_source()),
-            (None, signed_out_broadcaster_source()),
-        ] {
-            for issued in [Issue::Ban, Issue::Timeout(60)] {
-                let server = MockServer::start().await;
-                mount_insert_ok(&server).await;
-                let ledger = Arc::new(
-                    ledger_failure
-                        .map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
-                );
-                let (moderation, _quota) =
-                    moderation_with(&server, ledger, Arc::clone(&broadcaster));
+    mod unban {
+        use super::*;
 
-                let outcome = issue(&moderation, &issued).await;
+        #[tokio::test]
+        async fn deletes_ban_resource_recorded_by_prior_ban() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/bans"))
+                .and(query_param("id", BAN_RESOURCE_ID))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (moderation, _quota) = moderation_on(&server);
 
-                assert!(
-                    outcome.is_ok(),
-                    "ledger failure {ledger_failure:?} must not fail the ban: {outcome:?}"
-                );
-            }
+            moderation.ban(TARGET_CHANNEL, None).await.unwrap();
+            moderation.unban(TARGET_CHANNEL).await.unwrap();
+
+            let delete = server
+                .received_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|r| r.method == wiremock::http::Method::DELETE)
+                .expect("a DELETE must reach the server");
+            assert!(
+                delete
+                    .url
+                    .query_pairs()
+                    .any(|(k, v)| k == "id" && v == BAN_RESOURCE_ID),
+                "unban must target the recorded ban resource id"
+            );
         }
-    }
-
-    #[tokio::test]
-    async fn issued_ban_is_recorded_when_the_name_lookup_fails() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
-        let (moderation, _quota) =
-            moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
-
-        moderation.ban(TARGET_CHANNEL, None).await.unwrap();
-
-        assert_eq!(
-            ledger
-                .stored(&target_key())
-                .and_then(|row| row.platform_ban_id),
-            Some(BAN_RESOURCE_ID.to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn unban_without_a_stored_ban_id_is_refused_without_a_request_or_quota() {
-        for seeded in [None, Some(stored_ban(None, BanOrigin::Observed))] {
+        #[rstest]
+        #[case::no_row(None)]
+        #[case::observed_row(Some(stored_ban(None, BanOrigin::Observed)))]
+        #[tokio::test]
+        async fn is_refused_without_request_when_ban_id_is_missing(
+            #[case] seeded: Option<BanLedgerEntry>,
+        ) {
             let server = MockServer::start().await;
             mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
             let ledger = Arc::new(MemoryBanLedger::default());
@@ -928,44 +932,39 @@ mod tests {
 
             assert!(
                 matches!(&err, PlatformError::Unsupported { feature } if feature.contains("outside forge")),
-                "expected the issued-outside-forge refusal, got {err:?}"
+                "{err:?}"
             );
-            assert_eq!(request_count(&server).await, 0);
-            assert_eq!(quota.lock().await.used_today, 0);
+            assert_eq!(
+                (request_count(&server).await, quota.lock().await.used_today),
+                (0, 0)
+            );
         }
-    }
-
-    #[tokio::test]
-    async fn unban_lifted_or_already_gone_removes_the_ledger_row() {
-        for status in [
-            reqwest::StatusCode::OK.as_u16(),
-            reqwest::StatusCode::NO_CONTENT.as_u16(),
-            reqwest::StatusCode::NOT_FOUND.as_u16(),
-        ] {
+        #[rstest]
+        #[case::ok(reqwest::StatusCode::OK)]
+        #[case::no_content(reqwest::StatusCode::NO_CONTENT)]
+        #[case::not_found(reqwest::StatusCode::NOT_FOUND)]
+        #[tokio::test]
+        async fn removes_ledger_row_when_ban_is_lifted_or_gone(
+            #[case] status: reqwest::StatusCode,
+        ) {
             let server = MockServer::start().await;
-            mount_delete_status(&server, status).await;
+            mount_delete_status(&server, status.as_u16()).await;
             let ledger = seeded_ledger(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
             let (moderation, _quota) =
                 moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
 
             let outcome = moderation.unban(TARGET_CHANNEL).await;
 
-            assert!(outcome.is_ok(), "status {status}: {outcome:?}");
-            assert!(
-                ledger.stored(&target_key()).is_none(),
-                "status {status} must remove the row"
-            );
+            assert!(outcome.is_ok(), "{outcome:?}");
+            assert!(ledger.stored(&target_key()).is_none());
         }
-    }
-
-    #[tokio::test]
-    async fn unban_server_error_keeps_the_ledger_row_and_fails() {
-        for status in [
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-            reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16(),
-        ] {
+        #[rstest]
+        #[case::internal(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
+        #[case::unavailable(reqwest::StatusCode::SERVICE_UNAVAILABLE)]
+        #[tokio::test]
+        async fn keeps_row_and_fails_on_server_error(#[case] status: reqwest::StatusCode) {
             let server = MockServer::start().await;
-            mount_delete_status(&server, status).await;
+            mount_delete_status(&server, status.as_u16()).await;
             let ledger = seeded_ledger(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
             let (moderation, _quota) =
                 moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
@@ -973,96 +972,97 @@ mod tests {
             let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
 
             assert!(
-                matches!(err, PlatformError::Http { status: got, .. } if got == status),
-                "status {status}: {err:?}"
+                matches!(err, PlatformError::Http { status: got, .. } if got == status.as_u16()),
+                "{err:?}"
             );
             assert!(ledger.stored(&target_key()).is_some());
         }
-    }
 
-    #[tokio::test]
-    async fn unban_reports_success_when_removing_the_row_fails() {
-        let server = MockServer::start().await;
-        mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
-        let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Remove));
-        ledger.seed(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
-        let (moderation, _quota) = moderation_with(&server, ledger, broadcaster_source());
+        #[tokio::test]
+        async fn succeeds_when_row_removal_fails() {
+            let server = MockServer::start().await;
+            mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
+            let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Remove));
+            ledger.seed(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
+            let (moderation, _quota) = moderation_with(&server, ledger, broadcaster_source());
 
-        let outcome = moderation.unban(TARGET_CHANNEL).await;
+            let outcome = moderation.unban(TARGET_CHANNEL).await;
 
-        assert!(outcome.is_ok(), "{outcome:?}");
-    }
+            assert!(outcome.is_ok(), "{outcome:?}");
+        }
 
-    #[tokio::test]
-    async fn unban_ledger_lookup_failure_is_io_without_a_request_or_quota() {
-        let server = MockServer::start().await;
-        mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
-        let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
-        let (moderation, quota) = moderation_with(&server, ledger, broadcaster_source());
+        #[tokio::test]
+        async fn returns_storage_error_without_request_when_ledger_lookup_fails() {
+            let server = MockServer::start().await;
+            mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
+            let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
+            let (moderation, quota) = moderation_with(&server, ledger, broadcaster_source());
 
-        let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
+            let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
 
-        assert!(matches!(err, PlatformError::Storage { .. }), "{err:?}");
-        assert_eq!(request_count(&server).await, 0);
-        assert_eq!(quota.lock().await.used_today, 0);
-    }
+            assert!(matches!(err, PlatformError::Storage { .. }), "{err:?}");
+            assert_eq!(request_count(&server).await, 0);
+            assert_eq!(quota.lock().await.used_today, 0);
+        }
 
-    #[tokio::test]
-    async fn unban_signed_out_fails_reauth_without_a_request() {
-        let server = MockServer::start().await;
-        mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
-        let ledger = seeded_ledger(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
-        let (moderation, _quota) =
-            moderation_with(&server, ledger, signed_out_broadcaster_source());
+        #[tokio::test]
+        async fn requires_reauth_without_request_when_signed_out() {
+            let server = MockServer::start().await;
+            mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
+            let ledger = seeded_ledger(stored_ban(Some(BAN_RESOURCE_ID), BanOrigin::IssuedByForge));
+            let (moderation, _quota) =
+                moderation_with(&server, ledger, signed_out_broadcaster_source());
 
-        let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
+            let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
 
-        assert!(
-            matches!(err, PlatformError::ReauthRequired { .. }),
-            "{err:?}"
-        );
-        assert_eq!(request_count(&server).await, 0);
-    }
+            assert!(
+                matches!(err, PlatformError::ReauthRequired { .. }),
+                "{err:?}"
+            );
+            assert_eq!(request_count(&server).await, 0);
+        }
 
-    #[tokio::test]
-    async fn unban_after_switching_account_never_reads_the_previous_channel_rows() {
-        let server = MockServer::start().await;
-        mount_insert_ok(&server).await;
-        mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
-        let account = Arc::new(std::sync::Mutex::new(test_broadcaster()));
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let (moderation, _quota) = moderation_with(
-            &server,
-            Arc::clone(&ledger),
-            switchable_broadcaster_source(Arc::clone(&account)),
-        );
-        moderation.ban(TARGET_CHANNEL, None).await.unwrap();
-        *account.lock().unwrap() = YouTubeBroadcaster {
-            channel_id: "UCsecond".to_owned(),
-            channel_title: "Second".to_owned(),
-        };
+        #[tokio::test]
+        async fn ignores_previous_account_rows_after_switch() {
+            let server = MockServer::start().await;
+            mount_insert_ok(&server).await;
+            mount_delete_status(&server, reqwest::StatusCode::NO_CONTENT.as_u16()).await;
+            let account = Arc::new(std::sync::Mutex::new(test_broadcaster()));
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let (moderation, _quota) = moderation_with(
+                &server,
+                Arc::clone(&ledger),
+                switchable_broadcaster_source(Arc::clone(&account)),
+            );
+            moderation.ban(TARGET_CHANNEL, None).await.unwrap();
+            *account.lock().unwrap() = YouTubeBroadcaster {
+                channel_id: "UCsecond".to_owned(),
+                channel_title: "Second".to_owned(),
+            };
 
-        let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
+            let err = moderation.unban(TARGET_CHANNEL).await.unwrap_err();
 
-        assert!(matches!(err, PlatformError::Unsupported { .. }), "{err:?}");
-        assert!(
-            server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .all(|r| r.method != wiremock::http::Method::DELETE),
-            "the first account's ban id must not be deleted from the second account"
-        );
-        assert!(ledger.stored(&target_key()).is_some());
-    }
-
-    #[tokio::test]
-    async fn only_an_unban_of_an_already_gone_ban_is_kept_out_of_request_fail() {
-        for (status, lifted, request_fails) in [
-            (reqwest::StatusCode::NOT_FOUND, true, 0),
-            (reqwest::StatusCode::FORBIDDEN, false, 1),
-        ] {
+            assert!(matches!(err, PlatformError::Unsupported { .. }), "{err:?}");
+            assert!(
+                server
+                    .received_requests()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .all(|r| r.method != wiremock::http::Method::DELETE),
+                "the first account's ban id must not be deleted from the second account"
+            );
+            assert!(ledger.stored(&target_key()).is_some());
+        }
+        #[rstest]
+        #[case::not_found(reqwest::StatusCode::NOT_FOUND, true, 0)]
+        #[case::forbidden(reqwest::StatusCode::FORBIDDEN, false, 1)]
+        #[tokio::test]
+        async fn request_fail_is_suppressed_only_when_ban_is_already_gone(
+            #[case] status: reqwest::StatusCode,
+            #[case] lifted: bool,
+            #[case] request_fails: usize,
+        ) {
             let server = MockServer::start().await;
             mount_delete_status(&server, status.as_u16()).await;
             let bus = Arc::new(crate::endpoints_test_support::CapturingPublisher::default());
@@ -1082,8 +1082,7 @@ mod tests {
 
             assert_eq!(
                 (outcome.is_ok(), bus.of_kind("request.fail").len()),
-                (lifted, request_fails),
-                "status {status}"
+                (lifted, request_fails)
             );
         }
     }

@@ -48,51 +48,55 @@ fn moderation_over(server: &MockServer, backend: &SqliteBackend) -> YouTubeModer
     )
 }
 
-#[tokio::test]
-async fn forge_issued_ban_can_be_lifted_after_a_restart() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path(BANS_ROUTE))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({ "id": BAN_ID })),
-        )
-        .mount(&server)
-        .await;
-    Mock::given(method("DELETE"))
-        .and(path(BANS_ROUTE))
-        .and(query_param("id", BAN_ID))
-        .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let dir = tempfile::tempdir().expect("a data dir");
+mod issued_ban {
+    use super::*;
 
-    let first_run = open_backend(dir.path()).await;
-    moderation_over(&server, &first_run)
-        .ban(VIEWER, None)
-        .await
-        .unwrap();
-    first_run.shutdown().await;
-    drop(first_run);
+    #[tokio::test]
+    async fn can_be_lifted_after_restart() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(BANS_ROUTE))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "id": BAN_ID })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path(BANS_ROUTE))
+            .and(query_param("id", BAN_ID))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("a data dir");
 
-    let second_run = open_backend(dir.path()).await;
-    moderation_over(&server, &second_run)
-        .unban(VIEWER)
-        .await
-        .unwrap();
-
-    let key = BanLedgerKey {
-        platform: PlatformId::YouTube,
-        channel_id: BROADCASTER.to_owned(),
-        viewer_id: VIEWER.to_owned(),
-    };
-    assert_eq!(
-        second_run
-            .ban_ledger_repo()
-            .get(&key, OffsetDateTime::now_utc())
+        let first_run = open_backend(dir.path()).await;
+        moderation_over(&server, &first_run)
+            .ban(VIEWER, None)
             .await
-            .unwrap(),
-        None
-    );
+            .unwrap();
+        first_run.shutdown().await;
+        drop(first_run);
+
+        let second_run = open_backend(dir.path()).await;
+        moderation_over(&server, &second_run)
+            .unban(VIEWER)
+            .await
+            .unwrap();
+
+        let key = BanLedgerKey {
+            platform: PlatformId::YouTube,
+            channel_id: BROADCASTER.to_owned(),
+            viewer_id: VIEWER.to_owned(),
+        };
+        assert_eq!(
+            second_run
+                .ban_ledger_repo()
+                .get(&key, OffsetDateTime::now_utc())
+                .await
+                .unwrap(),
+            None
+        );
+    }
 }

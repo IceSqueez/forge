@@ -101,6 +101,7 @@ impl YouTubeStreamStats {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use serde_json::json;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -109,6 +110,9 @@ mod tests {
     use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
     use crate::endpoints_test_support::data_api_at;
     use forge_test_support::instant;
+
+    const ACTUAL: &str = "2026-07-24T10:00:00Z";
+    const SCHEDULED: &str = "2026-07-24T09:30:00Z";
 
     fn token_source() -> TokenSource {
         Arc::new(|| Box::pin(async { Ok("yt-stats-token".to_owned()) }))
@@ -124,134 +128,115 @@ mod tests {
         json!({ "items": [{ "liveStreamingDetails": extra }] })
     }
 
-    #[tokio::test]
-    async fn fetch_returns_unsupported_when_no_active_broadcast() {
-        let server = MockServer::start().await;
-        let err = stats_on(&server, None).fetch().await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Unsupported { .. }),
-            "expected Unsupported without a broadcast, got: {err}"
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn fetch_returns_typed_details_with_query_contract() {
+    async fn server_answering(body: serde_json::Value) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/videos"))
-            .and(query_param("part", "liveStreamingDetails"))
-            .and(query_param("id", "bc-live"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(details_body(json!({
-                    "concurrentViewers": "1234",
-                    "actualStartTime": "2026-07-24T10:00:00Z",
-                    "scheduledStartTime": "2026-07-24T09:30:00Z",
-                    "activeLiveChatId": "lc-abc"
-                }))),
-            )
-            .expect(1)
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body))
             .mount(&server)
             .await;
-
-        let details = stats_on(&server, Some("bc-live")).fetch().await.unwrap();
-        assert_eq!(
-            details,
-            YouTubeStreamDetails {
-                concurrent_viewers: 1234,
-                live_chat_id: "lc-abc".to_owned(),
-                actual_start: Some(instant("2026-07-24T10:00:00Z")),
-                scheduled_start: Some(instant("2026-07-24T09:30:00Z")),
-            }
-        );
+        server
     }
 
-    #[tokio::test]
-    async fn fetch_omits_each_start_time_independently_when_absent_or_unreadable() {
-        let actual = instant("2026-07-24T10:00:00Z");
-        let scheduled = instant("2026-07-24T09:30:00Z");
-        for (details, expected_actual, expected_scheduled, what) in [
-            (
-                json!({ "scheduledStartTime": "2026-07-24T09:30:00Z" }),
-                None,
-                Some(scheduled),
-                "upcoming broadcast without actualStartTime",
-            ),
-            (
-                json!({ "actualStartTime": "2026-07-24T10:00:00Z" }),
-                Some(actual),
-                None,
-                "unscheduled broadcast without scheduledStartTime",
-            ),
-            (json!({}), None, None, "both absent"),
-            (
-                json!({ "actualStartTime": "", "scheduledStartTime": "soon" }),
-                None,
-                None,
-                "empty and garbage text",
-            ),
-            (
-                json!({ "actualStartTime": 1_784_887_200, "scheduledStartTime": null }),
-                None,
-                None,
-                "number and null",
-            ),
-        ] {
-            let mut details = details;
-            details["activeLiveChatId"] = json!("lc-abc");
-            details["concurrentViewers"] = json!("7");
+    mod fetch {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_unsupported_without_request_when_no_active_broadcast() {
+            let server = MockServer::start().await;
+
+            let err = stats_on(&server, None).fetch().await.unwrap_err();
+
+            assert!(matches!(err, PlatformError::Unsupported { .. }), "{err}");
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn returns_typed_details_from_live_streaming_details_query() {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/videos"))
+                .and(query_param("part", "liveStreamingDetails"))
+                .and(query_param("id", "bc-live"))
                 .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK)
-                        .set_body_json(details_body(details)),
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(details_body(
+                        json!({
+                            "concurrentViewers": "1234",
+                            "actualStartTime": ACTUAL,
+                            "scheduledStartTime": SCHEDULED,
+                            "activeLiveChatId": "lc-abc"
+                        }),
+                    )),
                 )
+                .expect(1)
                 .mount(&server)
                 .await;
 
-            let details = stats_on(&server, Some("bc")).fetch().await.unwrap();
-            assert_eq!(details.actual_start, expected_actual, "{what}");
-            assert_eq!(details.scheduled_start, expected_scheduled, "{what}");
-            assert_eq!(details.live_chat_id, "lc-abc", "{what}");
-            assert_eq!(details.concurrent_viewers, 7, "{what}");
+            let details = stats_on(&server, Some("bc-live")).fetch().await.unwrap();
+
+            assert_eq!(
+                details,
+                YouTubeStreamDetails {
+                    concurrent_viewers: 1234,
+                    live_chat_id: "lc-abc".to_owned(),
+                    actual_start: Some(instant(ACTUAL)),
+                    scheduled_start: Some(instant(SCHEDULED)),
+                }
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn fetch_defaults_concurrent_viewers_to_zero_when_absent() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(details_body(json!({
-                    "actualStartTime": "2026-07-24T10:00:00Z"
-                }))),
-            )
-            .mount(&server)
-            .await;
+        #[rstest]
+        #[case::upcoming_without_actual(json!({ "scheduledStartTime": SCHEDULED }), None, Some(SCHEDULED))]
+        #[case::unscheduled_without_scheduled(json!({ "actualStartTime": ACTUAL }), Some(ACTUAL), None)]
+        #[case::both_absent(json!({}), None, None)]
+        #[case::empty_and_garbage(
+            json!({ "actualStartTime": "", "scheduledStartTime": "soon" }),
+            None,
+            None
+        )]
+        #[case::number_and_null(
+            json!({ "actualStartTime": 1_784_887_200, "scheduledStartTime": null }),
+            None,
+            None
+        )]
+        #[tokio::test]
+        async fn omits_unreadable_start_time(
+            #[case] mut details: serde_json::Value,
+            #[case] expected_actual: Option<&str>,
+            #[case] expected_scheduled: Option<&str>,
+        ) {
+            details["activeLiveChatId"] = json!("lc-abc");
+            details["concurrentViewers"] = json!("7");
+            let server = server_answering(details_body(details)).await;
 
-        let details = stats_on(&server, Some("bc")).fetch().await.unwrap();
-        assert_eq!(details.concurrent_viewers, 0);
-        assert_eq!(details.live_chat_id, "");
-    }
+            let details = stats_on(&server, Some("bc")).fetch().await.unwrap();
 
-    #[tokio::test]
-    async fn fetch_returns_unsupported_when_details_missing() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(json!({ "items": [] })),
-            )
-            .mount(&server)
-            .await;
+            let expected: (Option<OffsetDateTime>, Option<OffsetDateTime>) = (
+                expected_actual.map(instant),
+                expected_scheduled.map(instant),
+            );
+            assert_eq!((details.actual_start, details.scheduled_start), expected);
+        }
 
-        let err = stats_on(&server, Some("bc")).fetch().await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Unsupported { .. }),
-            "missing liveStreamingDetails must map to Unsupported, got: {err}"
-        );
+        #[tokio::test]
+        async fn defaults_viewers_to_zero_and_chat_id_to_empty_when_absent() {
+            let server = server_answering(details_body(json!({ "actualStartTime": ACTUAL }))).await;
+
+            let details = stats_on(&server, Some("bc")).fetch().await.unwrap();
+
+            assert_eq!(
+                (details.concurrent_viewers, details.live_chat_id.as_str()),
+                (0, "")
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_unsupported_when_details_are_missing() {
+            let server = server_answering(json!({ "items": [] })).await;
+
+            let err = stats_on(&server, Some("bc")).fetch().await.unwrap_err();
+
+            assert!(matches!(err, PlatformError::Unsupported { .. }), "{err}");
+        }
     }
 }

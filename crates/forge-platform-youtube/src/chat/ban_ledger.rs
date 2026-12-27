@@ -76,12 +76,16 @@ fn non_empty_str<'a>(object: &'a Value, field: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+
     use serde_json::json;
+
+    use rstest::rstest;
 
     use super::*;
 
     const BROADCASTER: &str = "UCbroadcaster";
     const PUBLISHED_AT: &str = "2026-10-06T18:30:00Z";
+    const BANNED_USER: &str = "/snippet/userBannedDetails/bannedUserDetails";
 
     fn now() -> OffsetDateTime {
         OffsetDateTime::parse("2026-10-06T20:00:00Z", &Rfc3339).unwrap()
@@ -125,155 +129,128 @@ mod tests {
         item
     }
 
-    #[test]
-    fn observed_permanent_ban_becomes_an_observed_row_without_a_ban_id() {
-        let entry = observed_ban(&ban_item(), BROADCASTER, now()).unwrap();
+    mod observed_ban {
+        use super::*;
 
-        assert_eq!(
-            entry,
-            BanLedgerEntry {
-                key: ban_ledger_key(BROADCASTER, "UCviewer"),
-                viewer_name: "Troll".to_owned(),
-                reason: None,
-                moderator: Some("ModAlice".to_owned()),
-                banned_at: published_at(),
-                expires_at: None,
-                platform_ban_id: None,
-                origin: BanOrigin::Observed,
-            }
-        );
-    }
+        #[test]
+        fn maps_permanent_ban_to_observed_row() {
+            let entry = observed_ban(&ban_item(), BROADCASTER, now()).unwrap();
 
-    #[test]
-    fn observed_ban_is_skipped_without_a_viewer_or_a_broadcaster() {
-        let banned_user = "/snippet/userBannedDetails/bannedUserDetails";
-        for (item, broadcaster) in [
-            (
-                with(ban_item(), &format!("{banned_user}/channelId"), json!("")),
-                BROADCASTER,
-            ),
-            (
-                with(ban_item(), &format!("{banned_user}/channelId"), json!(null)),
-                BROADCASTER,
-            ),
-            (
-                with(ban_item(), banned_user, json!({"displayName": "Troll"})),
-                BROADCASTER,
-            ),
-            (
-                with(ban_item(), "/snippet/userBannedDetails", json!(null)),
-                BROADCASTER,
-            ),
-            (ban_item(), ""),
-        ] {
-            assert!(
-                observed_ban(&item, broadcaster, now()).is_none(),
-                "expected skip for {item} on broadcaster {broadcaster:?}"
+            assert_eq!(
+                entry,
+                BanLedgerEntry {
+                    key: ban_ledger_key(BROADCASTER, "UCviewer"),
+                    viewer_name: "Troll".to_owned(),
+                    reason: None,
+                    moderator: Some("ModAlice".to_owned()),
+                    banned_at: published_at(),
+                    expires_at: None,
+                    platform_ban_id: None,
+                    origin: BanOrigin::Observed,
+                }
             );
         }
-    }
-
-    #[test]
-    fn observed_ban_name_falls_back_to_the_viewer_channel_id() {
-        let display_name = "/snippet/userBannedDetails/bannedUserDetails/displayName";
-        for missing in [json!(""), json!(null)] {
-            let item = with(ban_item(), display_name, missing);
+        #[rstest]
+        #[case::empty_viewer_id(with(ban_item(), &format!("{BANNED_USER}/channelId"), json!("")), BROADCASTER)]
+        #[case::null_viewer_id(with(ban_item(), &format!("{BANNED_USER}/channelId"), json!(null)), BROADCASTER)]
+        #[case::missing_viewer_id(with(ban_item(), BANNED_USER, json!({"displayName": "Troll"})), BROADCASTER)]
+        #[case::missing_details(with(ban_item(), "/snippet/userBannedDetails", json!(null)), BROADCASTER)]
+        #[case::empty_broadcaster(ban_item(), "")]
+        fn is_skipped_without_viewer_or_broadcaster(
+            #[case] item: Value,
+            #[case] broadcaster: &str,
+        ) {
+            assert!(observed_ban(&item, broadcaster, now()).is_none());
+        }
+        #[rstest]
+        #[case::empty(json!(""))]
+        #[case::null(json!(null))]
+        fn name_falls_back_to_viewer_channel_id(#[case] missing: Value) {
+            let item = with(ban_item(), &format!("{BANNED_USER}/displayName"), missing);
 
             let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
 
             assert_eq!(entry.viewer_name, "UCviewer");
         }
-    }
-
-    #[test]
-    fn observed_ban_without_an_author_has_no_moderator() {
-        for author in [
-            json!(null),
-            json!({"channelId": "UCmod"}),
-            json!({"displayName": ""}),
-        ] {
+        #[rstest]
+        #[case::null(json!(null))]
+        #[case::no_name(json!({"channelId": "UCmod"}))]
+        #[case::blank_name(json!({"displayName": ""}))]
+        fn has_no_moderator_when_author_is_missing(#[case] author: Value) {
             let item = with(ban_item(), "/authorDetails", author);
 
             let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
 
             assert_eq!(entry.moderator, None);
         }
-    }
-
-    #[test]
-    fn observed_ban_time_falls_back_to_now_when_published_at_is_unusable() {
-        for published in [
-            json!(""),
-            json!(null),
-            json!("yesterday"),
-            json!(1_790_000_000),
-        ] {
-            let item = with(ban_item(), "/snippet/publishedAt", published.clone());
+        #[rstest]
+        #[case::empty(json!(""))]
+        #[case::null(json!(null))]
+        #[case::text(json!("yesterday"))]
+        #[case::number(json!(1_790_000_000))]
+        fn time_falls_back_to_now_when_published_at_is_unusable(#[case] published: Value) {
+            let item = with(ban_item(), "/snippet/publishedAt", published);
 
             let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
 
-            assert_eq!(entry.banned_at, now(), "publishedAt {published}");
+            assert_eq!(entry.banned_at, now());
         }
-    }
-
-    #[test]
-    fn observed_temporary_ban_expires_its_duration_after_publication() {
-        for (ban_type, duration) in [
-            ("temporary", json!(600)),
-            ("temporary", json!("600")),
-            ("TEMPORARY", json!(600)),
-        ] {
-            let item = details(ban_item(), ban_type, Some(duration.clone()));
+        #[rstest]
+        #[case::integer("temporary", json!(600))]
+        #[case::numeric_text("temporary", json!("600"))]
+        #[case::uppercase_type("TEMPORARY", json!(600))]
+        fn temporary_expires_duration_after_publication(
+            #[case] ban_type: &str,
+            #[case] duration: Value,
+        ) {
+            let item = details(ban_item(), ban_type, Some(duration));
 
             let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
 
             assert_eq!(
                 entry.expires_at,
-                Some(published_at() + Duration::seconds(600)),
-                "{ban_type} {duration}"
+                Some(published_at() + Duration::seconds(600))
             );
+        }
+        #[rstest]
+        #[case::missing(None)]
+        #[case::null(Some(json!(null)))]
+        #[case::empty(Some(json!("")))]
+        #[case::text(Some(json!("ten minutes")))]
+        #[case::negative(Some(json!(-5)))]
+        #[case::fractional(Some(json!(1.5)))]
+        fn temporary_without_usable_duration_is_skipped(#[case] duration: Option<Value>) {
+            let item = details(ban_item(), "temporary", duration);
+
+            assert!(observed_ban(&item, BROADCASTER, now()).is_none());
+        }
+
+        #[test]
+        fn permanent_ignores_duration() {
+            let item = details(ban_item(), "permanent", Some(json!(600)));
+
+            let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
+
+            assert_eq!(entry.expires_at, None);
         }
     }
 
-    #[test]
-    fn observed_temporary_ban_without_a_usable_duration_is_skipped() {
-        for duration in [
-            None,
-            Some(json!(null)),
-            Some(json!("")),
-            Some(json!("ten minutes")),
-            Some(json!(-5)),
-            Some(json!(1.5)),
-        ] {
-            let item = details(ban_item(), "temporary", duration.clone());
+    mod expiry_after {
+        use super::*;
 
-            assert!(
-                observed_ban(&item, BROADCASTER, now()).is_none(),
-                "duration {duration:?}"
-            );
+        #[rstest]
+        #[case::zero(0, Some(now()))]
+        #[case::ten_minutes(600, Some(now() + Duration::seconds(600)))]
+        fn adds_term(#[case] seconds: u64, #[case] expected: Option<OffsetDateTime>) {
+            assert_eq!(expiry_after(now(), seconds), expected);
         }
-    }
 
-    #[test]
-    fn observed_permanent_ban_ignores_a_duration() {
-        let item = details(ban_item(), "permanent", Some(json!(600)));
-
-        let entry = observed_ban(&item, BROADCASTER, now()).unwrap();
-
-        assert_eq!(entry.expires_at, None);
-    }
-
-    #[test]
-    fn expiry_after_adds_the_term_and_rejects_overflow() {
-        let max_seconds = u64::try_from(i64::MAX).unwrap();
-        for (seconds, expected) in [
-            (0, Some(now())),
-            (600, Some(now() + Duration::seconds(600))),
-            (max_seconds, None),
-            (max_seconds + 1, None),
-            (u64::MAX, None),
-        ] {
-            assert_eq!(expiry_after(now(), seconds), expected, "{seconds} seconds");
+        #[rstest]
+        #[case::i64_max(u64::try_from(i64::MAX).unwrap())]
+        #[case::i64_max_plus_one(u64::try_from(i64::MAX).unwrap() + 1)]
+        #[case::u64_max(u64::MAX)]
+        fn rejects_overflow(#[case] seconds: u64) {
+            assert_eq!(expiry_after(now(), seconds), None);
         }
     }
 }

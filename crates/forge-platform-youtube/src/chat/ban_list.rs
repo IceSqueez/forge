@@ -107,11 +107,14 @@ impl BanListSource for YouTubeIntegrationBundle {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use forge_storage::credentials::MockCredentialsRepo;
     use forge_storage::{BanLedgerKey, BanLedgerRepo, BanOrigin};
     use time::Duration;
+
+    use rstest::rstest;
 
     use super::*;
     use crate::account::credentials_manager::YouTubeCredentialsManager;
@@ -176,71 +179,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn list_bans_offers_unban_only_for_rows_holding_a_ban_id() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let issued = row(BROADCASTER, "UCissued", None, Some("ban-1"));
-        let observed = row(BROADCASTER, "UCobserved", Some(Duration::hours(1)), None);
-        ledger.seed(issued.clone());
-        ledger.seed(observed.clone());
-        ledger.seed(row("UCotherchannel", "UCelsewhere", None, Some("ban-2")));
-        let bundle = bundle_over(BROADCASTER, ledger);
-
-        let BanListOutcome::Page(page) = bundle.list_bans(None).await else {
-            panic!("expected a page");
-        };
-
-        let mut entries = page.entries;
-        entries.sort_by(|a, b| a.viewer_id.cmp(&b.viewer_id));
-        assert_eq!(
-            entries,
-            [
-                BanEntry {
-                    viewer_id: "UCissued".to_owned(),
-                    name: "name-UCissued".to_owned(),
-                    reason: None,
-                    moderator: Some("ModAlice".to_owned()),
-                    created_at: Some(issued.banned_at),
-                    duration: BanDuration::Permanent,
-                    unban: UnbanAbility::Allowed,
-                },
-                BanEntry {
-                    viewer_id: "UCobserved".to_owned(),
-                    name: "name-UCobserved".to_owned(),
-                    reason: None,
-                    moderator: Some("ModAlice".to_owned()),
-                    created_at: Some(observed.banned_at),
-                    duration: BanDuration::Until(observed.expires_at.unwrap()),
-                    unban: UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-                },
-            ]
-        );
-        assert_eq!(page.next, None);
-    }
-
-    #[tokio::test]
-    async fn list_bans_is_unavailable_without_a_channel_or_a_readable_ledger() {
-        for (broadcaster, failing, expected) in [
-            ("", None, BanListUnavailable::NotConnected),
-            (
-                BROADCASTER,
-                Some(LedgerOp::List),
-                BanListUnavailable::Transport,
-            ),
-        ] {
-            let ledger = Arc::new(
-                failing.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
-            );
-            ledger.seed(row("", "UCviewer", None, Some("ban-1")));
-            let bundle = bundle_over(broadcaster, ledger);
-
-            assert_eq!(
-                bundle.list_bans(None).await,
-                BanListOutcome::Unavailable(expected)
-            );
-        }
-    }
-
     fn viewer_ids(raw: &[&str]) -> Vec<String> {
         raw.iter().map(|id| (*id).to_owned()).collect()
     }
@@ -255,70 +193,137 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn restriction_status_reports_only_active_rows_of_this_channel() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        ledger.seed(row(BROADCASTER, "UCactive", None, Some("ban-1")));
-        ledger.seed(row(
-            BROADCASTER,
-            "UCexpired",
-            Some(Duration::hours(-1)),
-            Some("ban-2"),
-        ));
-        ledger.seed(row("UCotherchannel", "UCelsewhere", None, Some("ban-3")));
-        let bundle = bundle_over(BROADCASTER, ledger);
+    mod list_bans {
+        use super::*;
 
-        let outcome = bundle
-            .restriction_status(&viewer_ids(&[
-                "UCexpired",
-                "UCelsewhere",
-                "UCunknown",
-                "UCactive",
-            ]))
-            .await;
+        #[tokio::test]
+        async fn allows_unban_only_when_row_holds_ban_id() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let issued = row(BROADCASTER, "UCissued", None, Some("ban-1"));
+            let observed = row(BROADCASTER, "UCobserved", Some(Duration::hours(1)), None);
+            ledger.seed(issued.clone());
+            ledger.seed(observed.clone());
+            ledger.seed(row("UCotherchannel", "UCelsewhere", None, Some("ban-2")));
+            let bundle = bundle_over(BROADCASTER, ledger);
 
-        assert_eq!(restricted_ids(outcome), ["UCactive"]);
+            let BanListOutcome::Page(page) = bundle.list_bans(None).await else {
+                panic!("expected a page");
+            };
+
+            let mut entries = page.entries;
+            entries.sort_by(|a, b| a.viewer_id.cmp(&b.viewer_id));
+            assert_eq!(
+                entries,
+                [
+                    BanEntry {
+                        viewer_id: "UCissued".to_owned(),
+                        name: "name-UCissued".to_owned(),
+                        reason: None,
+                        moderator: Some("ModAlice".to_owned()),
+                        created_at: Some(issued.banned_at),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    },
+                    BanEntry {
+                        viewer_id: "UCobserved".to_owned(),
+                        name: "name-UCobserved".to_owned(),
+                        reason: None,
+                        moderator: Some("ModAlice".to_owned()),
+                        created_at: Some(observed.banned_at),
+                        duration: BanDuration::Until(observed.expires_at.unwrap()),
+                        unban: UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+                    },
+                ]
+            );
+            assert_eq!(page.next, None);
+        }
+        #[rstest]
+        #[case::not_connected("", None, BanListUnavailable::NotConnected)]
+        #[case::ledger_unreadable(BROADCASTER, Some(LedgerOp::List), BanListUnavailable::Transport)]
+        #[tokio::test]
+        async fn is_unavailable(
+            #[case] broadcaster: &str,
+            #[case] failing: Option<LedgerOp>,
+            #[case] expected: BanListUnavailable,
+        ) {
+            let ledger = Arc::new(
+                failing.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
+            );
+            ledger.seed(row("", "UCviewer", None, Some("ban-1")));
+            let bundle = bundle_over(broadcaster, ledger);
+
+            assert_eq!(
+                bundle.list_bans(None).await,
+                BanListOutcome::Unavailable(expected)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn restriction_status_offers_unban_only_for_rows_holding_a_ban_id() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let observed = row(BROADCASTER, "UCobserved", Some(Duration::hours(1)), None);
-        ledger.seed(row(BROADCASTER, "UCissued", None, Some("ban-1")));
-        ledger.seed(observed.clone());
-        let bundle = bundle_over(BROADCASTER, ledger);
+    mod restriction_status {
+        use super::*;
 
-        let outcome = bundle
-            .restriction_status(&viewer_ids(&["UCissued", "UCobserved"]))
-            .await;
-
-        assert_eq!(
-            outcome,
-            RestrictionStatusOutcome::Restricted(vec![
-                ViewerRestriction {
-                    viewer_id: "UCissued".to_owned(),
-                    duration: BanDuration::Permanent,
-                    unban: UnbanAbility::Allowed,
-                },
-                ViewerRestriction {
-                    viewer_id: "UCobserved".to_owned(),
-                    duration: BanDuration::Until(observed.expires_at.unwrap()),
-                    unban: UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-                },
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn restriction_status_is_unavailable_without_a_channel_or_a_readable_ledger() {
-        for (broadcaster, failing, expected) in [
-            ("", None, BanListUnavailable::NotConnected),
-            (
+        #[tokio::test]
+        async fn reports_only_active_rows_of_channel() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            ledger.seed(row(BROADCASTER, "UCactive", None, Some("ban-1")));
+            ledger.seed(row(
                 BROADCASTER,
-                Some(LedgerOp::Get),
-                BanListUnavailable::Transport,
-            ),
-        ] {
+                "UCexpired",
+                Some(Duration::hours(-1)),
+                Some("ban-2"),
+            ));
+            ledger.seed(row("UCotherchannel", "UCelsewhere", None, Some("ban-3")));
+            let bundle = bundle_over(BROADCASTER, ledger);
+
+            let outcome = bundle
+                .restriction_status(&viewer_ids(&[
+                    "UCexpired",
+                    "UCelsewhere",
+                    "UCunknown",
+                    "UCactive",
+                ]))
+                .await;
+
+            assert_eq!(restricted_ids(outcome), ["UCactive"]);
+        }
+
+        #[tokio::test]
+        async fn allows_unban_only_when_row_holds_ban_id() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let observed = row(BROADCASTER, "UCobserved", Some(Duration::hours(1)), None);
+            ledger.seed(row(BROADCASTER, "UCissued", None, Some("ban-1")));
+            ledger.seed(observed.clone());
+            let bundle = bundle_over(BROADCASTER, ledger);
+
+            let outcome = bundle
+                .restriction_status(&viewer_ids(&["UCissued", "UCobserved"]))
+                .await;
+
+            assert_eq!(
+                outcome,
+                RestrictionStatusOutcome::Restricted(vec![
+                    ViewerRestriction {
+                        viewer_id: "UCissued".to_owned(),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    },
+                    ViewerRestriction {
+                        viewer_id: "UCobserved".to_owned(),
+                        duration: BanDuration::Until(observed.expires_at.unwrap()),
+                        unban: UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+                    },
+                ])
+            );
+        }
+        #[rstest]
+        #[case::not_connected("", None, BanListUnavailable::NotConnected)]
+        #[case::ledger_unreadable(BROADCASTER, Some(LedgerOp::Get), BanListUnavailable::Transport)]
+        #[tokio::test]
+        async fn is_unavailable(
+            #[case] broadcaster: &str,
+            #[case] failing: Option<LedgerOp>,
+            #[case] expected: BanListUnavailable,
+        ) {
             let ledger = Arc::new(
                 failing.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
             );
@@ -327,23 +332,22 @@ mod tests {
 
             assert_eq!(
                 bundle.restriction_status(&viewer_ids(&["UCviewer"])).await,
-                RestrictionStatusOutcome::Unavailable(expected),
-                "{broadcaster:?}"
+                RestrictionStatusOutcome::Unavailable(expected)
             );
         }
-    }
+        #[rstest]
+        #[case::repeated(&["UCactive", "UCactive"], "UCactive")]
+        #[case::padded(&[" UCpadded ", ""], "UCpadded")]
+        #[tokio::test]
+        async fn deduplicates_ids(#[case] asked: &[&str], #[case] expected: &str) {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            ledger.seed(row(BROADCASTER, "UCactive", None, Some("ban-1")));
+            ledger.seed(row(BROADCASTER, "UCpadded", None, Some("ban-2")));
+            let bundle = bundle_over(BROADCASTER, ledger);
 
-    #[tokio::test]
-    async fn restriction_status_answers_once_for_an_id_asked_twice_or_padded() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        ledger.seed(row(BROADCASTER, "UCactive", None, Some("ban-1")));
-        ledger.seed(row(BROADCASTER, "UCpadded", None, Some("ban-2")));
-        let bundle = bundle_over(BROADCASTER, ledger);
+            let outcome = bundle.restriction_status(&viewer_ids(asked)).await;
 
-        let outcome = bundle
-            .restriction_status(&viewer_ids(&["UCactive", "UCactive", " UCpadded ", ""]))
-            .await;
-
-        assert_eq!(restricted_ids(outcome), ["UCactive", "UCpadded"]);
+            assert_eq!(restricted_ids(outcome), [expected]);
+        }
     }
 }

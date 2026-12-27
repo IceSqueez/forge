@@ -160,6 +160,7 @@ fn ban_type(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
     use serde_json::json;
 
     fn ban_event(payload: serde_json::Value) -> Event {
@@ -175,7 +176,7 @@ mod tests {
         cfg
     }
 
-    fn a_five_minute_timeout() -> Event {
+    fn five_minute_timeout() -> Event {
         ban_event(json!({
             "target_user": { "display_name": "Troll", "channel_id": "UCtarget" },
             "moderator": { "channel_id": "UCmod", "display_name": "ModName" },
@@ -184,57 +185,66 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn a_ban_publishes_the_banned_user_as_the_principal_and_the_moderator_in_its_own_block() {
-        let stack = ChannelUserBannedDescriptor.build_arg_stack(&a_five_minute_timeout());
-        for (name, value) in [
-            ("user_id", "UCtarget"),
-            ("user_name", "Troll"),
-            ("moderator_id", "UCmod"),
-            ("moderator_name", "ModName"),
-            ("ban.type", "temporary"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_target_as_principal_and_moderator_block() {
+            let stack = ChannelUserBannedDescriptor.build_arg_stack(&five_minute_timeout());
+            for (name, value) in [
+                ("user_id", "UCtarget"),
+                ("user_name", "Troll"),
+                ("moderator_id", "UCmod"),
+                ("moderator_name", "ModName"),
+                ("ban.type", "temporary"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+            assert_eq!(stack.get("ban.duration_seconds"), Some(&Variant::Int(300)));
         }
-        assert_eq!(stack.get("ban.duration_seconds"), Some(&Variant::Int(300)));
+
+        #[test]
+        fn defaults_to_permanent_with_empty_actors_when_payload_is_empty() {
+            let stack = ChannelUserBannedDescriptor.build_arg_stack(&ban_event(json!({})));
+            assert_eq!(
+                stack.get("ban.type"),
+                Some(&Variant::String("permanent".to_owned()))
+            );
+            assert_eq!(stack.get("ban.duration_seconds"), Some(&Variant::Int(0)));
+            for name in ["user_id", "user_name", "moderator_id", "moderator_name"] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(String::new())),
+                    "'{name}'"
+                );
+            }
+        }
     }
 
-    #[test]
-    fn a_ban_the_wire_attributes_to_nobody_reads_as_permanent_by_an_empty_moderator() {
-        let stack = ChannelUserBannedDescriptor.build_arg_stack(&ban_event(json!({})));
-        assert_eq!(
-            stack.get("ban.type"),
-            Some(&Variant::String("permanent".to_owned()))
-        );
-        assert_eq!(stack.get("ban.duration_seconds"), Some(&Variant::Int(0)));
-        for name in ["user_id", "user_name", "moderator_id", "moderator_name"] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
-            );
-        }
-    }
+    mod ban_type_filter {
+        use super::*;
 
-    #[test]
-    fn a_ban_type_filter_admits_only_the_type_it_names() {
-        for (filter, wire_type, expected) in [
-            (Some("permanent"), Some("permanent"), true),
-            (Some("permanent"), Some("temporary"), false),
-            (Some("permanent"), None, true),
-            (Some("temporary"), Some("temporary"), true),
-            (Some("temporary"), Some("permanent"), false),
-            (Some("temporary"), None, false),
-            (Some("any"), Some("permanent"), true),
-            (Some("any"), Some("temporary"), true),
-            (Some("any"), None, true),
-            (None, Some("temporary"), true),
-            (None, None, true),
-        ] {
+        #[rstest]
+        #[case::permanent_matches_permanent(Some("permanent"), Some("permanent"), true)]
+        #[case::permanent_rejects_temporary(Some("permanent"), Some("temporary"), false)]
+        #[case::permanent_accepts_missing_type(Some("permanent"), None, true)]
+        #[case::temporary_matches_temporary(Some("temporary"), Some("temporary"), true)]
+        #[case::temporary_rejects_permanent(Some("temporary"), Some("permanent"), false)]
+        #[case::temporary_rejects_missing_type(Some("temporary"), None, false)]
+        #[case::any_accepts_permanent(Some("any"), Some("permanent"), true)]
+        #[case::any_accepts_temporary(Some("any"), Some("temporary"), true)]
+        #[case::any_accepts_missing_type(Some("any"), None, true)]
+        #[case::unset_accepts_temporary(None, Some("temporary"), true)]
+        #[case::unset_accepts_missing_type(None, None, true)]
+        fn admits_matching_type(
+            #[case] filter: Option<&str>,
+            #[case] wire_type: Option<&str>,
+            #[case] expected: bool,
+        ) {
             let cfg = filter.map_or_else(TriggerConfig::new, filter_config);
             let event = wire_type.map_or_else(
                 || ban_event(json!({})),
@@ -242,8 +252,7 @@ mod tests {
             );
             assert_eq!(
                 ChannelUserBannedDescriptor.matches_trigger(&cfg, &event),
-                expected,
-                "filter {filter:?} wire type {wire_type:?}"
+                expected
             );
         }
     }

@@ -96,12 +96,15 @@ fn content_type_for(path: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use serde_json::json;
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use rstest::rstest;
 
     use super::*;
     use crate::api::quota_state::SharedQuota;
@@ -154,164 +157,180 @@ mod tests {
         (thumb, quota)
     }
 
-    #[test]
-    fn content_type_maps_by_extension() {
-        for (input, expected) in [
-            ("photo.png", Some("image/png")),
-            ("PHOTO.PNG", Some("image/png")),
-            ("shot.jpg", Some("image/jpeg")),
-            ("shot.jpeg", Some("image/jpeg")),
-            ("shot.JPG", Some("image/jpeg")),
-            ("noext", None),
-            ("anim.gif", None),
-        ] {
-            assert_eq!(content_type_for(input), expected, "path: {input}");
+    mod content_type_for {
+        use super::*;
+
+        #[rstest]
+        #[case::png("photo.png", Some("image/png"))]
+        #[case::upper_png("PHOTO.PNG", Some("image/png"))]
+        #[case::jpg("shot.jpg", Some("image/jpeg"))]
+        #[case::jpeg("shot.jpeg", Some("image/jpeg"))]
+        #[case::upper_jpg("shot.JPG", Some("image/jpeg"))]
+        #[case::no_extension("noext", None)]
+        #[case::gif("anim.gif", None)]
+        fn maps_extension(#[case] input: &str, #[case] expected: Option<&str>) {
+            assert_eq!(content_type_for(input), expected);
         }
     }
 
-    #[tokio::test]
-    async fn set_is_refused_when_no_active_broadcast() {
-        let server = MockServer::start().await;
-        let (thumb, _quota) = thumbnail_on(&server, None);
-        let img = TempImage::new("t.png", b"\x89PNG\r\n");
+    mod set {
+        use super::*;
 
-        let err = thumb.set(img.as_str()).await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Refused { .. }),
-            "expected a refusal without a broadcast, got: {err}"
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "no broadcast must short-circuit before any upload"
-        );
+        #[tokio::test]
+        async fn is_refused_without_upload_when_no_active_broadcast() {
+            let server = MockServer::start().await;
+            let (thumb, _quota) = thumbnail_on(&server, None);
+            let img = TempImage::new("t.png", b"\x89PNG\r\n");
+
+            let err = thumb.set(img.as_str()).await.unwrap_err();
+            assert!(
+                matches!(err, PlatformError::Refused { .. }),
+                "expected a refusal without a broadcast, got: {err}"
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "no broadcast must short-circuit before any upload"
+            );
+        }
+
+        #[tokio::test]
+        async fn uploads_media_with_content_type_and_charges_quota() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/thumbnails/set"))
+                .and(query_param("videoId", "vid-123"))
+                .and(query_param("uploadType", "media"))
+                .and(header("Content-Type", "image/png"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "youtube#thumbnailSetResponse"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let (thumb, quota) = thumbnail_on(&server, Some("vid-123"));
+            let img = TempImage::new("up.png", b"png-bytes-here");
+
+            thumb.set(img.as_str()).await.unwrap();
+
+            assert_eq!(used_today(&quota).await, THUMBNAIL_SET_COST);
+        }
+
+        #[tokio::test]
+        async fn refuses_file_one_byte_over_cap_without_upload() {
+            let server = MockServer::start().await;
+            let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
+            let img = TempImage::new("big.png", &vec![0u8; (MAX_THUMBNAIL_BYTES + 1) as usize]);
+
+            let err = thumb.set(img.as_str()).await.unwrap_err();
+            assert!(
+                matches!(err, PlatformError::Refused { .. }),
+                "over-cap file must be refused, got: {err}"
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "over-cap file must not reach the upload endpoint"
+            );
+        }
+
+        #[tokio::test]
+        async fn accepts_file_exactly_at_cap() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/thumbnails/set"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
+            let img = TempImage::new("cap.png", &vec![0u8; MAX_THUMBNAIL_BYTES as usize]);
+
+            thumb.set(img.as_str()).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_without_upload_when_file_is_missing() {
+            let server = MockServer::start().await;
+            let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
+            let missing = format!(
+                "{}/forge_yt_thumb_definitely_absent_{}.png",
+                std::env::temp_dir().display(),
+                std::process::id()
+            );
+
+            let err = thumb.set(&missing).await.unwrap_err();
+            assert!(
+                matches!(err, PlatformError::Io(_)),
+                "missing file must surface as Io, got: {err}"
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "unreadable file must short-circuit before upload"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_unsupported_extension_before_reading_file() {
+            let server = MockServer::start().await;
+            let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
+            let absent = format!(
+                "{}/forge_yt_thumb_absent_{}.gif",
+                std::env::temp_dir().display(),
+                std::process::id()
+            );
+
+            let err = thumb.set(&absent).await.unwrap_err();
+            assert!(
+                matches!(err, PlatformError::Refused { .. }),
+                "bad extension must be refused before any file access, got: {err}"
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn refuses_oversized_file_from_metadata() {
+            const SPARSE_LEN: u64 = 256 * 1024 * 1024;
+            let server = MockServer::start().await;
+            let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
+            let img = TempImage::new("sparse.png", b"");
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&img.0)
+                .unwrap()
+                .set_len(SPARSE_LEN)
+                .unwrap();
+
+            let err = thumb.set(img.as_str()).await.unwrap_err();
+            assert!(
+                matches!(err, PlatformError::Refused { .. }),
+                "oversized file must be refused, got: {err}"
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn set_uploads_with_media_type_content_type_and_charges_quota() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/thumbnails/set"))
-            .and(query_param("videoId", "vid-123"))
-            .and(query_param("uploadType", "media"))
-            .and(header("Content-Type", "image/png"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(json!({"kind": "youtube#thumbnailSetResponse"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod expanded_home {
+        use super::*;
 
-        let (thumb, quota) = thumbnail_on(&server, Some("vid-123"));
-        let img = TempImage::new("up.png", b"png-bytes-here");
+        #[test]
+        fn expands_leading_tilde_slash() {
+            let home = std::env::home_dir().expect("the test host has a home directory");
 
-        thumb.set(img.as_str()).await.unwrap();
+            assert_eq!(expanded_home("~/art/thumb.png"), home.join("art/thumb.png"));
+        }
 
-        assert_eq!(used_today(&quota).await, THUMBNAIL_SET_COST);
-    }
-
-    #[tokio::test]
-    async fn set_rejects_file_one_byte_over_cap_without_uploading() {
-        let server = MockServer::start().await;
-        let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
-        let img = TempImage::new("big.png", &vec![0u8; (MAX_THUMBNAIL_BYTES + 1) as usize]);
-
-        let err = thumb.set(img.as_str()).await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Refused { .. }),
-            "over-cap file must be refused, got: {err}"
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "over-cap file must not reach the upload endpoint"
-        );
-    }
-
-    #[tokio::test]
-    async fn set_accepts_file_exactly_at_cap() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/thumbnails/set"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
-        let img = TempImage::new("cap.png", &vec![0u8; MAX_THUMBNAIL_BYTES as usize]);
-
-        thumb.set(img.as_str()).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn set_returns_io_error_for_missing_file_before_any_upload() {
-        let server = MockServer::start().await;
-        let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
-        let missing = format!(
-            "{}/forge_yt_thumb_definitely_absent_{}.png",
-            std::env::temp_dir().display(),
-            std::process::id()
-        );
-
-        let err = thumb.set(&missing).await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Io(_)),
-            "missing file must surface as Io, got: {err}"
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "unreadable file must short-circuit before upload"
-        );
-    }
-
-    #[tokio::test]
-    async fn set_refuses_unsupported_extension_before_reading_the_file() {
-        let server = MockServer::start().await;
-        let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
-        let absent = format!(
-            "{}/forge_yt_thumb_absent_{}.gif",
-            std::env::temp_dir().display(),
-            std::process::id()
-        );
-
-        let err = thumb.set(&absent).await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Refused { .. }),
-            "bad extension must be refused before any file access, got: {err}"
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn set_refuses_oversized_file_from_metadata_alone() {
-        const SPARSE_LEN: u64 = 256 * 1024 * 1024;
-        let server = MockServer::start().await;
-        let (thumb, _quota) = thumbnail_on(&server, Some("vid"));
-        let img = TempImage::new("sparse.png", b"");
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&img.0)
-            .unwrap()
-            .set_len(SPARSE_LEN)
-            .unwrap();
-
-        let err = thumb.set(img.as_str()).await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::Refused { .. }),
-            "oversized file must be refused, got: {err}"
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn only_a_leading_home_prefix_is_expanded() {
-        let home = std::env::home_dir().expect("the test host has a home directory");
-
-        assert_eq!(expanded_home("~/art/thumb.png"), home.join("art/thumb.png"));
-        for literal in ["/art/thumb.png", "art/~/thumb.png", "~other/thumb.png", "~"] {
-            assert_eq!(expanded_home(literal), PathBuf::from(literal), "{literal}");
+        #[rstest]
+        #[case::absolute("/art/thumb.png")]
+        #[case::inner_tilde("art/~/thumb.png")]
+        #[case::tilde_user("~other/thumb.png")]
+        #[case::bare_tilde("~")]
+        fn keeps_path_literal(#[case] literal: &str) {
+            assert_eq!(expanded_home(literal), PathBuf::from(literal));
         }
     }
 }

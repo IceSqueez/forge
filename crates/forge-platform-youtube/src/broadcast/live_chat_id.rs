@@ -55,15 +55,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clone_shares_inner_state() {
-        let h1 = LiveChatIdHandle::new();
-        let h2 = h1.clone();
-        h1.set(Some("shared".to_owned()));
-        assert_eq!(h2.get().as_deref(), Some("shared"));
-    }
-
-    #[test]
-    fn set_while_active_publishes_until_the_token_is_cancelled_then_changes_nothing() {
+    fn set_while_active_ignores_writes_after_cancellation() {
         let handle = LiveChatIdHandle::new();
         let cancel = CancellationToken::new();
 

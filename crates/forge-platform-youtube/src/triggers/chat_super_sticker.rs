@@ -123,21 +123,25 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_super_sticker_publishes_its_sender_the_sticker_and_the_money_it_carries() {
-        let stack = SupportSuperStickerDescriptor.build_arg_stack(&super_sticker_event());
-        for (name, value) in [
-            ("user_id", "UCsticker"),
-            ("user_name", "StickerFan"),
-            ("sticker_id", "sticker_abc_123"),
-            ("currency", "EUR"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn maps_super_sticker_payload_to_canonical_variables() {
+            let stack = SupportSuperStickerDescriptor.build_arg_stack(&super_sticker_event());
+            for (name, value) in [
+                ("user_id", "UCsticker"),
+                ("user_name", "StickerFan"),
+                ("sticker_id", "sticker_abc_123"),
+                ("currency", "EUR"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+            assert_eq!(stack.get("amount_micros"), Some(&Variant::Int(2_000_000)));
         }
-        assert_eq!(stack.get("amount_micros"), Some(&Variant::Int(2_000_000)));
     }
 }

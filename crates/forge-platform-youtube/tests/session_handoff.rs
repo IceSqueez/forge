@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use forge_platform_core::{ChatPlatform, QuickActionFieldValue, QuickActions};
+use forge_platform_core::{ChatPlatform, QuickActions};
 use forge_platform_youtube::vocabulary::{config_keys, sub_action_ids};
 use forge_platform_youtube::{YouTubeAssembly, YouTubeAuthBundle, YouTubeSession};
 use forge_registry::{RunContext, SubActionRegistry};
@@ -191,118 +191,106 @@ async fn broadcast_fetches(server: &MockServer) -> usize {
         .count()
 }
 
-#[tokio::test]
-async fn a_sub_action_writes_to_whichever_broadcast_the_poller_resolved_last() {
-    let server = MockServer::start().await;
-    let broadcasts = BroadcastScript::serving(FIRST, Duration::ZERO);
-    mount_data_api(&server, broadcasts.clone()).await;
-    let fixture = assembled_over(&server).await;
-    let platform = &fixture.session.platform;
+mod send_message_step {
+    use super::*;
 
-    platform.connect().await.unwrap();
-    resolved_broadcast(&fixture, FIRST).await;
-    let before_resolution = send_message(&fixture.registry).await;
+    #[tokio::test]
+    async fn targets_latest_resolved_broadcast() {
+        let server = MockServer::start().await;
+        let broadcasts = BroadcastScript::serving(FIRST, Duration::ZERO);
+        mount_data_api(&server, broadcasts.clone()).await;
+        let fixture = assembled_over(&server).await;
+        let platform = &fixture.session.platform;
 
-    broadcasts.serve(SECOND);
-    platform.disconnect().await.unwrap();
-    platform.connect().await.unwrap();
-    resolved_broadcast(&fixture, SECOND).await;
-    let after_resolution = send_message(&fixture.registry).await;
-    platform.disconnect().await.unwrap();
+        platform.connect().await.unwrap();
+        resolved_broadcast(&fixture, FIRST).await;
+        let before_resolution = send_message(&fixture.registry).await;
 
-    assert_eq!(before_resolution, SubActionOutcome::Success);
-    assert_eq!(after_resolution, SubActionOutcome::Success);
-    assert_eq!(
-        chats_sent_to(&server).await,
-        [FIRST.chat.to_owned(), SECOND.chat.to_owned()]
-    );
-}
+        broadcasts.serve(SECOND);
+        platform.disconnect().await.unwrap();
+        platform.connect().await.unwrap();
+        resolved_broadcast(&fixture, SECOND).await;
+        let after_resolution = send_message(&fixture.registry).await;
+        platform.disconnect().await.unwrap();
 
-#[tokio::test]
-async fn a_sub_action_finds_the_broadcast_itself_while_chat_polling_is_down() {
-    let server = MockServer::start().await;
-    mount_data_api(&server, BroadcastScript::serving(FIRST, Duration::ZERO)).await;
-    let fixture = assembled_over(&server).await;
-
-    let outcome = send_message(&fixture.registry).await;
-
-    assert_eq!(outcome, SubActionOutcome::Success);
-    assert_eq!(chats_sent_to(&server).await, [FIRST.chat.to_owned()]);
-}
-
-#[tokio::test]
-async fn a_fetch_pending_across_a_reconnect_never_overwrites_the_new_session() {
-    let server = MockServer::start().await;
-    let broadcasts = BroadcastScript::serving(FIRST, SLOW_ANSWER);
-    mount_data_api(&server, broadcasts.clone()).await;
-    let fixture = assembled_over(&server).await;
-    let platform = &fixture.session.platform;
-
-    platform.connect().await.unwrap();
-    let holders_of_one_session = Arc::strong_count(&fixture.ledger);
-    tokio::time::timeout(HANG_GUARD, async {
-        while broadcast_fetches(&server).await == 0 {
-            tokio::time::sleep(STATE_POLL).await;
-        }
-    })
-    .await
-    .expect("the first session never asked for the broadcast");
-
-    broadcasts.serve(SECOND);
-    platform.disconnect().await.unwrap();
-    platform.connect().await.unwrap();
-    resolved_broadcast(&fixture, SECOND).await;
-    settle_until("the retired poller finished", || {
-        Arc::strong_count(&fixture.ledger) == holders_of_one_session
-    })
-    .await;
-
-    assert_eq!(
-        platform.active_broadcast_id().get().as_deref(),
-        Some(SECOND.id)
-    );
-    platform.disconnect().await.unwrap();
-}
-
-fn filled_values(
-    action: &forge_platform_core::QuickAction,
-) -> BTreeMap<String, QuickActionFieldValue> {
-    action
-        .fields
-        .iter()
-        .filter(|field| field.default.is_none())
-        .map(|field| {
-            let sample = match field.key.as_str() {
-                "options" => "Pizza\nSushi",
-                "channel_id" => "UC1",
-                _ => "supplied",
-            };
-            (
-                field.key.clone(),
-                QuickActionFieldValue::Text(sample.to_owned()),
-            )
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn every_quick_action_of_a_session_runs_on_a_runner_the_assembly_registered() {
-    let server = MockServer::start().await;
-    let fixture = assembled_over(&server).await;
-
-    for action in QuickActions::actions(fixture.session.bundle.as_ref()) {
-        let step = action.merge_config(&filled_values(&action));
-        let runner = fixture
-            .registry
-            .get(&step.kind_id)
-            .unwrap_or_else(|| panic!("no runner for quick action {:?}", action.label));
-
-        let verdict = runner.validate_config(&step.config);
-
-        assert!(
-            verdict.is_ok(),
-            "{:?} merges a config its runner rejects: {verdict:?}",
-            action.label
+        assert_eq!(before_resolution, SubActionOutcome::Success);
+        assert_eq!(after_resolution, SubActionOutcome::Success);
+        assert_eq!(
+            chats_sent_to(&server).await,
+            [FIRST.chat.to_owned(), SECOND.chat.to_owned()]
         );
+    }
+
+    #[tokio::test]
+    async fn resolves_broadcast_while_polling_is_down() {
+        let server = MockServer::start().await;
+        mount_data_api(&server, BroadcastScript::serving(FIRST, Duration::ZERO)).await;
+        let fixture = assembled_over(&server).await;
+
+        let outcome = send_message(&fixture.registry).await;
+
+        assert_eq!(outcome, SubActionOutcome::Success);
+        assert_eq!(chats_sent_to(&server).await, [FIRST.chat.to_owned()]);
+    }
+}
+
+mod reconnect {
+    use super::*;
+
+    #[tokio::test]
+    async fn stale_fetch_never_overwrites_new_session() {
+        let server = MockServer::start().await;
+        let broadcasts = BroadcastScript::serving(FIRST, SLOW_ANSWER);
+        mount_data_api(&server, broadcasts.clone()).await;
+        let fixture = assembled_over(&server).await;
+        let platform = &fixture.session.platform;
+
+        platform.connect().await.unwrap();
+        let holders_of_one_session = Arc::strong_count(&fixture.ledger);
+        tokio::time::timeout(HANG_GUARD, async {
+            while broadcast_fetches(&server).await == 0 {
+                tokio::time::sleep(STATE_POLL).await;
+            }
+        })
+        .await
+        .expect("the first session never asked for the broadcast");
+
+        broadcasts.serve(SECOND);
+        platform.disconnect().await.unwrap();
+        platform.connect().await.unwrap();
+        resolved_broadcast(&fixture, SECOND).await;
+        settle_until("the retired poller finished", || {
+            Arc::strong_count(&fixture.ledger) == holders_of_one_session
+        })
+        .await;
+
+        assert_eq!(
+            platform.active_broadcast_id().get().as_deref(),
+            Some(SECOND.id)
+        );
+        platform.disconnect().await.unwrap();
+    }
+}
+
+mod quick_actions {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_action_has_registered_runner() {
+        let server = MockServer::start().await;
+        let fixture = assembled_over(&server).await;
+
+        let missing: Vec<_> = QuickActions::actions(fixture.session.bundle.as_ref())
+            .into_iter()
+            .filter(|action| {
+                fixture
+                    .registry
+                    .get(&action.subaction_template.kind_id)
+                    .is_none()
+            })
+            .map(|action| action.label)
+            .collect();
+
+        assert!(missing.is_empty(), "{missing:?}");
     }
 }

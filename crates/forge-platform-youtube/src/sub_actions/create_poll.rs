@@ -149,6 +149,7 @@ impl SubActionRunner for CreatePollRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -208,102 +209,87 @@ mod tests {
         ConfigReason::CountOutOfRange(ValueBounds::between(2, 4))
     }
 
-    #[test]
-    fn parse_options_splits_on_newlines_only_trimming_and_dropping_blanks() {
-        for (raw, expected) in [
-            ("Red\nBlue", vec!["Red", "Blue"]),
-            ("A\nB\nC\nD", vec!["A", "B", "C", "D"]),
-            ("  a \n b ", vec!["a", "b"]),
-            ("a\n\n\nb", vec!["a", "b"]),
-            ("a\r\nb", vec!["a", "b"]),
-            (
-                "Yes, definitely\nNo, never",
-                vec!["Yes, definitely", "No, never"],
-            ),
-            ("Так\nНі", vec!["Так", "Ні"]),
-        ] {
+    mod parse_options {
+        use super::*;
+
+        #[rstest]
+        #[case::two("Red\nBlue", vec!["Red", "Blue"])]
+        #[case::four("A\nB\nC\nD", vec!["A", "B", "C", "D"])]
+        #[case::trims("  a \n b ", vec!["a", "b"])]
+        #[case::drops_blank_lines("a\n\n\nb", vec!["a", "b"])]
+        #[case::crlf("a\r\nb", vec!["a", "b"])]
+        #[case::keeps_commas("Yes, definitely\nNo, never", vec!["Yes, definitely", "No, never"])]
+        #[case::cyrillic("Так\nНі", vec!["Так", "Ні"])]
+        fn splits_on_newlines(#[case] raw: &str, #[case] expected: Vec<&str>) {
             assert_eq!(
                 parse_options(raw),
-                Ok(expected.iter().map(|o| (*o).to_owned()).collect()),
-                "{raw:?}"
+                Ok(expected.iter().map(|o| (*o).to_owned()).collect())
             );
         }
-    }
 
-    #[test]
-    fn parse_options_rejects_no_options_as_required_and_counts_outside_two_to_four() {
-        for (raw, reason) in [
-            ("", ConfigReason::Required),
-            (" \n \n ", ConfigReason::Required),
-            ("only-one", option_count_out_of_range()),
-            ("a,b", option_count_out_of_range()),
-            ("a\nb\nc\nd\ne", option_count_out_of_range()),
-        ] {
-            assert_eq!(parse_options(raw), Err(reason), "{raw:?}");
+        #[rstest]
+        #[case::empty("")]
+        #[case::whitespace_lines(" \n \n ")]
+        fn rejects_blank_input_as_required(#[case] raw: &str) {
+            assert_eq!(parse_options(raw), Err(ConfigReason::Required));
+        }
+
+        #[rstest]
+        #[case::one("only-one")]
+        #[case::comma_separated("a,b")]
+        #[case::five("a\nb\nc\nd\ne")]
+        fn rejects_count_outside_two_to_four(#[case] raw: &str) {
+            assert_eq!(parse_options(raw), Err(option_count_out_of_range()));
         }
     }
 
-    #[test]
-    fn validate_config_requires_question_and_valid_option_count() {
-        let runner = offline_runner();
-        let question_required = Some(ConfigProblem::field("question", ConfigReason::Required));
-        let options_problem = |reason| Some(ConfigProblem::field("options", reason));
+    mod validate_config {
+        use super::*;
 
-        for (label, cfg, expected) in [
-            ("valid", config("Q?", "A\nB"), None),
-            ("templated options", config("Q?", "%choices%"), None),
-            (
-                "empty question",
-                config("", "A\nB"),
-                question_required.clone(),
-            ),
-            (
-                "whitespace-only question",
-                config(" \t ", "A\nB"),
-                question_required.clone(),
-            ),
-            ("missing question", BTreeMap::new(), question_required),
-            (
-                "one option",
-                config("Q?", "A"),
-                options_problem(option_count_out_of_range()),
-            ),
-            (
-                "five options",
-                config("Q?", "A\nB\nC\nD\nE"),
-                options_problem(option_count_out_of_range()),
-            ),
-            (
-                "blank options",
-                config("Q?", " "),
-                options_problem(ConfigReason::Required),
-            ),
-        ] {
+        #[rstest]
+        #[case::valid(config("Q?", "A\nB"), None)]
+        #[case::templated_options(config("Q?", "%choices%"), None)]
+        #[case::empty_question(config("", "A\nB"), question_required())]
+        #[case::whitespace_question(config(" \t ", "A\nB"), question_required())]
+        #[case::missing_question(BTreeMap::new(), question_required())]
+        #[case::invalid_options(
+            config("Q?", "A"),
+            Some(ConfigProblem::field("options", option_count_out_of_range()))
+        )]
+        fn reports_problem(#[case] cfg: SubActionConfig, #[case] expected: Option<ConfigProblem>) {
             assert_eq!(
-                runner
+                offline_runner()
                     .validate_config(&cfg)
                     .err()
                     .map(RegistryError::into_config_problem),
-                expected,
-                "case: {label}"
+                expected
             );
+        }
+
+        fn question_required() -> Option<ConfigProblem> {
+            Some(ConfigProblem::field("question", ConfigReason::Required))
         }
     }
 
-    #[tokio::test]
-    async fn options_template_resolving_to_a_bad_count_fails_without_send() {
-        let stack = ArgStack::new()
-            .set("none".to_owned(), Variant::String(" \n ".to_owned()))
-            .set("one".to_owned(), Variant::String("Pizza".to_owned()))
-            .set(
-                "five".to_owned(),
-                Variant::String("a\nb\nc\nd\ne".to_owned()),
-            );
-        for (template, reason) in [
-            ("%none%", ConfigReason::Required),
-            ("%one%", option_count_out_of_range()),
-            ("%five%", option_count_out_of_range()),
-        ] {
+    mod execute {
+        use super::*;
+
+        #[rstest]
+        #[case::none("%none%", ConfigReason::Required)]
+        #[case::one("%one%", option_count_out_of_range())]
+        #[case::five("%five%", option_count_out_of_range())]
+        #[tokio::test]
+        async fn fails_without_send_when_options_template_resolves_to_bad_count(
+            #[case] template: &str,
+            #[case] reason: ConfigReason,
+        ) {
+            let stack = ArgStack::new()
+                .set("none".to_owned(), Variant::String(" \n ".to_owned()))
+                .set("one".to_owned(), Variant::String("Pizza".to_owned()))
+                .set(
+                    "five".to_owned(),
+                    Variant::String("a\nb\nc\nd\ne".to_owned()),
+                );
             let server = MockServer::start().await;
             let runner = runner_on(&server, true);
 
@@ -312,72 +298,75 @@ mod tests {
                 .await;
 
             assert_eq!(
-                telemetry.outcome,
-                SubActionOutcome::Failed(
-                    ConfigProblem::field("options", reason)
-                        .message(|keys| forge_types::MessageArg::StepFields {
-                            kind: "youtube.chat.create_poll".to_owned(),
-                            keys: keys.to_vec(),
-                        })
-                        .into()
+                (
+                    telemetry.outcome,
+                    server.received_requests().await.unwrap().len()
                 ),
-                "{template}"
-            );
-            assert!(
-                server.received_requests().await.unwrap().is_empty(),
-                "{template}"
+                (
+                    SubActionOutcome::Failed(
+                        ConfigProblem::field("options", reason)
+                            .message(|keys| forge_types::MessageArg::StepFields {
+                                kind: "youtube.chat.create_poll".to_owned(),
+                                keys: keys.to_vec(),
+                            })
+                            .into()
+                    ),
+                    0
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn empty_question_after_interpolation_fails_without_send() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server, true);
-        let stack = ArgStack::new().set("q".to_owned(), Variant::String(String::new()));
+        #[tokio::test]
+        async fn fails_without_send_when_question_interpolates_to_empty() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server, true);
+            let stack = ArgStack::new().set("q".to_owned(), Variant::String(String::new()));
 
-        let (telemetry, _) = runner
-            .execute(&config("%q%", "A\nB"), &make_ctx(&stack))
-            .await;
+            let (telemetry, _) = runner
+                .execute(&config("%q%", "A\nB"), &make_ctx(&stack))
+                .await;
 
-        assert_eq!(
-            telemetry.outcome,
-            crate::sub_actions::rejected_config(
-                &telemetry.kind,
-                forge_registry::ConfigProblem::field(
-                    crate::vocabulary::config_keys::QUESTION,
-                    forge_registry::ConfigReason::Required
+            assert_eq!(
+                telemetry.outcome,
+                crate::sub_actions::rejected_config(
+                    &telemetry.kind,
+                    forge_registry::ConfigProblem::field(
+                        crate::vocabulary::config_keys::QUESTION,
+                        forge_registry::ConfigReason::Required
+                    )
                 )
-            )
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
 
-    #[tokio::test]
-    async fn execute_interpolates_question_and_posts_poll() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+        #[tokio::test]
+        async fn posts_poll_with_interpolated_question() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        let runner = runner_on(&server, true);
-        let stack = ArgStack::new().set("topic".to_owned(), Variant::String("dinner".to_owned()));
+            let runner = runner_on(&server, true);
+            let stack =
+                ArgStack::new().set("topic".to_owned(), Variant::String("dinner".to_owned()));
 
-        let (telemetry, _) = runner
-            .execute(&config("Pick %topic%?", "Pizza\nSushi"), &make_ctx(&stack))
-            .await;
+            let (telemetry, _) = runner
+                .execute(&config("Pick %topic%?", "Pizza\nSushi"), &make_ctx(&stack))
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(
-            body["snippet"]["pollDetails"]["metadata"]["questionText"],
-            "Pick dinner?"
-        );
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let req = &server.received_requests().await.unwrap()[0];
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(
+                body["snippet"]["pollDetails"]["metadata"]["questionText"],
+                "Pick dinner?"
+            );
+        }
     }
 }

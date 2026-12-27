@@ -51,6 +51,7 @@ impl PollHealthTracker {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use std::sync::Mutex;
 
     use super::*;
@@ -79,68 +80,72 @@ mod tests {
         (0..count).map(|_| Poll::Fail).collect()
     }
 
-    #[test]
-    fn loss_is_reported_exactly_at_the_consecutive_failure_threshold() {
-        for (count, expected) in [
-            (CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1, vec![]),
-            (
-                CONSECUTIVE_POLL_FAILURES_FOR_LOSS,
-                vec![PollLinkHealth::Lost],
-            ),
-        ] {
+    mod loss {
+        use super::*;
+
+        #[rstest]
+        #[case::below_threshold(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1, vec![])]
+        #[case::at_threshold(CONSECUTIVE_POLL_FAILURES_FOR_LOSS, vec![PollLinkHealth::Lost])]
+        fn is_reported_at_failure_threshold(
+            #[case] count: u32,
+            #[case] expected: Vec<PollLinkHealth>,
+        ) {
+            assert_eq!(reports_after(&failures(count)), expected);
+        }
+
+        #[test]
+        fn is_reported_once_past_threshold() {
+            let reports = reports_after(&failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS * 2));
+            assert_eq!(reports, [PollLinkHealth::Lost]);
+        }
+
+        #[test]
+        fn needs_full_new_streak_after_recovery() {
+            let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS);
+            polls.push(Poll::Ok);
+            polls.extend(failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1));
             assert_eq!(
-                reports_after(&failures(count)),
-                expected,
-                "{count} failures"
+                reports_after(&polls),
+                [PollLinkHealth::Lost, PollLinkHealth::Healthy]
             );
         }
     }
 
-    #[test]
-    fn failures_past_the_threshold_report_the_loss_once() {
-        let reports = reports_after(&failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS * 2));
-        assert_eq!(reports, [PollLinkHealth::Lost]);
+    mod failure_count {
+        use super::*;
+
+        #[test]
+        fn restarts_on_success_before_threshold() {
+            let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1);
+            polls.push(Poll::Ok);
+            polls.extend(failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1));
+            assert_eq!(reports_after(&polls), [PollLinkHealth::Healthy]);
+        }
     }
 
-    #[test]
-    fn success_before_the_threshold_restarts_the_failure_count() {
-        let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1);
-        polls.push(Poll::Ok);
-        polls.extend(failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1));
-        assert_eq!(reports_after(&polls), [PollLinkHealth::Healthy]);
+    mod recovery {
+        use super::*;
+
+        #[test]
+        fn is_reported_once_on_first_success_after_loss() {
+            let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS);
+            polls.extend([Poll::Ok, Poll::Ok]);
+            assert_eq!(
+                reports_after(&polls),
+                [PollLinkHealth::Lost, PollLinkHealth::Healthy]
+            );
+        }
     }
 
-    #[test]
-    fn first_success_after_a_loss_reports_recovery_once() {
-        let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS);
-        polls.extend([Poll::Ok, Poll::Ok]);
-        assert_eq!(
-            reports_after(&polls),
-            [PollLinkHealth::Lost, PollLinkHealth::Healthy]
-        );
-    }
+    mod healthy {
+        use super::*;
 
-    #[test]
-    fn the_first_success_confirms_the_link_once_and_later_successes_report_nothing() {
-        assert_eq!(
-            reports_after(&[Poll::Ok, Poll::Ok, Poll::Ok]),
-            [PollLinkHealth::Healthy]
-        );
-    }
-
-    #[test]
-    fn failures_before_any_success_report_nothing_until_the_threshold() {
-        assert!(reports_after(&failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1)).is_empty());
-    }
-
-    #[test]
-    fn link_recovered_from_a_loss_needs_a_full_new_streak_to_be_lost_again() {
-        let mut polls = failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS);
-        polls.push(Poll::Ok);
-        polls.extend(failures(CONSECUTIVE_POLL_FAILURES_FOR_LOSS - 1));
-        assert_eq!(
-            reports_after(&polls),
-            [PollLinkHealth::Lost, PollLinkHealth::Healthy]
-        );
+        #[test]
+        fn is_reported_once_on_first_success() {
+            assert_eq!(
+                reports_after(&[Poll::Ok, Poll::Ok, Poll::Ok]),
+                [PollLinkHealth::Healthy]
+            );
+        }
     }
 }

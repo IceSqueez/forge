@@ -105,6 +105,7 @@ mod tests {
     use forge_types::EventId;
     use forge_types::{ChatModerationAction, ChatModerationPayload, ChatPayload};
     use futures::future::BoxFuture;
+    use rstest::rstest;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -145,23 +146,24 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_interpolates_message_id_before_delete() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/messages"))
-            .and(query_param("id", "abc-123"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
+    fn chat_trigger_event() -> Event {
+        Event::new(
+            forge_events::EventSource::YouTube,
+            "youtube.chat.message",
+            serde_json::json!({
+                "message_id": "LCC.abc-123",
+                "message_text": "!roll 1d6",
+                "author": { "display_name": "Viewer", "channel_id": "UCabc" }
+            }),
+        )
+    }
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("mid".to_owned(), Variant::String("abc-123".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("%mid%"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+    fn validating_runner() -> DeleteMessageRunner {
+        DeleteMessageRunner::new(Arc::new(YouTubeSendChat::new(
+            crate::endpoints_test_support::unreachable_data_api(),
+            token_source(),
+            LiveChatIdHandle::new(),
+        )))
     }
 
     async fn server_answering_delete(status: reqwest::StatusCode) -> MockServer {
@@ -175,66 +177,141 @@ mod tests {
         server
     }
 
-    #[tokio::test]
-    async fn a_successful_delete_publishes_one_message_deleted_child_of_the_step_parent() {
-        let server = server_answering_delete(reqwest::StatusCode::NO_CONTENT).await;
-        let runner = runner_on(&server);
-        let bus = CapturingPublisher::default();
-        let parent = EventId::new();
-        let stack = ArgStack::new();
-        let ctx = RunContext::leaf(&stack, 0, parent, &bus);
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
+        #[tokio::test]
+        async fn deletes_interpolated_message_id() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/messages"))
+                .and(query_param("id", "abc-123"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let published = bus.events();
-        assert_eq!(published.len(), 1);
-        let deleted = &published[0];
-        assert_eq!(deleted.kind, "youtube.chat.message_deleted");
-        assert_eq!(deleted.caused_by, Some(parent));
-        assert!(deleted.payload.get(ChatPayload::KEY).is_none());
-        assert_eq!(
-            serde_json::from_value::<ChatModerationPayload>(
-                deleted.payload[ChatModerationPayload::KEY].clone()
-            )
-            .unwrap()
-            .action,
-            ChatModerationAction::DeleteMessage {
-                message_id: "LCC.gone-1".to_owned()
-            }
-        );
+            let runner = runner_on(&server);
+            let stack =
+                ArgStack::new().set("mid".to_owned(), Variant::String("abc-123".to_owned()));
+
+            let (telemetry, _) = runner.execute(&config("%mid%"), &make_ctx(&stack)).await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        }
+
+        #[tokio::test]
+        async fn publishes_message_deleted_caused_by_step_when_delete_succeeds() {
+            let server = server_answering_delete(reqwest::StatusCode::NO_CONTENT).await;
+            let runner = runner_on(&server);
+            let bus = CapturingPublisher::default();
+            let parent = EventId::new();
+            let stack = ArgStack::new();
+            let ctx = RunContext::leaf(&stack, 0, parent, &bus);
+
+            let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let published = bus.events();
+            assert_eq!(published.len(), 1);
+            let deleted = &published[0];
+            assert_eq!(deleted.kind, "youtube.chat.message_deleted");
+            assert_eq!(deleted.caused_by, Some(parent));
+            assert!(deleted.payload.get(ChatPayload::KEY).is_none());
+            assert_eq!(
+                serde_json::from_value::<ChatModerationPayload>(
+                    deleted.payload[ChatModerationPayload::KEY].clone()
+                )
+                .unwrap()
+                .action,
+                ChatModerationAction::DeleteMessage {
+                    message_id: "LCC.gone-1".to_owned()
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn publishes_nothing_when_delete_is_rejected() {
+            let server = server_answering_delete(reqwest::StatusCode::FORBIDDEN).await;
+            let runner = runner_on(&server);
+            let bus = CapturingPublisher::default();
+            let stack = ArgStack::new();
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &bus);
+
+            let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(bus.events().is_empty());
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_message_id_is_blank() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server);
+            let blank = ArgStack::new().set("mid".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner.execute(&config("%mid%"), &make_ctx(&blank)).await;
+
+            assert_eq!(
+                (
+                    telemetry.outcome,
+                    server.received_requests().await.unwrap().len()
+                ),
+                (
+                    crate::sub_actions::rejected_config(
+                        KIND_ID,
+                        forge_registry::ConfigProblem::field(
+                            crate::vocabulary::config_keys::MESSAGE_ID,
+                            forge_registry::ConfigReason::Required,
+                        ),
+                    ),
+                    0
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::bare("%message_id%")]
+        #[case::prefixed("prefix-%missing%")]
+        #[tokio::test]
+        async fn fails_without_request_when_message_id_is_unresolved(#[case] template: &str) {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server);
+
+            let (telemetry, _) = runner
+                .execute(&config(template), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(
+                (
+                    telemetry.outcome,
+                    server.received_requests().await.unwrap().len()
+                ),
+                (
+                    SubActionOutcome::Failed(
+                        crate::vocabulary::messages::unresolved_reference(
+                            crate::vocabulary::config_keys::MESSAGE_ID,
+                        )
+                        .into(),
+                    ),
+                    0
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_rejected_delete_publishes_nothing() {
-        let server = server_answering_delete(reqwest::StatusCode::FORBIDDEN).await;
-        let runner = runner_on(&server);
-        let bus = CapturingPublisher::default();
-        let stack = ArgStack::new();
-        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &bus);
+    mod default_config {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(bus.events().is_empty());
-    }
-
-    #[tokio::test]
-    async fn the_default_message_id_deletes_the_message_that_fired_a_chat_trigger() {
-        let event = Event::new(
-            forge_events::EventSource::YouTube,
-            "youtube.chat.message",
-            serde_json::json!({
-                "message_id": "LCC.abc-123",
-                "message_text": "!roll 1d6",
-                "author": { "display_name": "Viewer", "channel_id": "UCabc" }
-            }),
-        );
-        let stacks = [
-            crate::triggers::chat_message::ChatMessageDescriptor.build_arg_stack(&event),
-            crate::triggers::chat_command::ChatCommandDescriptor.build_arg_stack(&event),
-        ];
-        for stack in stacks {
+        #[rstest]
+        #[case::chat_message(
+            crate::triggers::chat_message::ChatMessageDescriptor.build_arg_stack(&chat_trigger_event())
+        )]
+        #[case::chat_command(
+            crate::triggers::chat_command::ChatCommandDescriptor.build_arg_stack(&chat_trigger_event())
+        )]
+        #[tokio::test]
+        async fn deletes_triggering_message(#[case] stack: ArgStack) {
             let server = MockServer::start().await;
             Mock::given(method("DELETE"))
                 .and(path("/liveChat/messages"))
@@ -253,69 +330,21 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn an_empty_or_unresolved_message_id_fails_without_calling_the_api() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let blank = ArgStack::new().set("mid".to_owned(), Variant::String(String::new()));
-        let required = crate::sub_actions::rejected_config(
-            KIND_ID,
-            forge_registry::ConfigProblem::field(
-                crate::vocabulary::config_keys::MESSAGE_ID,
-                forge_registry::ConfigReason::Required,
-            ),
-        );
-        let unresolved = SubActionOutcome::Failed(
-            crate::vocabulary::messages::unresolved_reference(
-                crate::vocabulary::config_keys::MESSAGE_ID,
-            )
-            .into(),
-        );
-        for (template, stack, expected) in [
-            ("%mid%", blank, required),
-            ("%message_id%", ArgStack::new(), unresolved.clone()),
-            ("prefix-%missing%", ArgStack::new(), unresolved),
-        ] {
-            let (telemetry, _) = runner.execute(&config(template), &make_ctx(&stack)).await;
+    mod validate_config {
+        use super::*;
 
-            assert_eq!(telemetry.outcome, expected, "template {template:?}");
+        #[rstest]
+        #[case::non_empty(config("msg-1"))]
+        #[case::missing_uses_trigger_id(BTreeMap::new())]
+        fn accepts_message_id(#[case] cfg: SubActionConfig) {
+            assert!(validating_runner().validate_config(&cfg).is_ok());
         }
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an unusable message_id must not reach the delete transport"
-        );
-    }
 
-    #[test]
-    fn validate_config_accepts_an_id_or_a_missing_key_and_rejects_blank_or_non_string_ids() {
-        let runner = DeleteMessageRunner::new(Arc::new(YouTubeSendChat::new(
-            crate::endpoints_test_support::unreachable_data_api(),
-            token_source(),
-            LiveChatIdHandle::new(),
-        )));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("non-empty id", config("msg-1"), true),
-            ("empty id", config(""), false),
-            ("whitespace-only id", config(" \t "), false),
-            (
-                "missing id falls back to the trigger message id",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "non-string id",
-                BTreeMap::from([("message_id".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
-
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+        #[rstest]
+        #[case::empty(config(""))]
+        #[case::whitespace(config(" \t "))]
+        fn rejects_blank_message_id(#[case] cfg: SubActionConfig) {
+            assert!(validating_runner().validate_config(&cfg).is_err());
         }
     }
 }

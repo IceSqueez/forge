@@ -174,6 +174,7 @@ mod tests {
     use forge_platform_core::PkceAuthorization;
     use forge_platform_core::PlatformError;
     use reqwest::StatusCode;
+    use rstest::rstest;
     use serde_json::json;
 
     use super::TOKEN_PATH;
@@ -229,123 +230,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn refresh_posts_exactly_the_refresh_grant_form() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .and(wiremock::matchers::path(TOKEN_PATH))
-            .respond_with(
-                wiremock::ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(
-                    json!({ "access_token": "ya29.new-access", "expires_in": 3599 }),
-                ),
-            )
-            .mount(&server)
-            .await;
-
-        oauth_client_at(&server.uri())
-            .refresh(REFRESH_TOKEN)
-            .await
-            .unwrap();
-
-        let requests = server.received_requests().await.unwrap();
-        let body = std::str::from_utf8(&requests[0].body).unwrap();
-        let sent: std::collections::BTreeMap<String, String> =
-            reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
-                .unwrap()
-                .query_pairs()
-                .map(|(key, value)| (key.into_owned(), value.into_owned()))
-                .collect();
-        let expected: std::collections::BTreeMap<String, String> = [
-            ("client_id", OAUTH_CLIENT_ID),
-            ("client_secret", OAUTH_CLIENT_SECRET),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", REFRESH_TOKEN),
-        ]
-        .into_iter()
-        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-        .collect();
-        assert_eq!((requests.len(), sent), (1, expected));
-    }
-
-    #[tokio::test]
-    async fn refresh_maps_each_token_endpoint_answer_to_its_platform_error() {
-        for (label, reply, expected) in [
-            (
-                "400 invalid_grant",
-                oauth_error(StatusCode::BAD_REQUEST, "invalid_grant"),
-                Mapped::Reauth,
-            ),
-            (
-                "401 invalid_grant",
-                oauth_error(StatusCode::UNAUTHORIZED, "invalid_grant"),
-                Mapped::Reauth,
-            ),
-            (
-                "401 invalid_client",
-                oauth_error(StatusCode::UNAUTHORIZED, "invalid_client"),
-                Mapped::Http(StatusCode::UNAUTHORIZED),
-            ),
-            (
-                "400 invalid_request",
-                oauth_error(StatusCode::BAD_REQUEST, "invalid_request"),
-                Mapped::Http(StatusCode::BAD_REQUEST),
-            ),
-            (
-                "403 invalid_grant",
-                oauth_error(StatusCode::FORBIDDEN, "invalid_grant"),
-                Mapped::Http(StatusCode::FORBIDDEN),
-            ),
-            (
-                "400 invalid_grant as plain text",
-                StubReply::text(StatusCode::BAD_REQUEST.as_u16(), "invalid_grant"),
-                Mapped::Http(StatusCode::BAD_REQUEST),
-            ),
-            (
-                "429 without a hint",
-                StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16()),
-                Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS),
-            ),
-            (
-                "429 with Retry-After",
-                StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16())
-                    .header("retry-after", "12"),
-                Mapped::RateLimited(12),
-            ),
-            (
-                "500",
-                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR),
-            ),
-            (
-                "undecodable 200",
-                StubReply::text(StatusCode::OK.as_u16(), "<html>not a token</html>"),
-                Mapped::Malformed,
-            ),
-        ] {
-            let error = refresh_error_for(reply).await;
-            assert!(maps_to(&error, &expected), "{label}: {error:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_invalid_grant_on_the_code_exchange_is_not_a_reauth() {
-        let server = StubServer::start().await;
-        server.reply_always(
-            TOKEN_PATH,
-            oauth_error(StatusCode::BAD_REQUEST, "invalid_grant"),
-        );
-
-        let outcome = oauth_client_at(&server.uri())
-            .exchange_code(&authorization())
-            .await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::Http { status, .. }) if status == StatusCode::BAD_REQUEST.as_u16()),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
     struct SpentBudget;
 
     #[async_trait]
@@ -355,40 +239,6 @@ mod tests {
         }
 
         async fn observe_remote_throttle(&self, _retry_after: std::time::Duration) {}
-    }
-
-    #[tokio::test]
-    async fn an_exhausted_budget_refuses_both_grants_without_a_request() {
-        let server = StubServer::start().await;
-        let client = oauth_client_limited_by(&server.uri(), Arc::new(SpentBudget));
-
-        let refresh = client.refresh(REFRESH_TOKEN).await.err();
-        let exchange = client.exchange_code(&authorization()).await.err();
-
-        assert!(
-            matches!(refresh, Some(PlatformError::RateLimitExhausted))
-                && matches!(exchange, Some(PlatformError::RateLimitExhausted))
-                && server.request_count(TOKEN_PATH) == 0,
-            "{refresh:?} / {exchange:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_unreachable_token_endpoint_maps_to_network_without_the_url() {
-        let host = "127.0.0.1:1";
-
-        let error = oauth_client_at(&format!("http://{host}"))
-            .refresh(REFRESH_TOKEN)
-            .await
-            .err();
-
-        let Some(PlatformError::Network { reason }) = &error else {
-            panic!("expected Network, got {error:?}");
-        };
-        assert!(
-            !reason.contains(host) && !reason.contains(REFRESH_TOKEN),
-            "{reason}"
-        );
     }
 
     async fn error_echoing(
@@ -410,34 +260,211 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn secrets_sent_to_the_token_endpoint_never_reach_an_error() {
-        let refresh_secrets = [OAUTH_CLIENT_SECRET, REFRESH_TOKEN];
-        let exchange_secrets = [OAUTH_CLIENT_SECRET, CODE, CODE_VERIFIER];
-        for status in [
-            StatusCode::BAD_REQUEST,
-            StatusCode::UNAUTHORIZED,
-            StatusCode::INTERNAL_SERVER_ERROR,
-        ] {
-            let refused_refresh = error_echoing(status, &refresh_secrets, async |client| {
+    fn assert_hides(error: &PlatformError, secrets: &[&str]) {
+        for surface in [error.to_string(), format!("{error:?}")] {
+            for secret in secrets {
+                assert!(!surface.contains(secret), "{surface}");
+            }
+        }
+    }
+
+    mod refresh {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_refresh_grant_form() {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::method("POST"))
+                .and(wiremock::matchers::path(TOKEN_PATH))
+                .respond_with(
+                    wiremock::ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(
+                        json!({ "access_token": "ya29.new-access", "expires_in": 3599 }),
+                    ),
+                )
+                .mount(&server)
+                .await;
+
+            oauth_client_at(&server.uri())
+                .refresh(REFRESH_TOKEN)
+                .await
+                .unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            let body = std::str::from_utf8(&requests[0].body).unwrap();
+            let sent: std::collections::BTreeMap<String, String> =
+                reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+                    .unwrap()
+                    .query_pairs()
+                    .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                    .collect();
+            let expected: std::collections::BTreeMap<String, String> = [
+                ("client_id", OAUTH_CLIENT_ID),
+                ("client_secret", OAUTH_CLIENT_SECRET),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", REFRESH_TOKEN),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+            assert_eq!((requests.len(), sent), (1, expected));
+        }
+
+        #[rstest]
+        #[case::invalid_grant_400(
+            oauth_error(StatusCode::BAD_REQUEST, "invalid_grant"),
+            Mapped::Reauth
+        )]
+        #[case::invalid_grant_401(
+            oauth_error(StatusCode::UNAUTHORIZED, "invalid_grant"),
+            Mapped::Reauth
+        )]
+        #[case::invalid_client_401(
+            oauth_error(StatusCode::UNAUTHORIZED, "invalid_client"),
+            Mapped::Http(StatusCode::UNAUTHORIZED)
+        )]
+        #[case::invalid_request_400(
+            oauth_error(StatusCode::BAD_REQUEST, "invalid_request"),
+            Mapped::Http(StatusCode::BAD_REQUEST)
+        )]
+        #[case::invalid_grant_403(
+            oauth_error(StatusCode::FORBIDDEN, "invalid_grant"),
+            Mapped::Http(StatusCode::FORBIDDEN)
+        )]
+        #[case::plain_text_invalid_grant_400(
+            StubReply::text(StatusCode::BAD_REQUEST.as_u16(), "invalid_grant"),
+            Mapped::Http(StatusCode::BAD_REQUEST)
+        )]
+        #[case::rate_limited_without_hint(
+            StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16()),
+            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
+        )]
+        #[case::rate_limited_with_retry_after(
+            StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16()).header("retry-after", "12"),
+            Mapped::RateLimited(12)
+        )]
+        #[case::server_error(
+            StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR)
+        )]
+        #[case::undecodable_body(
+            StubReply::text(StatusCode::OK.as_u16(), "<html>not a token</html>"),
+            Mapped::Malformed
+        )]
+        #[tokio::test]
+        async fn maps_token_endpoint_answer_to_platform_error(
+            #[case] reply: StubReply,
+            #[case] expected: Mapped,
+        ) {
+            let error = refresh_error_for(reply).await;
+
+            assert!(maps_to(&error, &expected), "{error:?}");
+        }
+
+        #[tokio::test]
+        async fn maps_unreachable_endpoint_to_network_error_without_url() {
+            let host = "127.0.0.1:1";
+
+            let error = oauth_client_at(&format!("http://{host}"))
+                .refresh(REFRESH_TOKEN)
+                .await
+                .err();
+
+            let Some(PlatformError::Network { reason }) = &error else {
+                panic!("expected Network, got {error:?}");
+            };
+            assert!(
+                !reason.contains(host) && !reason.contains(REFRESH_TOKEN),
+                "{reason}"
+            );
+        }
+    }
+
+    mod exchange_code {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_http_error_not_reauth_when_grant_is_invalid() {
+            let server = StubServer::start().await;
+            server.reply_always(
+                TOKEN_PATH,
+                oauth_error(StatusCode::BAD_REQUEST, "invalid_grant"),
+            );
+
+            let outcome = oauth_client_at(&server.uri())
+                .exchange_code(&authorization())
+                .await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::Http { status, .. }) if status == StatusCode::BAD_REQUEST.as_u16()),
+                "{:?}",
+                outcome.err()
+            );
+        }
+    }
+
+    mod rate_budget {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_refresh_when_exhausted() {
+            let server = StubServer::start().await;
+            let client = oauth_client_limited_by(&server.uri(), Arc::new(SpentBudget));
+
+            let refresh = client.refresh(REFRESH_TOKEN).await.err();
+
+            assert!(
+                matches!(refresh, Some(PlatformError::RateLimitExhausted)),
+                "{refresh:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_code_exchange_when_exhausted() {
+            let server = StubServer::start().await;
+            let client = oauth_client_limited_by(&server.uri(), Arc::new(SpentBudget));
+
+            let exchange = client.exchange_code(&authorization()).await.err();
+
+            assert!(
+                matches!(exchange, Some(PlatformError::RateLimitExhausted)),
+                "{exchange:?}"
+            );
+        }
+    }
+
+    mod error_text {
+        use super::*;
+
+        #[rstest]
+        #[case::bad_request(StatusCode::BAD_REQUEST)]
+        #[case::unauthorized(StatusCode::UNAUTHORIZED)]
+        #[case::server_error(StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn omits_secrets_sent_with_refresh(#[case] status: StatusCode) {
+            let secrets = [OAUTH_CLIENT_SECRET, REFRESH_TOKEN];
+
+            let error = error_echoing(status, &secrets, async |client| {
                 client.refresh(REFRESH_TOKEN).await
             })
             .await;
-            let refused_exchange = error_echoing(status, &exchange_secrets, async |client| {
+
+            assert_hides(&error, &secrets);
+        }
+
+        #[rstest]
+        #[case::bad_request(StatusCode::BAD_REQUEST)]
+        #[case::unauthorized(StatusCode::UNAUTHORIZED)]
+        #[case::server_error(StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn omits_secrets_sent_with_code_exchange(#[case] status: StatusCode) {
+            let secrets = [OAUTH_CLIENT_SECRET, CODE, CODE_VERIFIER];
+
+            let error = error_echoing(status, &secrets, async |client| {
                 client.exchange_code(&authorization()).await
             })
             .await;
 
-            for (error, secrets) in [
-                (refused_refresh, refresh_secrets.as_slice()),
-                (refused_exchange, exchange_secrets.as_slice()),
-            ] {
-                for surface in [error.to_string(), format!("{error:?}")] {
-                    for secret in secrets {
-                        assert!(!surface.contains(secret), "{status}: {surface}");
-                    }
-                }
-            }
+            assert_hides(&error, &secrets);
         }
     }
 }

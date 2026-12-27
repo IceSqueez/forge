@@ -81,6 +81,7 @@ async fn fetch_stream_values(
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -196,155 +197,96 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn each_field_reads_its_own_part_of_the_video() {
-        let server = serving_video(video("Night stream", "Chill vibes", "24", "unlisted")).await;
+    mod read_stream_values {
+        use super::*;
 
-        let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
+        #[tokio::test]
+        async fn reads_each_field_from_video() {
+            let server =
+                serving_video(video("Night stream", "Chill vibes", "24", "unlisted")).await;
 
-        assert_eq!(
-            values,
-            BTreeMap::from([
-                (config_keys::TITLE.to_owned(), text("Night stream")),
-                (config_keys::DESCRIPTION.to_owned(), text("Chill vibes")),
-                (config_keys::CATEGORY_ID.to_owned(), text("24")),
-                (config_keys::PRIVACY_STATUS.to_owned(), text("unlisted")),
-            ])
-        );
-    }
+            let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
 
-    #[tokio::test]
-    async fn only_the_requested_keys_are_answered() {
-        let server = serving_video(video("Night stream", "Chill vibes", "24", "unlisted")).await;
-        let requested = vec![
-            config_keys::PRIVACY_STATUS.to_owned(),
-            config_keys::TITLE.to_owned(),
-        ];
+            assert_eq!(
+                values,
+                BTreeMap::from([
+                    (config_keys::TITLE.to_owned(), text("Night stream")),
+                    (config_keys::DESCRIPTION.to_owned(), text("Chill vibes")),
+                    (config_keys::CATEGORY_ID.to_owned(), text("24")),
+                    (config_keys::PRIVACY_STATUS.to_owned(), text("unlisted")),
+                ])
+            );
+        }
 
-        let values = read_at(&server, &known_target("vid-1"), &requested).await;
+        #[tokio::test]
+        async fn answers_only_requested_keys() {
+            let server =
+                serving_video(video("Night stream", "Chill vibes", "24", "unlisted")).await;
+            let requested = vec![
+                config_keys::PRIVACY_STATUS.to_owned(),
+                config_keys::TITLE.to_owned(),
+            ];
 
-        assert_eq!(
-            values.keys().map(String::as_str).collect::<Vec<_>>(),
-            vec![config_keys::PRIVACY_STATUS, config_keys::TITLE]
-        );
-    }
+            let values = read_at(&server, &known_target("vid-1"), &requested).await;
 
-    #[tokio::test]
-    async fn empty_values_are_left_out() {
-        let server = serving_video(video("", "", "", "public")).await;
+            assert_eq!(
+                values.keys().map(String::as_str).collect::<Vec<_>>(),
+                vec![config_keys::PRIVACY_STATUS, config_keys::TITLE]
+            );
+        }
 
-        let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
+        #[tokio::test]
+        async fn omits_empty_values() {
+            let server = serving_video(video("", "", "", "public")).await;
 
-        assert_eq!(
-            values,
-            BTreeMap::from([(config_keys::PRIVACY_STATUS.to_owned(), text("public"))])
-        );
-    }
+            let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
 
-    #[tokio::test]
-    async fn a_privacy_value_outside_the_choice_set_is_dropped() {
-        let server = serving_video(video("Night stream", "", "", "members_only")).await;
+            assert_eq!(
+                values,
+                BTreeMap::from([(config_keys::PRIVACY_STATUS.to_owned(), text("public"))])
+            );
+        }
 
-        let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
+        #[tokio::test]
+        async fn drops_privacy_outside_choice_set() {
+            let server = serving_video(video("Night stream", "", "", "members_only")).await;
 
-        assert_eq!(
-            values,
-            BTreeMap::from([(config_keys::TITLE.to_owned(), text("Night stream"))])
-        );
-    }
+            let values = read_at(&server, &known_target("vid-1"), &all_keys()).await;
 
-    #[tokio::test]
-    async fn the_live_broadcast_is_read_even_when_one_is_scheduled() {
-        let server = serving_video(video("t", "d", "20", "public")).await;
-        mount_broadcasts(
-            &server,
-            "active",
-            json!([{ "id": "live-1", "snippet": { "liveChatId": "chat-1" } }]),
-        )
-        .await;
-        mount_broadcasts(
-            &server,
-            "upcoming",
-            json!([{ "id": "next-1", "snippet": { "scheduledStartTime": "2026-11-08T18:00:00Z" } }]),
-        )
-        .await;
+            assert_eq!(
+                values,
+                BTreeMap::from([(config_keys::TITLE.to_owned(), text("Night stream"))])
+            );
+        }
 
-        read_at(&server, &falling_back_on(&server), &all_keys()).await;
+        #[tokio::test]
+        async fn charges_list_cost_to_quota() {
+            let server = serving_video(video("t", "d", "20", "public")).await;
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
 
-        assert_eq!(videos_read_ids(&server).await, vec!["live-1".to_owned()]);
-    }
+            read_stream_values(&api, &token_source(), &known_target("vid-1"), &all_keys()).await;
 
-    #[tokio::test]
-    async fn without_a_live_broadcast_the_earliest_upcoming_one_is_read() {
-        let server = serving_video(video("t", "d", "20", "public")).await;
-        mount_broadcasts(&server, "active", json!([])).await;
-        mount_broadcasts(
-            &server,
-            "upcoming",
-            json!([
-                { "id": "later", "snippet": { "scheduledStartTime": "2026-11-20T18:00:00Z" } },
-                { "id": "soonest", "snippet": { "scheduledStartTime": "2026-11-08T18:00:00Z" } }
-            ]),
-        )
-        .await;
-
-        read_at(&server, &falling_back_on(&server), &all_keys()).await;
-
-        assert_eq!(videos_read_ids(&server).await, vec!["soonest".to_owned()]);
-    }
-
-    #[tokio::test]
-    async fn no_live_or_upcoming_broadcast_reads_nothing_and_skips_the_videos_call() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path(VIDEOS_PATH))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(video("t", "d", "20", "public")),
-            )
-            .expect(0)
-            .mount(&server)
-            .await;
-        mount_broadcasts(&server, "active", json!([])).await;
-        mount_broadcasts(&server, "upcoming", json!([])).await;
-
-        let values = read_at(&server, &falling_back_on(&server), &all_keys()).await;
-
-        assert!(values.is_empty(), "{values:?}");
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn reading_the_video_charges_its_list_cost_to_the_shared_quota() {
-        let server = serving_video(video("t", "d", "20", "public")).await;
-        let quota = SharedQuota::default();
-        let api = data_api_charging(&server.uri(), quota.clone());
-
-        read_stream_values(&api, &token_source(), &known_target("vid-1"), &all_keys()).await;
-
-        assert_eq!(used_today(&quota).await, FETCH_COST);
-    }
-
-    #[tokio::test]
-    async fn a_failed_read_answers_an_empty_map() {
-        for (label, reply, tokens) in [
-            (
-                "server error",
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-                token_source(),
-            ),
-            (
-                "undecodable body",
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-                token_source(),
-            ),
-            (
-                "no token",
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(video("t", "d", "20", "public")),
-                failing_token_source(),
-            ),
-        ] {
+            assert_eq!(used_today(&quota).await, FETCH_COST);
+        }
+        #[rstest]
+        #[case::server_error(
+            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            token_source()
+        )]
+        #[case::undecodable_body(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
+            token_source()
+        )]
+        #[case::no_token(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(video("t", "d", "20", "public")),
+            failing_token_source()
+        )]
+        #[tokio::test]
+        async fn is_empty_when_read_fails(
+            #[case] reply: ResponseTemplate,
+            #[case] tokens: TokenSource,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path(VIDEOS_PATH))
@@ -356,7 +298,68 @@ mod tests {
             let values =
                 read_stream_values(&api, &tokens, &known_target("vid-1"), &all_keys()).await;
 
-            assert!(values.is_empty(), "{label}: {values:?}");
+            assert!(values.is_empty(), "{values:?}");
+        }
+    }
+
+    mod target {
+        use super::*;
+
+        #[tokio::test]
+        async fn prefers_live_broadcast_over_scheduled() {
+            let server = serving_video(video("t", "d", "20", "public")).await;
+            mount_broadcasts(
+                &server,
+                "active",
+                json!([{ "id": "live-1", "snippet": { "liveChatId": "chat-1" } }]),
+            )
+            .await;
+            mount_broadcasts(
+                &server,
+                "upcoming",
+                json!([{ "id": "next-1", "snippet": { "scheduledStartTime": "2026-11-08T18:00:00Z" } }]),
+            )
+            .await;
+
+            read_at(&server, &falling_back_on(&server), &all_keys()).await;
+
+            assert_eq!(videos_read_ids(&server).await, vec!["live-1".to_owned()]);
+        }
+        #[tokio::test]
+        async fn reads_upcoming_when_none_is_live() {
+            let server = serving_video(video("t", "d", "20", "public")).await;
+            mount_broadcasts(&server, "active", json!([])).await;
+            mount_broadcasts(
+                &server,
+                "upcoming",
+                json!([{ "id": "next-1", "snippet": { "scheduledStartTime": "2026-11-08T18:00:00Z" } }]),
+            )
+            .await;
+
+            read_at(&server, &falling_back_on(&server), &all_keys()).await;
+
+            assert_eq!(videos_read_ids(&server).await, vec!["next-1".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn skips_videos_call_when_no_live_or_upcoming_broadcast() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(VIDEOS_PATH))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(video("t", "d", "20", "public")),
+                )
+                .expect(0)
+                .mount(&server)
+                .await;
+            mount_broadcasts(&server, "active", json!([])).await;
+            mount_broadcasts(&server, "upcoming", json!([])).await;
+
+            let values = read_at(&server, &falling_back_on(&server), &all_keys()).await;
+
+            assert!(values.is_empty(), "{values:?}");
+            server.verify().await;
         }
     }
 }

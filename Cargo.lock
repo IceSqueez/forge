@@ -3522,6 +3522,7 @@ dependencies = [
  "prost",
  "prost-types",
  "reqwest",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",

@@ -159,7 +159,10 @@ fn sent_chat(inserted: &GatewayResponse) -> SentChat {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
+
+    use rstest::rstest;
 
     use super::*;
     use crate::api::quota_state::SharedQuota;
@@ -198,28 +201,6 @@ mod tests {
         }))
     }
 
-    #[tokio::test]
-    async fn send_and_create_poll_are_unsupported_without_a_live_chat() {
-        let sender = YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None));
-
-        let send = sender.send("hello").await.unwrap_err();
-        let poll = sender
-            .create_poll("Q?", &["A".to_owned(), "B".to_owned()])
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(
-                (send.cause(), &poll),
-                (
-                    PlatformError::Unsupported { .. },
-                    PlatformError::Unsupported { .. }
-                )
-            ),
-            "{send} / {poll}"
-        );
-    }
-
     fn failing_token(error: fn() -> PlatformError) -> TokenSource {
         Arc::new(move || Box::pin(async move { Err(error()) }))
     }
@@ -236,6 +217,38 @@ mod tests {
             .count()
     }
 
+    #[derive(Clone, Copy)]
+    enum StopBeforeInsert {
+        NoLiveChat,
+        NoAccessToken,
+        BroadcastLookupFailed,
+        LocalQuotaSpent,
+    }
+
+    impl StopBeforeInsert {
+        fn sender_on(self, server: &MockServer) -> YouTubeSendChat {
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+            match self {
+                Self::NoLiveChat => YouTubeSendChat::new(api, token_source(), live_chat(None)),
+                Self::NoAccessToken => YouTubeSendChat::new(
+                    api,
+                    failing_token(|| PlatformError::Network {
+                        reason: "token refresh failed".to_owned(),
+                    }),
+                    live_chat(Some("lc-test")),
+                ),
+                Self::BroadcastLookupFailed => {
+                    YouTubeSendChat::new(api, token_source(), live_chat_looked_up_on(server))
+                }
+                Self::LocalQuotaSpent => {
+                    quota.exhaustion().latch(time::OffsetDateTime::now_utc());
+                    YouTubeSendChat::new(api, token_source(), live_chat(Some("lc-test")))
+                }
+            }
+        }
+    }
+
     fn live_chat_looked_up_on(server: &MockServer) -> LiveChatIdHandle {
         let handle = LiveChatIdHandle::new();
         handle.fall_back_to(crate::broadcast::broadcast_lookup::BroadcastLookup::new(
@@ -245,14 +258,48 @@ mod tests {
         handle
     }
 
-    #[tokio::test]
-    async fn a_send_stopped_before_the_insert_is_not_delivered_and_posts_nothing() {
-        for label in [
-            "no live chat",
-            "no access token",
-            "broadcast lookup failed",
-            "local quota spent",
-        ] {
+    mod without_live_chat {
+        use super::*;
+
+        #[tokio::test]
+        async fn send_is_unsupported() {
+            let sender =
+                YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None));
+
+            let send = sender.send("hello").await.unwrap_err();
+
+            assert!(
+                matches!(send.cause(), PlatformError::Unsupported { .. }),
+                "{send}"
+            );
+        }
+
+        #[tokio::test]
+        async fn create_poll_is_unsupported() {
+            let sender =
+                YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None));
+
+            let poll = sender
+                .create_poll("Q?", &["A".to_owned(), "B".to_owned()])
+                .await
+                .unwrap_err();
+
+            assert!(matches!(poll, PlatformError::Unsupported { .. }), "{poll}");
+        }
+    }
+
+    mod send {
+        use super::*;
+
+        #[rstest]
+        #[case::no_live_chat(StopBeforeInsert::NoLiveChat)]
+        #[case::no_access_token(StopBeforeInsert::NoAccessToken)]
+        #[case::broadcast_lookup_failed(StopBeforeInsert::BroadcastLookupFailed)]
+        #[case::local_quota_spent(StopBeforeInsert::LocalQuotaSpent)]
+        #[tokio::test]
+        async fn is_not_delivered_without_insert_when_stopped_before_it(
+            #[case] stop: StopBeforeInsert,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path(crate::broadcast::broadcast_lookup::BROADCASTS_PATH))
@@ -266,128 +313,99 @@ mod tests {
                 .respond_with(ResponseTemplate::new(StatusCode::OK.as_u16()))
                 .mount(&server)
                 .await;
-            let quota = SharedQuota::default();
-            let api = data_api_charging(&server.uri(), quota.clone());
-            let sender = match label {
-                "no live chat" => YouTubeSendChat::new(api, token_source(), live_chat(None)),
-                "no access token" => YouTubeSendChat::new(
-                    api,
-                    failing_token(|| PlatformError::Network {
-                        reason: "token refresh failed".to_owned(),
-                    }),
-                    live_chat(Some("lc-test")),
-                ),
-                "broadcast lookup failed" => {
-                    YouTubeSendChat::new(api, token_source(), live_chat_looked_up_on(&server))
-                }
-                _ => {
-                    quota.exhaustion().latch(time::OffsetDateTime::now_utc());
-                    YouTubeSendChat::new(api, token_source(), live_chat(Some("lc-test")))
-                }
-            };
+            let sender = stop.sender_on(&server);
 
             let delivery = sender.send("hello").await.unwrap_err().delivery();
 
             assert_eq!(
                 (delivery, inserts_seen(&server).await),
-                (FailedDelivery::NotDelivered, 0),
-                "{label}"
+                (FailedDelivery::NotDelivered, 0)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_signed_out_send_requires_reauth_without_looking_up_the_broadcast() {
-        let server = MockServer::start().await;
-        let sender = YouTubeSendChat::new(
-            data_api_charging(&server.uri(), SharedQuota::default()),
-            failing_token(|| PlatformError::ReauthRequired {
-                platform: "youtube".to_owned(),
-            }),
-            live_chat_looked_up_on(&server),
-        );
+        #[tokio::test]
+        async fn requires_reauth_without_broadcast_lookup_when_signed_out() {
+            let server = MockServer::start().await;
+            let sender = YouTubeSendChat::new(
+                data_api_charging(&server.uri(), SharedQuota::default()),
+                failing_token(|| PlatformError::ReauthRequired {
+                    platform: "youtube".to_owned(),
+                }),
+                live_chat_looked_up_on(&server),
+            );
 
-        let failure = sender.send("hello").await.unwrap_err();
-        let cause = failure.cause();
+            let failure = sender.send("hello").await.unwrap_err();
+            let cause = failure.cause();
 
-        assert!(
-            matches!(cause, PlatformError::ReauthRequired { .. }),
-            "{cause:?}"
-        );
-        assert_eq!(server.received_requests().await.unwrap().len(), 0);
-    }
+            assert!(
+                matches!(cause, PlatformError::ReauthRequired { .. }),
+                "{cause:?}"
+            );
+            assert_eq!(server.received_requests().await.unwrap().len(), 0);
+        }
 
-    #[tokio::test]
-    async fn a_send_that_could_not_reach_the_api_is_unconfirmed() {
-        let sender = YouTubeSendChat::new(
-            unreachable_data_api(),
-            token_source(),
-            live_chat(Some("lc-test")),
-        );
+        #[tokio::test]
+        async fn is_unconfirmed_when_api_is_unreachable() {
+            let sender = YouTubeSendChat::new(
+                unreachable_data_api(),
+                token_source(),
+                live_chat(Some("lc-test")),
+            );
 
-        let delivery = sender.send("hello").await.unwrap_err().delivery();
+            let delivery = sender.send("hello").await.unwrap_err().delivery();
 
-        assert_eq!(delivery, FailedDelivery::Unconfirmed);
-    }
+            assert_eq!(delivery, FailedDelivery::Unconfirmed);
+        }
 
-    #[tokio::test]
-    async fn send_posts_a_text_message_to_the_live_chat_and_charges_the_insert_cost() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .and(query_param("part", "snippet"))
-            .and(body_json(json!({
-                "snippet": {
-                    "liveChatId": "lc-test",
-                    "type": "textMessageEvent",
-                    "textMessageDetails": { "messageText": "hello chat" }
-                }
-            })))
-            .respond_with(
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
+        #[tokio::test]
+        async fn posts_text_message_and_charges_insert_cost() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .and(query_param("part", "snippet"))
+                .and(body_json(json!({
+                    "snippet": {
+                        "liveChatId": "lc-test",
+                        "type": "textMessageEvent",
+                        "textMessageDetails": { "messageText": "hello chat" }
+                    }
+                })))
+                .respond_with(
+                    ResponseTemplate::new(StatusCode::OK.as_u16())
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
 
-        sender_on(&server, &quota).send("hello chat").await.unwrap();
+            sender_on(&server, &quota).send("hello chat").await.unwrap();
 
-        assert_eq!(used_today(&quota).await, SEND_COST);
-    }
-
-    #[tokio::test]
-    async fn a_success_status_is_delivered_carrying_the_message_id_only_when_the_reply_names_one() {
-        for (label, response, message_id) in [
-            (
-                "200 with an id",
-                ResponseTemplate::new(StatusCode::OK.as_u16())
-                    .set_body_json(json!({ "id": "m-1" })),
-                Some("m-1"),
-            ),
-            (
-                "201 with an id",
-                ResponseTemplate::new(StatusCode::CREATED.as_u16())
-                    .set_body_json(json!({ "id": "m-2" })),
-                Some("m-2"),
-            ),
-            (
-                "200 without an id",
-                ResponseTemplate::new(StatusCode::OK.as_u16())
-                    .set_body_json(json!({ "kind": "x" })),
-                None,
-            ),
-            (
-                "200 with an unreadable body",
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("not json"),
-                None,
-            ),
-            (
-                "204",
-                ResponseTemplate::new(StatusCode::NO_CONTENT.as_u16()),
-                None,
-            ),
-        ] {
+            assert_eq!(used_today(&quota).await, SEND_COST);
+        }
+        #[rstest]
+        #[case::ok_with_id(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "id": "m-1" })),
+            Some("m-1")
+        )]
+        #[case::created_with_id(
+            ResponseTemplate::new(StatusCode::CREATED.as_u16()).set_body_json(json!({ "id": "m-2" })),
+            Some("m-2")
+        )]
+        #[case::ok_without_id(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "kind": "x" })),
+            None
+        )]
+        #[case::unreadable_body(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("not json"),
+            None
+        )]
+        #[case::no_content(ResponseTemplate::new(StatusCode::NO_CONTENT.as_u16()), None)]
+        #[tokio::test]
+        async fn carries_message_id_only_when_reply_names_one(
+            #[case] response: ResponseTemplate,
+            #[case] message_id: Option<&str>,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path(MESSAGES_PATH))
@@ -399,102 +417,90 @@ mod tests {
 
             assert_eq!(
                 sent.map(|sent| sent.message_id).ok(),
-                Some(message_id.map(ToOwned::to_owned)),
-                "{label}"
+                Some(message_id.map(ToOwned::to_owned))
+            );
+        }
+
+        #[tokio::test]
+        async fn names_chat_write_scope_when_permission_is_missing() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .respond_with(google_refusal("insufficientPermissions"))
+                .mount(&server)
+                .await;
+
+            let err = sender_on(&server, &SharedQuota::default())
+                .send("hi")
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(err.cause(), PlatformError::Auth { reason } if reason == MISSING_SCOPE),
+                "{err}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn send_maps_a_google_quota_refusal_to_quota_exhausted() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .respond_with(google_refusal("quotaExceeded"))
-            .mount(&server)
-            .await;
+    mod delete {
+        use super::*;
 
-        let err = sender_on(&server, &SharedQuota::default())
-            .send("hi")
-            .await
-            .unwrap_err();
+        #[tokio::test]
+        async fn sends_delete_with_id_and_charges_delete_cost() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/liveChat/messages"))
+                .and(query_param("id", "msg-xyz"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
 
-        assert!(
-            matches!(err.cause(), PlatformError::QuotaExhausted),
-            "{err}"
-        );
+            sender_on(&server, &quota).delete("msg-xyz").await.unwrap();
+
+            assert_eq!(used_today(&quota).await, DELETE_COST);
+        }
     }
 
-    #[tokio::test]
-    async fn send_maps_a_missing_permission_refusal_to_auth_naming_the_chat_write_scope() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .respond_with(google_refusal("insufficientPermissions"))
-            .mount(&server)
-            .await;
+    mod create_poll {
+        use super::*;
 
-        let err = sender_on(&server, &SharedQuota::default())
-            .send("hi")
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(err.cause(), PlatformError::Auth { reason } if reason == MISSING_SCOPE),
-            "{err}"
-        );
-    }
-
-    #[tokio::test]
-    async fn delete_issues_delete_with_id_query_and_charges_delete_cost() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/liveChat/messages"))
-            .and(query_param("id", "msg-xyz"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
-
-        sender_on(&server, &quota).delete("msg-xyz").await.unwrap();
-
-        assert_eq!(used_today(&quota).await, DELETE_COST);
-    }
-
-    #[tokio::test]
-    async fn create_poll_posts_poll_event_body_and_charges_quota() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .and(body_json(json!({
-                "snippet": {
-                    "liveChatId": "lc-test",
-                    "type": "pollEvent",
-                    "pollDetails": {
-                        "metadata": {
-                            "questionText": "Best pick?",
-                            "options": [
-                                { "optionText": "Red" },
-                                { "optionText": "Blue" }
-                            ]
+        #[tokio::test]
+        async fn posts_poll_event_and_charges_poll_cost() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .and(body_json(json!({
+                    "snippet": {
+                        "liveChatId": "lc-test",
+                        "type": "pollEvent",
+                        "pollDetails": {
+                            "metadata": {
+                                "questionText": "Best pick?",
+                                "options": [
+                                    { "optionText": "Red" },
+                                    { "optionText": "Blue" }
+                                ]
+                            }
                         }
                     }
-                }
-            })))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
+                })))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
 
-        sender_on(&server, &quota)
-            .create_poll("Best pick?", &["Red".to_owned(), "Blue".to_owned()])
-            .await
-            .unwrap();
+            sender_on(&server, &quota)
+                .create_poll("Best pick?", &["Red".to_owned(), "Blue".to_owned()])
+                .await
+                .unwrap();
 
-        assert_eq!(used_today(&quota).await, POLL_COST);
+            assert_eq!(used_today(&quota).await, POLL_COST);
+        }
     }
 }

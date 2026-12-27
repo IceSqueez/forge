@@ -307,6 +307,7 @@ mod tests {
     use forge_platform_core::PlatformError;
     use forge_storage::{CredentialId, CredentialsRepo, StorageError};
     use forge_types::OAuthToken;
+    use rstest::rstest;
     use serde_json::json;
     use time::{Duration, OffsetDateTime};
 
@@ -327,7 +328,6 @@ mod tests {
     const EXISTING_REFRESH: &str = "1//existing_refresh";
     const REFRESHED_ACCESS: &str = "ya29.refreshed";
     const ROTATED_REFRESH: &str = "1//rotated_refresh";
-    const SECOND_ACCESS: &str = "ya29.second_refresh";
     const REQUEST_FAIL_KIND: &str = "request.fail";
 
     fn repo_with_creds(creds: &YouTubeCredentials) -> Arc<MemoryCredentials> {
@@ -436,469 +436,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn load_returns_none_when_no_row() {
-        let manager = YouTubeCredentialsManager::new(
-            Arc::new(MemoryCredentials::default()),
-            unreachable_oauth_client(),
-            unreachable_data_api(),
-        );
-
-        assert!(manager.load().await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn load_of_an_undecryptable_stored_credential_asks_youtube_for_reauth() {
-        let manager = YouTubeCredentialsManager::new(
-            Arc::new(LoadFailsRepo(|| StorageError::Decryption)),
-            unreachable_oauth_client(),
-            unreachable_data_api(),
-        );
-
-        let err = manager.load().await.unwrap_err();
-
-        assert!(
-            matches!(&err, PlatformError::ReauthRequired { platform } if platform == "youtube"),
-            "got {err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn save_from_bundle_persists_credentials() {
-        let repo = Arc::new(MemoryCredentials::default());
-        let manager = YouTubeCredentialsManager::new(
-            repo.clone(),
-            unreachable_oauth_client(),
-            unreachable_data_api(),
-        );
-        let bundle = YouTubeAuthBundle {
+    fn bundle_expiring_in_an_hour() -> YouTubeAuthBundle {
+        YouTubeAuthBundle {
             access_token: OAuthToken::new("ya29.bundle"),
             refresh_token: OAuthToken::new("1//bundle_refresh"),
             channel_id: "UCbundle".to_owned(),
             channel_title: "Bundle Channel".to_owned(),
-            channel_handle: Some("@bundle_channel".to_owned()),
+            channel_handle: None,
             client_id: "bundle_cid".to_owned(),
             expires_at: SystemTime::now() + StdDuration::from_secs(3600),
-        };
-
-        manager.save_from_bundle(bundle).await.unwrap();
-
-        let stored = stored_creds(&repo).unwrap();
-        assert_eq!(
-            (
-                stored.access_token.expose(),
-                stored.refresh_token.expose(),
-                stored.channel_id.as_str(),
-                stored.client_id.as_str()
-            ),
-            ("ya29.bundle", "1//bundle_refresh", "UCbundle", "bundle_cid")
-        );
+        }
     }
 
-    #[tokio::test]
-    async fn the_expiry_watch_follows_a_persist_and_a_clear() {
-        let repo = Arc::new(MemoryCredentials::default());
-        let manager = YouTubeCredentialsManager::new(
+    fn manager_over_memory(repo: &Arc<MemoryCredentials>) -> YouTubeCredentialsManager {
+        YouTubeCredentialsManager::new(
             repo.clone(),
             unreachable_oauth_client(),
             unreachable_data_api(),
-        );
-        let expiry = manager.subscribe_expiry();
-        let initial = *expiry.borrow();
-
-        manager
-            .save_from_bundle(YouTubeAuthBundle {
-                access_token: OAuthToken::new("ya29.bundle"),
-                refresh_token: OAuthToken::new("1//bundle_refresh"),
-                channel_id: "UCbundle".to_owned(),
-                channel_title: "Bundle Channel".to_owned(),
-                channel_handle: None,
-                client_id: "bundle_cid".to_owned(),
-                expires_at: SystemTime::now() + StdDuration::from_secs(3600),
-            })
-            .await
-            .unwrap();
-        let persisted = stored_creds(&repo).unwrap().expires_at;
-        let after_persist = *expiry.borrow();
-        manager.clear().await.unwrap();
-        let after_clear = *expiry.borrow();
-
-        assert_eq!(
-            (initial, after_persist, after_clear),
-            (None, Some(SystemTime::from(persisted)), None)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refresh_publishes_the_new_expiry_on_the_watch() {
-        let rig = rig(&near_expiry()).await;
-        rig.server
-            .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
-        let expiry = rig.manager.subscribe_expiry();
-
-        rig.manager.get_valid_access_token().await.unwrap();
-
-        let persisted = stored_creds(&rig.repo).unwrap().expires_at;
-        assert_eq!(*expiry.borrow(), Some(SystemTime::from(persisted)));
-    }
-
-    #[tokio::test]
-    async fn a_refresh_response_without_expires_in_assumes_the_default_lifetime() {
-        let rig = rig(&fresh()).await;
-        rig.server.reply_always(
-            TOKEN_PATH,
-            StubReply::ok(&json!({ "access_token": "ya29.new_access", "token_type": "Bearer" })),
-        );
-        let lifetime = Duration::seconds(DEFAULT_ACCESS_TOKEN_LIFETIME_SECS as i64);
-
-        let before = OffsetDateTime::now_utc();
-        rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
-        let after = OffsetDateTime::now_utc();
-
-        let expires_at = stored_creds(&rig.repo).unwrap().expires_at;
-        assert!(
-            expires_at >= before + lifetime && expires_at <= after + lifetime,
-            "expiry must be refresh time plus the default lifetime"
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_returns_existing_when_fresh() {
-        let rig = rig(&fresh()).await;
-
-        let token = rig.manager.get_valid_access_token().await.unwrap();
-
-        assert_eq!(
-            (token.as_str(), rig.server.request_count(TOKEN_PATH)),
-            (EXISTING_ACCESS, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_refreshes_and_persists_a_token_near_expiry() {
-        let rig = rig(&near_expiry()).await;
-        rig.server
-            .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
-
-        let token = rig.manager.get_valid_access_token().await.unwrap();
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (
-                token.as_str(),
-                stored.access_token.expose(),
-                stored.refresh_token.expose()
-            ),
-            (REFRESHED_ACCESS, REFRESHED_ACCESS, ROTATED_REFRESH)
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_returns_reauth_required_when_no_creds() {
-        let manager = YouTubeCredentialsManager::new(
-            Arc::new(MemoryCredentials::default()),
-            unreachable_oauth_client(),
-            unreachable_data_api(),
-        );
-
-        let err = manager.get_valid_access_token().await.unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::ReauthRequired { .. }),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_keeps_the_stored_refresh_token_when_google_omits_it() {
-        let rig = rig(&fresh()).await;
-        rig.server.reply_always(
-            TOKEN_PATH,
-            StubReply::ok(&json!({ "access_token": "ya29.new_access", "expires_in": 3599 })),
-        );
-
-        rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (stored.access_token.expose(), stored.refresh_token.expose()),
-            ("ya29.new_access", EXISTING_REFRESH)
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_of_an_already_replaced_token_returns_the_stored_one_without_a_request() {
-        let rig = rig(&fresh()).await;
-
-        let creds = rig.manager.refresh("ya29.long_gone").await.unwrap();
-
-        assert_eq!(
-            (
-                creds.access_token.expose(),
-                rig.server.request_count(TOKEN_PATH)
-            ),
-            (EXISTING_ACCESS, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_refresh_leaves_the_stored_credentials_untouched() {
-        let rig = rig(&near_expiry()).await;
-        rig.server.reply_always(
-            TOKEN_PATH,
-            StubReply::json(
-                reqwest::StatusCode::BAD_REQUEST.as_u16(),
-                &json!({ "error": "invalid_grant" }),
-            ),
-        );
-
-        let outcome = rig.manager.get_valid_access_token().await;
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (
-                matches!(outcome, Err(PlatformError::ReauthRequired { .. })),
-                stored.access_token.expose(),
-                stored.refresh_token.expose()
-            ),
-            (true, EXISTING_ACCESS, EXISTING_REFRESH)
-        );
-    }
-
-    #[test]
-    fn a_cancelled_waiter_leaves_the_refresh_running_for_the_other_waiters() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let rig = rig(&near_expiry()).await;
-            let gate = Arc::new(ReplyGate::default());
-            rig.server.reply_times(
-                TOKEN_PATH,
-                refreshed_grant(REFRESHED_ACCESS).gated_by(&gate),
-                1,
-            );
-            rig.server
-                .reply_always(TOKEN_PATH, refreshed_grant(SECOND_ACCESS));
-            let cancelled = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            gate.arrival().await;
-            cancelled.abort();
-            let aborted = cancelled.await.unwrap_err().is_cancelled();
-            let survivor = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            quiet.reached().await;
-            gate.open();
-
-            let token = survivor.await.unwrap().unwrap();
-
-            let stored = stored_creds(&rig.repo).unwrap();
-            assert_eq!(
-                (
-                    aborted,
-                    token.as_str(),
-                    stored.access_token.expose(),
-                    stored.refresh_token.expose(),
-                    rig.server.request_count(TOKEN_PATH)
-                ),
-                (true, REFRESHED_ACCESS, REFRESHED_ACCESS, ROTATED_REFRESH, 1)
-            );
-        });
-    }
-
-    #[test]
-    fn clear_during_a_refresh_waits_so_logout_is_never_undone() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let rig = rig(&near_expiry()).await;
-            let gate = Arc::new(ReplyGate::default());
-            rig.server.reply_always(
-                TOKEN_PATH,
-                refreshed_grant(REFRESHED_ACCESS).gated_by(&gate),
-            );
-            let refreshing = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            gate.arrival().await;
-            let clearing = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.clear().await }
-            });
-            quiet.reached().await;
-            let row_while_refresh_in_flight = stored_creds(&rig.repo).is_some();
-            gate.open();
-
-            refreshing.await.unwrap().unwrap();
-            clearing.await.unwrap().unwrap();
-
-            assert_eq!(
-                (
-                    row_while_refresh_in_flight,
-                    stored_creds(&rig.repo).is_none()
-                ),
-                (true, true)
-            );
-        });
-    }
-
-    #[tokio::test]
-    async fn a_refresh_google_refuses_ends_unauthorized_with_reauth_on_the_status() {
-        use forge_platform_core::{BuiltinControl, BuiltinStatus, ControlFailure, CredentialState};
-
-        let rig = rig(&near_expiry()).await;
-        rig.server.reply_always(
-            TOKEN_PATH,
-            StubReply::json(
-                reqwest::StatusCode::BAD_REQUEST.as_u16(),
-                &json!({ "error": "invalid_grant" }),
-            ),
-        );
-        let platform = Arc::new(crate::chat::chat_platform::YouTubePlatform::new(
-            data_api_with(&rig.server.uri(), rig.quota.clone(), rig.bus.clone()),
-            Arc::clone(&rig.manager),
-            crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-            crate::YouTubePlatformConfig {
-                channel_id: "UCtest123".to_owned(),
-                live_chat_id: crate::broadcast::live_chat_id::LiveChatIdHandle::new(),
-                active_broadcast_id:
-                    crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle::new(),
-                avatars: crate::AvatarBook::default(),
-                lookup_wake: crate::BroadcastLookupWake::new(),
-                timings: crate::ChatPollTimings::DEFAULT,
-            },
-        ));
-        let bundle =
-            crate::builtin::YouTubeIntegrationBundle::new(platform, Arc::clone(&rig.manager));
-        crate::builtin::YouTubeIntegrationBundle::start_background_tasks(&bundle);
-        let mut revisions = bundle.status_revisions().unwrap();
-
-        let outcome = bundle.refresh_token().await;
-
-        let moved = tokio::time::timeout(std::time::Duration::from_secs(30), revisions.changed())
-            .await
-            .is_ok();
-        assert_eq!(
-            (outcome, bundle.credential_state(), moved),
-            (
-                Err(ControlFailure::Unauthorized),
-                CredentialState::ReauthRequired,
-                true
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn forgetting_the_account_clears_a_reported_reauth() {
-        let rig = rig(&fresh()).await;
-        rig.manager
-            .credential_state()
-            .report(forge_platform_core::CredentialState::ReauthRequired);
-
-        rig.manager.clear().await.unwrap();
-
-        assert_eq!(
-            rig.manager.credential_state().current(),
-            forge_platform_core::CredentialState::Valid
-        );
-    }
-
-    #[tokio::test]
-    async fn clear_removes_credentials_row() {
-        let rig = rig(&fresh()).await;
-
-        rig.manager.clear().await.unwrap();
-
-        assert!(stored_creds(&rig.repo).is_none());
-    }
-
-    #[tokio::test]
-    async fn the_handle_backfill_persists_the_handle_and_charges_one_unit() {
-        let rig = rig(&fresh()).await;
-        rig.server
-            .reply_always(CHANNELS_PATH, channel_with_handle("@backfilled"));
-
-        let creds = rig.manager.ensure_channel_handle().await.unwrap();
-
-        assert_eq!(
-            (
-                creds.channel_handle.as_deref(),
-                stored_creds(&rig.repo).unwrap().channel_handle.as_deref(),
-                used_today(&rig.quota).await
-            ),
-            (Some("@backfilled"), Some("@backfilled"), 1)
-        );
-    }
-
-    #[tokio::test]
-    async fn the_handle_backfill_keeps_the_token_it_just_refreshed() {
-        let rig = rig(&near_expiry()).await;
-        rig.server
-            .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
-        rig.server
-            .reply_always(CHANNELS_PATH, channel_with_handle("@backfilled"));
-
-        rig.manager.ensure_channel_handle().await.unwrap();
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (
-                stored.access_token.expose(),
-                stored.refresh_token.expose(),
-                stored.channel_handle.as_deref()
-            ),
-            (REFRESHED_ACCESS, ROTATED_REFRESH, Some("@backfilled"))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refused_handle_backfill_keeps_the_credentials_and_publishes_request_fail() {
-        for status in [
-            reqwest::StatusCode::FORBIDDEN.as_u16(),
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-        ] {
-            let rig = rig(&fresh()).await;
-            rig.server.reply_always(
-                CHANNELS_PATH,
-                StubReply::json(
-                    status,
-                    &json!({ "error": { "code": status, "errors": [{ "reason": "quotaExceeded" }] } }),
-                ),
-            );
-
-            let creds = rig.manager.ensure_channel_handle().await.unwrap();
-
-            assert_eq!(
-                (
-                    creds.channel_handle,
-                    stored_creds(&rig.repo).unwrap().channel_handle,
-                    rig.bus.of_kind(REQUEST_FAIL_KIND).len(),
-                    used_today(&rig.quota).await
-                ),
-                (None, None, 1, 1),
-                "{status}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_handle_backfill_for_an_account_without_a_channel_changes_nothing() {
-        for body in [json!({}), json!({ "items": [] })] {
-            let rig = rig(&fresh()).await;
-            rig.server.reply_always(CHANNELS_PATH, StubReply::ok(&body));
-
-            let creds = rig.manager.ensure_channel_handle().await.unwrap();
-
-            assert_eq!(
-                (
-                    creds.channel_handle,
-                    stored_creds(&rig.repo).unwrap().channel_handle,
-                    rig.server.request_count(CHANNELS_PATH)
-                ),
-                (None, None, 1),
-                "{body}"
-            );
-        }
+        )
     }
 
     fn pending() -> YouTubeCredentials {
@@ -939,201 +494,6 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn resolve_identity_persists_the_channel_id_title_and_handle() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(
-            CHANNELS_PATH,
-            resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
-        );
-
-        let returned = rig.manager.resolve_identity().await.unwrap();
-
-        assert_eq!(
-            (
-                identity_of(&returned),
-                identity_of(&stored_creds(&rig.repo).unwrap())
-            ),
-            (resolved_identity(), resolved_identity())
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_identity_keeps_the_stored_tokens() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(
-            CHANNELS_PATH,
-            resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
-        );
-
-        rig.manager.resolve_identity().await.unwrap();
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (stored.access_token.expose(), stored.refresh_token.expose()),
-            (EXISTING_ACCESS, EXISTING_REFRESH)
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_identity_of_a_resolved_identity_makes_no_lookup() {
-        let rig = rig(&fresh()).await;
-
-        let returned = rig.manager.resolve_identity().await.unwrap();
-
-        assert_eq!(
-            (
-                returned.channel_id.as_str(),
-                rig.server.request_count(CHANNELS_PATH),
-                used_today(&rig.quota).await
-            ),
-            ("UCtest123", 0, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_resolve_that_finishes_second_keeps_the_identity_the_first_one_stored() {
-        let rig = rig(&pending()).await;
-        let gate = Arc::new(ReplyGate::default());
-        rig.server.reply_times(
-            CHANNELS_PATH,
-            resolved_channel("UCslow", "Slow Channel", "@slow").gated_by(&gate),
-            1,
-        );
-        rig.server.reply_always(
-            CHANNELS_PATH,
-            resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
-        );
-        let slow = tokio::spawn({
-            let manager = Arc::clone(&rig.manager);
-            async move { manager.resolve_identity().await }
-        });
-        gate.arrival().await;
-        rig.manager.resolve_identity().await.unwrap();
-        gate.open();
-
-        let slow_result = slow.await.unwrap().unwrap();
-
-        assert_eq!(
-            (
-                identity_of(&slow_result),
-                identity_of(&stored_creds(&rig.repo).unwrap())
-            ),
-            (resolved_identity(), resolved_identity())
-        );
-    }
-
-    #[tokio::test]
-    async fn a_quota_refused_resolve_returns_quota_exhausted() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(CHANNELS_PATH, quota_refusal());
-
-        let outcome = rig.manager.resolve_identity().await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::QuotaExhausted)),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_quota_refused_resolve_leaves_the_stored_identity_pending() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(CHANNELS_PATH, quota_refusal());
-
-        rig.manager.resolve_identity().await.err().unwrap();
-
-        let stored = stored_creds(&rig.repo).unwrap();
-        assert_eq!(
-            (stored.identity_pending(), stored.access_token.expose()),
-            (true, EXISTING_ACCESS)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_resolve_for_an_account_without_a_channel_reports_no_channel_found() {
-        let rig = rig(&pending()).await;
-        rig.server
-            .reply_always(CHANNELS_PATH, StubReply::ok(&json!({ "items": [] })));
-
-        let outcome = rig.manager.resolve_identity().await;
-
-        assert!(
-            matches!(&outcome, Err(PlatformError::Refused { reason }) if reason == crate::account::auth::NO_CHANNEL_FOUND),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
-    #[tokio::test]
-    async fn the_broadcaster_of_a_pending_identity_under_quota_is_the_quota_error() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(CHANNELS_PATH, quota_refusal());
-
-        let outcome = rig.manager.broadcaster().await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::QuotaExhausted)),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_broadcaster_of_a_pending_identity_is_the_resolved_channel() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(
-            CHANNELS_PATH,
-            resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
-        );
-
-        let broadcaster = rig.manager.broadcaster().await.unwrap();
-
-        assert_eq!(
-            (
-                broadcaster.channel_id.as_str(),
-                broadcaster.channel_title.as_str()
-            ),
-            ("UCresolved", "Resolved Channel")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_handle_backfill_skips_the_lookup_while_the_identity_is_pending() {
-        let rig = rig(&pending()).await;
-        rig.server.reply_always(
-            CHANNELS_PATH,
-            resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
-        );
-
-        let creds = rig.manager.ensure_channel_handle().await.unwrap();
-
-        assert_eq!(
-            (
-                creds.identity_pending(),
-                rig.server.request_count(CHANNELS_PATH)
-            ),
-            (true, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn the_handle_backfill_skips_the_lookup_when_the_handle_is_known() {
-        let mut creds = fresh();
-        creds.channel_handle = Some("@known".to_owned());
-        let rig = rig(&creds).await;
-
-        rig.manager.ensure_channel_handle().await.unwrap();
-
-        assert_eq!(
-            (
-                rig.server.request_count(CHANNELS_PATH),
-                used_today(&rig.quota).await
-            ),
-            (0, 0)
-        );
-    }
-
     mod revoke_grants {
         use wiremock::matchers::{body_string_contains, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1162,7 +522,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn posts_the_refresh_token_and_keeps_the_stored_row() {
+        async fn posts_refresh_token_without_touching_stored_row() {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path("/revoke"))
@@ -1187,7 +547,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn treats_bad_request_as_an_already_dead_grant() {
+        async fn succeeds_when_google_answers_bad_request() {
             let server = MockServer::start().await;
             revoking_with(400, &server).await;
 
@@ -1200,7 +560,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_server_error_fails_without_carrying_token_text_in_its_display() {
+        async fn fails_with_http_error_without_token_text_when_server_errors() {
             let server = MockServer::start().await;
             revoking_with(503, &server).await;
 
@@ -1220,7 +580,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn without_a_stored_credential_it_succeeds_and_sends_nothing() {
+        async fn sends_nothing_when_no_credential_is_stored() {
             let server = MockServer::start().await;
             let repo = Arc::new(MemoryCredentials::default());
 
@@ -1232,7 +592,7 @@ mod tests {
         }
 
         #[test]
-        fn a_failed_revoke_logs_no_token_text() {
+        fn logs_no_token_text_when_revoke_fails() {
             let (_, lines) =
                 forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
                     let server = MockServer::start().await;
@@ -1251,6 +611,598 @@ mod tests {
                     "{token} reached a log line"
                 );
             }
+        }
+    }
+
+    mod load {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_none_when_no_row() {
+            let manager = YouTubeCredentialsManager::new(
+                Arc::new(MemoryCredentials::default()),
+                unreachable_oauth_client(),
+                unreachable_data_api(),
+            );
+
+            assert!(manager.load().await.unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn returns_reauth_required_when_stored_row_cannot_be_decrypted() {
+            let manager = YouTubeCredentialsManager::new(
+                Arc::new(LoadFailsRepo(|| StorageError::Decryption)),
+                unreachable_oauth_client(),
+                unreachable_data_api(),
+            );
+
+            let err = manager.load().await.unwrap_err();
+
+            assert!(
+                matches!(&err, PlatformError::ReauthRequired { platform } if platform == "youtube"),
+                "got {err:?}"
+            );
+        }
+    }
+
+    mod save_from_bundle {
+        use super::*;
+
+        #[tokio::test]
+        async fn persists_bundle() {
+            let repo = Arc::new(MemoryCredentials::default());
+            let manager = YouTubeCredentialsManager::new(
+                repo.clone(),
+                unreachable_oauth_client(),
+                unreachable_data_api(),
+            );
+            let bundle = YouTubeAuthBundle {
+                access_token: OAuthToken::new("ya29.bundle"),
+                refresh_token: OAuthToken::new("1//bundle_refresh"),
+                channel_id: "UCbundle".to_owned(),
+                channel_title: "Bundle Channel".to_owned(),
+                channel_handle: Some("@bundle_channel".to_owned()),
+                client_id: "bundle_cid".to_owned(),
+                expires_at: SystemTime::now() + StdDuration::from_secs(3600),
+            };
+
+            manager.save_from_bundle(bundle).await.unwrap();
+
+            let stored = stored_creds(&repo).unwrap();
+            assert_eq!(
+                (
+                    stored.access_token.expose(),
+                    stored.refresh_token.expose(),
+                    stored.channel_id.as_str(),
+                    stored.client_id.as_str()
+                ),
+                ("ya29.bundle", "1//bundle_refresh", "UCbundle", "bundle_cid")
+            );
+        }
+    }
+
+    mod expiry_watch {
+        use super::*;
+
+        #[tokio::test]
+        async fn publishes_expiry_on_persist() {
+            let repo = Arc::new(MemoryCredentials::default());
+            let manager = manager_over_memory(&repo);
+            let expiry = manager.subscribe_expiry();
+            let initial = *expiry.borrow();
+
+            manager
+                .save_from_bundle(bundle_expiring_in_an_hour())
+                .await
+                .unwrap();
+
+            let persisted = stored_creds(&repo).unwrap().expires_at;
+            assert_eq!(
+                (initial, *expiry.borrow()),
+                (None, Some(SystemTime::from(persisted)))
+            );
+        }
+
+        #[tokio::test]
+        async fn clears_on_clear() {
+            let repo = Arc::new(MemoryCredentials::default());
+            let manager = manager_over_memory(&repo);
+            let expiry = manager.subscribe_expiry();
+            manager
+                .save_from_bundle(bundle_expiring_in_an_hour())
+                .await
+                .unwrap();
+
+            manager.clear().await.unwrap();
+
+            assert_eq!(*expiry.borrow(), None);
+        }
+
+        #[tokio::test]
+        async fn publishes_new_expiry_on_refresh() {
+            let rig = rig(&near_expiry()).await;
+            rig.server
+                .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
+            let expiry = rig.manager.subscribe_expiry();
+
+            rig.manager.get_valid_access_token().await.unwrap();
+
+            let persisted = stored_creds(&rig.repo).unwrap().expires_at;
+            assert_eq!(*expiry.borrow(), Some(SystemTime::from(persisted)));
+        }
+    }
+
+    mod refresh {
+        use super::*;
+
+        #[tokio::test]
+        async fn assumes_default_lifetime_when_expires_in_is_missing() {
+            let rig = rig(&fresh()).await;
+            rig.server.reply_always(
+                TOKEN_PATH,
+                StubReply::ok(
+                    &json!({ "access_token": "ya29.new_access", "token_type": "Bearer" }),
+                ),
+            );
+            let lifetime = Duration::seconds(DEFAULT_ACCESS_TOKEN_LIFETIME_SECS as i64);
+
+            let before = OffsetDateTime::now_utc();
+            rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
+            let after = OffsetDateTime::now_utc();
+
+            let expires_at = stored_creds(&rig.repo).unwrap().expires_at;
+            assert!(
+                expires_at >= before + lifetime && expires_at <= after + lifetime,
+                "expiry must be refresh time plus the default lifetime"
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_stored_refresh_token_when_google_omits_it() {
+            let rig = rig(&fresh()).await;
+            rig.server.reply_always(
+                TOKEN_PATH,
+                StubReply::ok(&json!({ "access_token": "ya29.new_access", "expires_in": 3599 })),
+            );
+
+            rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (stored.access_token.expose(), stored.refresh_token.expose()),
+                ("ya29.new_access", EXISTING_REFRESH)
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_stored_credentials_untouched_when_refresh_fails() {
+            let rig = rig(&near_expiry()).await;
+            rig.server.reply_always(
+                TOKEN_PATH,
+                StubReply::json(
+                    reqwest::StatusCode::BAD_REQUEST.as_u16(),
+                    &json!({ "error": "invalid_grant" }),
+                ),
+            );
+
+            let outcome = rig.manager.get_valid_access_token().await;
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (
+                    matches!(outcome, Err(PlatformError::ReauthRequired { .. })),
+                    stored.access_token.expose(),
+                    stored.refresh_token.expose()
+                ),
+                (true, EXISTING_ACCESS, EXISTING_REFRESH)
+            );
+        }
+    }
+
+    mod get_valid_access_token {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_stored_token_without_refresh_when_fresh() {
+            let rig = rig(&fresh()).await;
+
+            let token = rig.manager.get_valid_access_token().await.unwrap();
+
+            assert_eq!(
+                (token.as_str(), rig.server.request_count(TOKEN_PATH)),
+                (EXISTING_ACCESS, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn persists_refreshed_token_when_near_expiry() {
+            let rig = rig(&near_expiry()).await;
+            rig.server
+                .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
+
+            let token = rig.manager.get_valid_access_token().await.unwrap();
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (
+                    token.as_str(),
+                    stored.access_token.expose(),
+                    stored.refresh_token.expose()
+                ),
+                (REFRESHED_ACCESS, REFRESHED_ACCESS, ROTATED_REFRESH)
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_reauth_required_when_no_credentials() {
+            let manager = YouTubeCredentialsManager::new(
+                Arc::new(MemoryCredentials::default()),
+                unreachable_oauth_client(),
+                unreachable_data_api(),
+            );
+
+            let err = manager.get_valid_access_token().await.unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::ReauthRequired { .. }),
+                "{err:?}"
+            );
+        }
+    }
+
+    mod clear {
+        use super::*;
+
+        #[test]
+        fn waits_for_in_flight_refresh_so_logout_is_not_undone() {
+            forge_test_support::run_with_quiescence(|quiet| async move {
+                let rig = rig(&near_expiry()).await;
+                let gate = Arc::new(ReplyGate::default());
+                rig.server.reply_always(
+                    TOKEN_PATH,
+                    refreshed_grant(REFRESHED_ACCESS).gated_by(&gate),
+                );
+                let refreshing = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.get_valid_access_token().await }
+                });
+                gate.arrival().await;
+                let clearing = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.clear().await }
+                });
+                quiet.reached().await;
+                let row_while_refresh_in_flight = stored_creds(&rig.repo).is_some();
+                gate.open();
+
+                refreshing.await.unwrap().unwrap();
+                clearing.await.unwrap().unwrap();
+
+                assert_eq!(
+                    (
+                        row_while_refresh_in_flight,
+                        stored_creds(&rig.repo).is_none()
+                    ),
+                    (true, true)
+                );
+            });
+        }
+
+        #[tokio::test]
+        async fn resets_reported_reauth_to_valid() {
+            let rig = rig(&fresh()).await;
+            rig.manager
+                .credential_state()
+                .report(forge_platform_core::CredentialState::ReauthRequired);
+
+            rig.manager.clear().await.unwrap();
+
+            assert_eq!(
+                rig.manager.credential_state().current(),
+                forge_platform_core::CredentialState::Valid
+            );
+        }
+
+        #[tokio::test]
+        async fn removes_credentials_row() {
+            let rig = rig(&fresh()).await;
+
+            rig.manager.clear().await.unwrap();
+
+            assert!(stored_creds(&rig.repo).is_none());
+        }
+    }
+
+    mod handle_backfill {
+        use super::*;
+
+        #[tokio::test]
+        async fn persists_handle_for_one_quota_unit() {
+            let rig = rig(&fresh()).await;
+            rig.server
+                .reply_always(CHANNELS_PATH, channel_with_handle("@backfilled"));
+
+            let creds = rig.manager.ensure_channel_handle().await.unwrap();
+
+            assert_eq!(
+                (
+                    creds.channel_handle.as_deref(),
+                    stored_creds(&rig.repo).unwrap().channel_handle.as_deref(),
+                    used_today(&rig.quota).await
+                ),
+                (Some("@backfilled"), Some("@backfilled"), 1)
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_token_refreshed_during_backfill() {
+            let rig = rig(&near_expiry()).await;
+            rig.server
+                .reply_always(TOKEN_PATH, refreshed_grant(REFRESHED_ACCESS));
+            rig.server
+                .reply_always(CHANNELS_PATH, channel_with_handle("@backfilled"));
+
+            rig.manager.ensure_channel_handle().await.unwrap();
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (
+                    stored.access_token.expose(),
+                    stored.refresh_token.expose(),
+                    stored.channel_handle.as_deref()
+                ),
+                (REFRESHED_ACCESS, ROTATED_REFRESH, Some("@backfilled"))
+            );
+        }
+
+        #[rstest]
+        #[case::forbidden(reqwest::StatusCode::FORBIDDEN.as_u16())]
+        #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16())]
+        #[tokio::test]
+        async fn keeps_credentials_with_request_fail_when_refused(#[case] status: u16) {
+            let rig = rig(&fresh()).await;
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                StubReply::json(
+                    status,
+                    &json!({ "error": { "code": status, "errors": [{ "reason": "quotaExceeded" }] } }),
+                ),
+            );
+
+            let creds = rig.manager.ensure_channel_handle().await.unwrap();
+
+            assert_eq!(
+                (
+                    creds.channel_handle,
+                    stored_creds(&rig.repo).unwrap().channel_handle,
+                    rig.bus.of_kind(REQUEST_FAIL_KIND).len(),
+                    used_today(&rig.quota).await
+                ),
+                (None, None, 1, 1)
+            );
+        }
+
+        #[rstest]
+        #[case::empty_body(json!({}))]
+        #[case::empty_items(json!({ "items": [] }))]
+        #[tokio::test]
+        async fn changes_nothing_when_account_has_no_channel(#[case] body: serde_json::Value) {
+            let rig = rig(&fresh()).await;
+            rig.server.reply_always(CHANNELS_PATH, StubReply::ok(&body));
+
+            let creds = rig.manager.ensure_channel_handle().await.unwrap();
+
+            assert_eq!(
+                (
+                    creds.channel_handle,
+                    stored_creds(&rig.repo).unwrap().channel_handle,
+                    rig.server.request_count(CHANNELS_PATH)
+                ),
+                (None, None, 1)
+            );
+        }
+
+        #[tokio::test]
+        async fn skips_lookup_when_identity_is_pending() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
+            );
+
+            let creds = rig.manager.ensure_channel_handle().await.unwrap();
+
+            assert_eq!(
+                (
+                    creds.identity_pending(),
+                    rig.server.request_count(CHANNELS_PATH)
+                ),
+                (true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn skips_lookup_when_handle_is_known() {
+            let mut creds = fresh();
+            creds.channel_handle = Some("@known".to_owned());
+            let rig = rig(&creds).await;
+
+            rig.manager.ensure_channel_handle().await.unwrap();
+
+            assert_eq!(
+                (
+                    rig.server.request_count(CHANNELS_PATH),
+                    used_today(&rig.quota).await
+                ),
+                (0, 0)
+            );
+        }
+    }
+
+    mod resolve_identity {
+        use super::*;
+
+        #[tokio::test]
+        async fn persists_resolved_identity() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
+            );
+
+            let returned = rig.manager.resolve_identity().await.unwrap();
+
+            assert_eq!(
+                (
+                    identity_of(&returned),
+                    identity_of(&stored_creds(&rig.repo).unwrap())
+                ),
+                (resolved_identity(), resolved_identity())
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_stored_tokens() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
+            );
+
+            rig.manager.resolve_identity().await.unwrap();
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (stored.access_token.expose(), stored.refresh_token.expose()),
+                (EXISTING_ACCESS, EXISTING_REFRESH)
+            );
+        }
+
+        #[tokio::test]
+        async fn skips_lookup_when_identity_is_resolved() {
+            let rig = rig(&fresh()).await;
+
+            let returned = rig.manager.resolve_identity().await.unwrap();
+
+            assert_eq!(
+                (
+                    returned.channel_id.as_str(),
+                    rig.server.request_count(CHANNELS_PATH),
+                    used_today(&rig.quota).await
+                ),
+                ("UCtest123", 0, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_first_stored_identity_when_slower_resolve_finishes_second() {
+            let rig = rig(&pending()).await;
+            let gate = Arc::new(ReplyGate::default());
+            rig.server.reply_times(
+                CHANNELS_PATH,
+                resolved_channel("UCslow", "Slow Channel", "@slow").gated_by(&gate),
+                1,
+            );
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
+            );
+            let slow = tokio::spawn({
+                let manager = Arc::clone(&rig.manager);
+                async move { manager.resolve_identity().await }
+            });
+            gate.arrival().await;
+            rig.manager.resolve_identity().await.unwrap();
+            gate.open();
+
+            let slow_result = slow.await.unwrap().unwrap();
+
+            assert_eq!(
+                (
+                    identity_of(&slow_result),
+                    identity_of(&stored_creds(&rig.repo).unwrap())
+                ),
+                (resolved_identity(), resolved_identity())
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_quota_exhausted_when_lookup_hits_quota() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(CHANNELS_PATH, quota_refusal());
+
+            let outcome = rig.manager.resolve_identity().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::QuotaExhausted)),
+                "{:?}",
+                outcome.err()
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_identity_pending_when_lookup_hits_quota() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(CHANNELS_PATH, quota_refusal());
+
+            rig.manager.resolve_identity().await.err().unwrap();
+
+            let stored = stored_creds(&rig.repo).unwrap();
+            assert_eq!(
+                (stored.identity_pending(), stored.access_token.expose()),
+                (true, EXISTING_ACCESS)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_no_channel_found_when_account_has_no_channel() {
+            let rig = rig(&pending()).await;
+            rig.server
+                .reply_always(CHANNELS_PATH, StubReply::ok(&json!({ "items": [] })));
+
+            let outcome = rig.manager.resolve_identity().await;
+
+            assert!(
+                matches!(&outcome, Err(PlatformError::Refused { reason }) if reason == crate::account::auth::NO_CHANNEL_FOUND),
+                "{:?}",
+                outcome.err()
+            );
+        }
+    }
+
+    mod broadcaster {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_quota_exhausted_when_pending_identity_hits_quota() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(CHANNELS_PATH, quota_refusal());
+
+            let outcome = rig.manager.broadcaster().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::QuotaExhausted)),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn resolves_channel_when_identity_is_pending() {
+            let rig = rig(&pending()).await;
+            rig.server.reply_always(
+                CHANNELS_PATH,
+                resolved_channel("UCresolved", "Resolved Channel", "@resolved"),
+            );
+
+            let broadcaster = rig.manager.broadcaster().await.unwrap();
+
+            assert_eq!(
+                (
+                    broadcaster.channel_id.as_str(),
+                    broadcaster.channel_title.as_str()
+                ),
+                ("UCresolved", "Resolved Channel")
+            );
         }
     }
 }

@@ -85,6 +85,7 @@ impl ViewerAvatarSource for AvatarBook {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     fn author(channel_id: &str, image: &str) -> serde_json::Value {
@@ -93,17 +94,21 @@ mod tests {
         })
     }
 
-    #[test]
-    fn forgetting_drops_every_remembered_profile_image() {
-        let book = AvatarBook::default();
-        book.record(&author("UC-first", "https://yt3.ggpht.com/first"));
-        book.record(&author("UC-second", "https://yt3.ggpht.com/second"));
+    mod forget_remembered {
+        use super::*;
 
-        book.forget_remembered();
+        #[test]
+        fn drops_every_profile_image() {
+            let book = AvatarBook::default();
+            book.record(&author("UC-first", "https://yt3.ggpht.com/first"));
+            book.record(&author("UC-second", "https://yt3.ggpht.com/second"));
 
-        assert_eq!(
-            (book.remembered("UC-first"), book.remembered("UC-second")),
-            (None, None)
-        );
+            book.forget_remembered();
+
+            assert_eq!(
+                (book.remembered("UC-first"), book.remembered("UC-second")),
+                (None, None)
+            );
+        }
     }
 }

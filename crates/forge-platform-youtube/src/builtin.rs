@@ -549,6 +549,7 @@ mod tests {
     use forge_registry::{FormField, SubActionRegistry};
     use forge_storage::CredentialsRepo;
     use futures::future::BoxFuture;
+    use rstest::rstest;
     use time::OffsetDateTime;
     use tokio_stream::StreamExt;
 
@@ -694,119 +695,6 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn all_kind_ids_are_reachable() {
-        let mut reg = TriggerRegistry::new();
-        register_youtube_triggers(&mut reg).unwrap();
-
-        let ids = [
-            "youtube.chat.message",
-            "youtube.chat.command",
-            "youtube.chat.super_chat",
-            "youtube.chat.super_sticker",
-            "youtube.channel.member",
-            "youtube.channel.member_milestone",
-            "youtube.channel.user_banned",
-            "youtube.chat.message_deleted",
-            "youtube.channel.member_gift",
-            "youtube.channel.member_gift_received",
-            "youtube.stream.online",
-            "youtube.stream.offline",
-            "youtube.stream.title_changed",
-        ];
-
-        for id in ids {
-            assert!(reg.get(id).is_some(), "missing kind id: {id}");
-        }
-    }
-
-    #[test]
-    fn chat_poller_health_value_maps_each_connection_state_and_transport() {
-        for (state, active) in [
-            (ConnectionState::Connected, true),
-            (ConnectionState::Connecting, false),
-            (ConnectionState::Reconnecting, false),
-            (ConnectionState::Disconnected, false),
-        ] {
-            for (mode, transport) in [
-                (
-                    ChatTransportMode::Streaming,
-                    messages::health_chat_transport_streaming(),
-                ),
-                (
-                    ChatTransportMode::Polling,
-                    messages::health_chat_transport_polling(),
-                ),
-            ] {
-                assert_eq!(
-                    chat_poller_health_value(state, mode),
-                    HealthValue::Status {
-                        label: HealthText::Connection(state),
-                        active,
-                        detail: Some(message_text(transport)),
-                    },
-                    "unexpected health value for {state:?} {mode:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn viewers_health_value_shows_count_when_live_and_zero_when_absent() {
-        let live = || message_text(messages::health_viewers_live());
-        for (report, primary, secondary) in [
-            (ViewerReport::Live { count: 0 }, 0, Some(live())),
-            (ViewerReport::Live { count: 1234 }, 1234, Some(live())),
-            (ViewerReport::Absent, 0, None),
-        ] {
-            assert_eq!(
-                viewers_health_value(report),
-                HealthValue::Text {
-                    primary: HealthText::Count(primary),
-                    secondary,
-                },
-                "unexpected viewers value for {report:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn every_quick_action_key_is_backed_by_its_runner_config() {
-        let reg = sub_action_registry();
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-
-        for action in QuickActions::actions(bundle.as_ref()) {
-            let kind = &action.subaction_template.kind_id;
-            assert!(
-                reg.get(kind).is_some(),
-                "quick action {:?} targets unregistered runner {kind}",
-                action.label
-            );
-            let runner = reg.get(kind).unwrap();
-
-            let mut runner_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
-            for field in runner.config_fields() {
-                form_field_keys(&field, &mut runner_keys);
-            }
-
-            for config_key in action.subaction_template.config.keys() {
-                assert!(
-                    runner_keys.contains(config_key),
-                    "quick action {:?}: config key {config_key:?} is not consumed by runner {kind}",
-                    action.label
-                );
-            }
-            for field in &action.fields {
-                assert!(
-                    runner_keys.contains(&field.key),
-                    "quick action {:?}: field key {:?} is not consumed by runner {kind}",
-                    action.label,
-                    field.key
-                );
-            }
-        }
-    }
-
     fn filled_values(
         action: &forge_platform_core::QuickAction,
     ) -> BTreeMap<String, QuickActionFieldValue> {
@@ -828,200 +716,20 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn every_partial_quick_action_template_merged_with_its_field_values_validates() {
-        let reg = sub_action_registry();
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-
-        for action in QuickActions::actions(bundle.as_ref()) {
-            let step = action.merge_config(&filled_values(&action));
-            let verdict = reg
-                .get(&step.kind_id)
-                .unwrap()
-                .validate_config(&step.config);
-
-            assert!(
-                verdict.is_ok(),
-                "quick action {:?} merges a config its runner rejects: {verdict:?}",
-                action.label
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn free_text_quick_action_fields_open_blank() {
-        for action in QuickActions::actions(
-            make_bundle(Arc::new(MemoryCredentials::default()))
-                .0
-                .as_ref(),
-        ) {
-            for field in &action.fields {
-                if !matches!(
-                    field.kind,
-                    QuickActionFieldKind::Text | QuickActionFieldKind::Multiline
-                ) || (action.subaction_template.kind_id == "youtube.stream.update_category"
-                    && field.key == "category_id")
-                {
-                    continue;
-                }
-                let prefilled_default = match &field.default {
-                    None => false,
-                    Some(QuickActionFieldValue::Text(text)) => !text.is_empty(),
-                    Some(_) => true,
-                };
-                let prefilled_config = matches!(
-                    action.subaction_template.config.get(&field.key),
-                    Some(value) if *value != forge_types::Variant::String(String::new())
-                );
-                assert!(
-                    !prefilled_default && !prefilled_config,
-                    "quick action {:?}: free-text field {:?} is prefilled (default {:?}, config {:?})",
-                    action.label,
-                    field.key,
-                    field.default,
-                    action.subaction_template.config.get(&field.key)
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn static_choice_options_equal_runner_enum_and_include_default() {
-        let reg = sub_action_registry();
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-
-        let mut checked = 0;
-        for action in QuickActions::actions(bundle.as_ref()) {
-            let runner = reg.get(&action.subaction_template.kind_id).unwrap();
-            let runner_selects: BTreeMap<String, BTreeSet<String>> = runner
-                .config_fields()
-                .into_iter()
-                .filter_map(|f| match f {
-                    FormField::Select { key, options, .. } => Some((
-                        key.to_owned(),
-                        options.iter().map(|o| (*o).to_owned()).collect(),
-                    )),
-                    _ => None,
-                })
-                .collect();
-
-            for field in &action.fields {
-                let QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(options)) =
-                    &field.kind
-                else {
-                    continue;
-                };
-                let option_values: BTreeSet<String> =
-                    options.iter().map(|o| o.value.clone()).collect();
-
-                if let Some(runner_options) = runner_selects.get(&field.key) {
-                    assert_eq!(
-                        &option_values, runner_options,
-                        "quick action {:?}: choice {:?} options diverge from runner enum",
-                        action.label, field.key
-                    );
-                }
-                if let Some(QuickActionFieldValue::Text(default)) = &field.default {
-                    assert!(
-                        option_values.contains(default),
-                        "quick action {:?}: default {default:?} is not among choice {:?} options",
-                        action.label,
-                        field.key
-                    );
-                }
-                checked += 1;
-            }
-        }
-        assert!(checked >= 1, "expected at least the privacy static choice");
-    }
-
-    #[tokio::test]
-    async fn quick_action_groups_are_contiguous_in_design_order() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        let groups: Vec<String> = QuickActions::actions(bundle.as_ref())
-            .into_iter()
-            .filter_map(|a| a.group)
-            .map(|group| group.label.code_or_text())
-            .collect();
-
-        let mut order = Vec::new();
-        for group in &groups {
-            if !order.contains(group) {
-                order.push(group.clone());
-            }
-        }
-        assert_eq!(
-            order,
-            vec![
-                labels::BROADCAST.to_string(),
-                labels::POLLS.to_string(),
-                labels::CHAT.to_string(),
-                labels::CONTENT.to_string(),
-            ]
-        );
-
-        let mut seen = BTreeSet::new();
-        let mut previous: Option<&String> = None;
-        for group in &groups {
-            if previous != Some(group) {
-                assert!(
-                    seen.insert(group.clone()),
-                    "group {group:?} reappears after another group started: {groups:?}"
-                );
-            }
-            previous = Some(group);
-        }
-    }
-
-    #[tokio::test]
-    async fn only_delete_message_and_ban_user_are_destructive() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        let destructive: BTreeSet<String> = QuickActions::actions(bundle.as_ref())
-            .into_iter()
-            .filter(|a| a.destructive)
-            .map(|a| a.label.code_or_text())
-            .collect();
-
-        assert_eq!(
-            destructive,
-            BTreeSet::from([
-                labels::DELETE_MESSAGE.to_string(),
-                labels::BAN_USER.to_string()
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn metrics_declare_unique_catalogued_ids() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-
-        let ids: std::collections::HashSet<_> = BuiltinHealth::metrics(bundle.as_ref())
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
-
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                *id == HealthMetricId::VIEWERS
-                    || crate::vocabulary::messages::YOUTUBE_MESSAGES
-                        .codes
-                        .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn api_calls_metric_leaves_out_units_spent_before_this_session() {
-        let quota = SharedQuota::new(crate::api::quota_state::QuotaState {
-            used_today: 9_500,
-            last_reset_date: today_pacific(),
-        });
-        let (bundle, _platform) =
-            make_bundle_with_quota(Arc::new(MemoryCredentials::default()), quota);
-
-        assert_eq!(bundle.quota_metric().value, HealthValue::Count { value: 0 });
+    fn static_choices(
+        action: &forge_platform_core::QuickAction,
+    ) -> Vec<(String, BTreeSet<String>)> {
+        action
+            .fields
+            .iter()
+            .filter_map(|field| match &field.kind {
+                QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(options)) => Some((
+                    field.key.clone(),
+                    options.iter().map(|o| o.value.clone()).collect(),
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     async fn next_api_calls_value(health: &mut HealthStream) -> HealthValue {
@@ -1045,141 +753,6 @@ mod tests {
         make_bundle_with_quota(Arc::new(MemoryCredentials::default()), quota)
     }
 
-    #[tokio::test]
-    async fn a_quota_charge_emits_the_api_quota_row_with_the_new_usage() {
-        let (bundle, platform) = bundle_with_quota_spent(100).await;
-        let mut health = BuiltinHealth::stream(bundle.as_ref());
-
-        platform
-            .api()
-            .quota()
-            .charge(5, today_pacific())
-            .await
-            .unwrap();
-
-        assert_eq!(
-            next_api_calls_value(&mut health).await,
-            HealthValue::Count { value: 105 }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_quota_refund_emits_the_api_quota_row_with_the_reduced_usage() {
-        let (bundle, platform) = bundle_with_quota_spent(100).await;
-        let mut health = BuiltinHealth::stream(bundle.as_ref());
-
-        platform.api().quota().refund(40, today_pacific()).await;
-
-        assert_eq!(
-            next_api_calls_value(&mut health).await,
-            HealthValue::Count { value: 60 }
-        );
-    }
-
-    #[tokio::test]
-    async fn header_actions_offer_refresh_token_and_disconnect_only() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        assert_eq!(
-            BuiltinStatus::header_actions(bundle.as_ref()),
-            vec![HeaderAction::RefreshToken, HeaderAction::Disconnect]
-        );
-    }
-
-    #[tokio::test]
-    async fn name_badges_is_single_neutral_monospace_channel_id() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        assert_eq!(
-            BuiltinStatus::name_badges(bundle.as_ref()),
-            vec![HeroBadge {
-                label: messages::channel_id_badge("UCabc123").into(),
-                tone: HeroBadgeTone::Neutral,
-                is_identifier: true,
-            }]
-        );
-    }
-
-    #[tokio::test]
-    async fn identity_fields_are_absent_before_credential_loads() {
-        let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        assert_eq!(BuiltinStatus::hero_name(bundle.as_ref()), None);
-        assert_eq!(BuiltinStatus::token_expiry(bundle.as_ref()), None);
-    }
-
-    #[tokio::test]
-    async fn refresh_identity_populates_hero_name_and_token_expiry() {
-        let expires_at = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
-        let repo = Arc::new(MemoryCredentials::holding(
-            crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
-            &stored_credential_json("GTNH Live", Some("@gtnhlive"), expires_at),
-        ));
-        let (bundle, _platform) = make_bundle(repo);
-
-        bundle.refresh_identity().await;
-
-        assert_eq!(
-            BuiltinStatus::hero_name(bundle.as_ref()).as_deref(),
-            Some("@gtnhlive")
-        );
-        assert_eq!(
-            BuiltinStatus::token_expiry(bundle.as_ref()),
-            Some(SystemTime::from(expires_at))
-        );
-    }
-
-    #[tokio::test]
-    async fn health_stream_emits_chat_delta_inactive_connecting_when_platform_connects() {
-        let (bundle, platform) = make_bundle(signed_in_repo());
-        let mut health = BuiltinHealth::stream(bundle.as_ref());
-
-        platform.connect().await.unwrap();
-
-        let delta = tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let delta = health.next().await.unwrap();
-                if delta.metric == LIVE_CHAT_METRIC {
-                    return delta;
-                }
-            }
-        })
-        .await
-        .unwrap();
-        assert!(matches!(
-            delta.new_value,
-            HealthValue::Status {
-                label: HealthText::Connection(ConnectionState::Connecting),
-                active: false,
-                ..
-            }
-        ));
-    }
-
-    #[tokio::test]
-    async fn health_stream_emits_events_delta_mirroring_connecting_state_on_connect() {
-        let (bundle, platform) = make_bundle(signed_in_repo());
-        let mut health = BuiltinHealth::stream(bundle.as_ref());
-
-        platform.connect().await.unwrap();
-
-        let delta = tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let delta = health.next().await.unwrap();
-                if delta.metric == EVENTS_METRIC {
-                    return delta;
-                }
-            }
-        })
-        .await
-        .unwrap();
-        assert!(matches!(
-            delta.new_value,
-            HealthValue::Status {
-                label: HealthText::Connection(ConnectionState::Connecting),
-                active: false,
-                ..
-            }
-        ));
-    }
-
     async fn next_live_chat_value(health: &mut HealthStream) -> HealthValue {
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
@@ -1191,57 +764,6 @@ mod tests {
         })
         .await
         .unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_transport_mode_change_emits_the_live_chat_row_with_the_current_state() {
-        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        let mut health = BuiltinHealth::stream(bundle.as_ref());
-        platform.report_link_health(PollLinkHealth::Lost);
-        next_live_chat_value(&mut health).await;
-
-        platform
-            .transport_mode_sink()
-            .publish(ChatTransportMode::Polling);
-
-        assert_eq!(
-            next_live_chat_value(&mut health).await,
-            chat_poller_health_value(ConnectionState::Reconnecting, ChatTransportMode::Polling)
-        );
-    }
-
-    #[tokio::test]
-    async fn the_live_chat_metric_shows_the_current_transport() {
-        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-
-        for mode in [ChatTransportMode::Polling, ChatTransportMode::Streaming] {
-            platform.transport_mode_sink().publish(mode);
-
-            let live_chat = BuiltinHealth::metrics(bundle.as_ref())
-                .into_iter()
-                .find(|metric| metric.id == LIVE_CHAT_METRIC)
-                .unwrap();
-            assert_eq!(
-                live_chat.value,
-                chat_poller_health_value(ConnectionState::Disconnected, mode),
-                "{mode:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn shutting_down_twice_disconnects_and_stops_every_bridge_that_holds_the_bundle() {
-        let (bundle, platform) = make_bundle(signed_in_repo());
-        platform.connect().await.unwrap();
-
-        bundle.shutdown().await;
-        bundle.shutdown().await;
-
-        forge_test_support::settle_until("every bridge released the bundle", || {
-            Arc::strong_count(&bundle) == 1
-        })
-        .await;
-        assert!(!platform.connection_state().is_connected());
     }
 
     const STORED_DEFAULT_CONFIGS: [(&str, &str); 16] = [
@@ -1307,107 +829,6 @@ mod tests {
             r#"{"title":{"type":"string","value":""}}"#,
         ),
     ];
-
-    #[test]
-    fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
-        let reg = sub_action_registry();
-        let registered: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
-        let pinned: BTreeSet<&str> = STORED_DEFAULT_CONFIGS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(registered, pinned);
-
-        for (id, stored) in STORED_DEFAULT_CONFIGS {
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
-
-            assert_eq!(
-                serde_json::to_value(reg.get(id).unwrap().default_config()).unwrap(),
-                expected,
-                "{id} seeds a different default config"
-            );
-        }
-    }
-
-    #[test]
-    fn whitespace_only_required_text_is_rejected_as_required_at_edit_time() {
-        let cases = [
-            ("youtube.chat.send_message", "message"),
-            ("youtube.moderation.ban_user", "channel_id"),
-            ("youtube.moderation.add_moderator", "channel_id"),
-            ("youtube.stream.update_title", "title"),
-            ("youtube.stream.update_description", "description"),
-            ("youtube.stream.update_category", "category_id"),
-            ("youtube.stream.set_thumbnail", "image_path"),
-            ("youtube.lookup.viewer", "identifier"),
-        ];
-        let reg = sub_action_registry();
-
-        for (id, key) in cases {
-            let config = BTreeMap::from([(
-                key.to_owned(),
-                forge_types::Variant::String(" \t ".to_owned()),
-            )]);
-
-            let problem = reg
-                .get(id)
-                .unwrap()
-                .validate_config(&config)
-                .err()
-                .map(forge_registry::RegistryError::into_config_problem);
-
-            assert_eq!(
-                problem,
-                Some(forge_registry::ConfigProblem::field(
-                    key,
-                    forge_registry::ConfigReason::Required
-                )),
-                "{id}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn every_code_the_bundle_shows_is_catalogued_in_both_languages() {
-        use crate::vocabulary::messages::YOUTUBE_MESSAGES;
-        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
-
-        let (bundle, _platform) = make_bundle(signed_in_repo());
-        let emitted = emitted_codes(&serde_json::json!((
-            QuickActions::actions(bundle.as_ref()),
-            BuiltinContent::sections(bundle.as_ref()),
-        )));
-
-        assert!(!emitted.is_empty());
-        assert_eq!(
-            uncatalogued(&emitted, &[YOUTUBE_MESSAGES, forge_types::COMMON_MESSAGES]),
-            Vec::<String>::new()
-        );
-    }
-
-    #[tokio::test]
-    async fn each_identity_refresh_replaces_the_hero_name() {
-        let expires_at = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
-        let repo = Arc::new(MemoryCredentials::holding(
-            crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
-            &stored_credential_json("Old Title", Some("@old"), expires_at),
-        ));
-        let (bundle, _platform) = make_bundle(Arc::clone(&repo) as Arc<dyn CredentialsRepo>);
-        bundle.refresh_identity().await;
-
-        for (title, handle, hero) in [
-            ("Old Title", Some("@renamed"), "@renamed"),
-            ("New Title", None, "New Title"),
-        ] {
-            repo.put(
-                crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
-                &stored_credential_json(title, handle, expires_at),
-            );
-            bundle.refresh_identity().await;
-
-            assert_eq!(
-                BuiltinStatus::hero_name(bundle.as_ref()).as_deref(),
-                Some(hero)
-            );
-        }
-    }
 
     const CHANNELS_PATH: &str = "/channels";
     const LIVE_BROADCASTS_PATH: &str = "/liveBroadcasts";
@@ -1516,65 +937,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn an_identity_lookup_refused_for_quota_limits_the_bundle_with_the_quota_label() {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_always(CHANNELS_PATH, quota_refusal_reply());
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(
-            BuiltinStatus::capability_flags(rig.bundle.as_ref()),
-            quota_limited()
-        );
-    }
-
-    #[tokio::test]
-    async fn an_identity_refresh_after_a_quota_refusal_asks_nothing_and_stays_limited() {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
-        rig.server
-            .reply_always(CHANNELS_PATH, resolved_channel_reply());
-        rig.bundle.refresh_identity().await;
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(
-            (
-                rig.server.request_count(CHANNELS_PATH),
-                BuiltinStatus::capability_flags(rig.bundle.as_ref())
-            ),
-            (1, quota_limited())
-        );
-    }
-
-    #[tokio::test]
-    async fn the_limitation_end_is_declared_exactly_while_the_bundle_is_limited() {
-        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
-        let declared = || {
-            (
-                BuiltinStatus::capability_flags(bundle.as_ref()).limited,
-                BuiltinStatus::limitation_ends_at(bundle.as_ref()),
-            )
-        };
-        let before = declared();
-
-        platform
-            .api()
-            .quota()
-            .exhaustion()
-            .latch(OffsetDateTime::now_utc());
-
-        assert_eq!(before, (false, None));
-        assert_eq!(
-            declared(),
-            (true, platform.api().quota().exhaustion().exhausted_until())
-        );
-        assert!(declared().1.is_some());
-    }
-
     fn revision_moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
         let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         let changed = std::pin::pin!(revisions.changed());
@@ -1596,204 +958,6 @@ mod tests {
         (bundle, platform, revisions)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn latching_the_quota_bumps_the_status_revision_once() {
-        let (_bundle, platform, mut revisions) = quiet_bundle().await;
-
-        platform
-            .api()
-            .quota()
-            .exhaustion()
-            .latch(OffsetDateTime::now_utc());
-        idle(Duration::from_secs(1)).await;
-
-        assert!(revision_moved(&mut revisions));
-        assert!(!revision_moved(&mut revisions));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_quota_reset_clears_the_limitation_and_bumps_the_status_revision() {
-        let (bundle, platform, mut revisions) = quiet_bundle().await;
-        platform
-            .api()
-            .quota()
-            .exhaustion()
-            .latch(OffsetDateTime::now_utc());
-        idle(Duration::from_secs(1)).await;
-        assert!(revision_moved(&mut revisions));
-
-        idle(LONGEST_WAIT_FOR_RESET + QUOTA_RESET_WAKE_MARGIN).await;
-
-        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
-        assert!(revision_moved(&mut revisions));
-        idle(LONGEST_WAIT_FOR_RESET).await;
-        assert!(!revision_moved(&mut revisions));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_lapsed_latch_released_by_a_call_bumps_the_status_revision_once() {
-        let (bundle, platform, mut revisions) = quiet_bundle().await;
-        let exhaustion = platform.api().quota().exhaustion().clone();
-        let two_days_ago = OffsetDateTime::now_utc() - time::Duration::days(2);
-        exhaustion.latch(two_days_ago);
-
-        let held = exhaustion.holds_at(OffsetDateTime::now_utc());
-        idle(Duration::from_secs(1)).await;
-
-        assert!(!held);
-        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
-        assert!(revision_moved(&mut revisions));
-        idle(LONGEST_WAIT_FOR_RESET).await;
-        assert!(!revision_moved(&mut revisions));
-    }
-
-    #[tokio::test]
-    async fn a_pending_identity_shows_no_channel_id_badge() {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_always(CHANNELS_PATH, quota_refusal_reply());
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(
-            BuiltinStatus::name_badges(rig.bundle.as_ref()),
-            Vec::<HeroBadge>::new()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_resolved_identity_shows_the_resolved_channel_id_badge_and_hero_name() {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_always(CHANNELS_PATH, resolved_channel_reply());
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(
-            (
-                BuiltinStatus::name_badges(rig.bundle.as_ref())
-                    .into_iter()
-                    .map(|badge| badge.label)
-                    .collect::<Vec<_>>(),
-                BuiltinStatus::hero_name(rig.bundle.as_ref())
-            ),
-            (
-                vec![messages::channel_id_badge("UCresolved").into()],
-                Some("@resolved".to_owned())
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_legacy_saved_bundle_with_a_channel_id_loads_unchanged_without_a_lookup() {
-        let rig = identity_rig(LEGACY_SAVED_BUNDLE, "UC123").await;
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(
-            (
-                stored_json(&rig.repo).as_deref(),
-                rig.server.request_count(CHANNELS_PATH),
-                BuiltinStatus::hero_name(rig.bundle.as_ref()),
-                BuiltinStatus::capability_flags(rig.bundle.as_ref())
-            ),
-            (
-                Some(LEGACY_SAVED_BUNDLE),
-                0,
-                Some("@handle".to_owned()),
-                not_limited()
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn repeated_quota_blocked_refreshes_schedule_exactly_one_wake() {
-        let rig = pending_rig_with_quota_used_up().await;
-
-        for _ in 0..3 {
-            rig.bundle.refresh_identity().await;
-        }
-
-        assert_eq!(Arc::strong_count(&rig.bundle), 2);
-    }
-
-    #[tokio::test]
-    async fn a_resolved_bundle_under_quota_never_schedules_a_wake() {
-        let rig = identity_rig(&signed_in_json(), "UCabc123").await;
-        crate::endpoints_test_support::exhaust_quota(&rig.quota).await;
-
-        rig.bundle.refresh_identity().await;
-
-        assert_eq!(Arc::strong_count(&rig.bundle), 1);
-    }
-
-    #[tokio::test]
-    async fn retiring_the_bundle_cancels_the_pending_quota_wake() {
-        let rig = pending_rig_with_quota_used_up().await;
-        rig.bundle.refresh_identity().await;
-        let scheduled = Arc::strong_count(&rig.bundle);
-
-        rig.bundle.shutdown().await;
-
-        forge_test_support::settle_until("the quota wake released the bundle", || {
-            Arc::strong_count(&rig.bundle) == 1
-        })
-        .await;
-        assert_eq!(scheduled, 2);
-    }
-
-    #[tokio::test]
-    async fn the_quota_wake_resolves_the_identity_and_reconnects_after_the_reset() {
-        let rig = pending_rig_with_quota_used_up().await;
-        rig.server
-            .reply_always(CHANNELS_PATH, resolved_channel_reply());
-        rig.server.reply_always(
-            LIVE_BROADCASTS_PATH,
-            crate::endpoints_test_support::StubReply::held(),
-        );
-        rig.bundle.refresh_identity().await;
-        *rig.quota.lock().await = crate::api::quota_state::QuotaState::default();
-
-        tokio::task::yield_now().await;
-        tokio::time::pause();
-        tokio::time::advance(LONGEST_WAIT_FOR_RESET).await;
-        tokio::time::resume();
-        let polled = crate::endpoints_test_support::wait_until(|| {
-            rig.server.request_count(LIVE_BROADCASTS_PATH) == 1
-        })
-        .await;
-
-        assert_eq!(
-            (
-                polled,
-                rig.platform.channel_id(),
-                stored_creds_channel_id(&rig.repo)
-            ),
-            (true, "UCresolved".to_owned(), Some("UCresolved".to_owned()))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_quota_wake_still_refused_schedules_the_next_one() {
-        let recording = forge_test_support::log_capture::LogRecording::start(tracing::Level::WARN);
-        let rig = pending_rig_with_quota_used_up().await;
-        rig.bundle.refresh_identity().await;
-        let first_wake = crate::api::quota_state::until_next_reset(OffsetDateTime::now_utc())
-            + QUOTA_RESET_WAKE_MARGIN;
-
-        tokio::task::yield_now().await;
-        tokio::time::advance(first_wake + Duration::from_secs(2)).await;
-        forge_test_support::settle_until("the quota wake retried the reconnect", || {
-            recording
-                .lines()
-                .iter()
-                .any(|line| line.message().contains("after quota reset"))
-        })
-        .await;
-
-        assert_eq!(Arc::strong_count(&rig.bundle), 2);
-    }
-
     fn signed_in_json() -> String {
         stored_credential_json(
             "Live",
@@ -1806,5 +970,1005 @@ mod tests {
         stored_json(repo)
             .and_then(|json| serde_json::from_str::<YouTubeCredentials>(&json).ok())
             .map(|creds| creds.channel_id)
+    }
+
+    mod registry {
+        use super::*;
+
+        #[test]
+        fn registers_every_stored_kind_id() {
+            let mut reg = TriggerRegistry::new();
+            register_youtube_triggers(&mut reg).unwrap();
+
+            let ids = [
+                "youtube.chat.message",
+                "youtube.chat.command",
+                "youtube.chat.super_chat",
+                "youtube.chat.super_sticker",
+                "youtube.channel.member",
+                "youtube.channel.member_milestone",
+                "youtube.channel.user_banned",
+                "youtube.chat.message_deleted",
+                "youtube.channel.member_gift",
+                "youtube.channel.member_gift_received",
+                "youtube.stream.online",
+                "youtube.stream.offline",
+                "youtube.stream.title_changed",
+            ];
+
+            for id in ids {
+                assert!(reg.get(id).is_some(), "missing kind id: {id}");
+            }
+        }
+    }
+
+    mod chat_poller_health_value {
+        use super::*;
+
+        #[rstest]
+        #[case::connected_streaming(
+            ConnectionState::Connected,
+            true,
+            ChatTransportMode::Streaming,
+            messages::health_chat_transport_streaming()
+        )]
+        #[case::connected_polling(
+            ConnectionState::Connected,
+            true,
+            ChatTransportMode::Polling,
+            messages::health_chat_transport_polling()
+        )]
+        #[case::connecting_streaming(
+            ConnectionState::Connecting,
+            false,
+            ChatTransportMode::Streaming,
+            messages::health_chat_transport_streaming()
+        )]
+        #[case::connecting_polling(
+            ConnectionState::Connecting,
+            false,
+            ChatTransportMode::Polling,
+            messages::health_chat_transport_polling()
+        )]
+        #[case::reconnecting_streaming(
+            ConnectionState::Reconnecting,
+            false,
+            ChatTransportMode::Streaming,
+            messages::health_chat_transport_streaming()
+        )]
+        #[case::reconnecting_polling(
+            ConnectionState::Reconnecting,
+            false,
+            ChatTransportMode::Polling,
+            messages::health_chat_transport_polling()
+        )]
+        #[case::disconnected_streaming(
+            ConnectionState::Disconnected,
+            false,
+            ChatTransportMode::Streaming,
+            messages::health_chat_transport_streaming()
+        )]
+        #[case::disconnected_polling(
+            ConnectionState::Disconnected,
+            false,
+            ChatTransportMode::Polling,
+            messages::health_chat_transport_polling()
+        )]
+        fn maps_state_with_transport(
+            #[case] state: ConnectionState,
+            #[case] active: bool,
+            #[case] mode: ChatTransportMode,
+            #[case] detail: MessageRef,
+        ) {
+            assert_eq!(
+                chat_poller_health_value(state, mode),
+                HealthValue::Status {
+                    label: HealthText::Connection(state),
+                    active,
+                    detail: Some(message_text(detail)),
+                }
+            );
+        }
+    }
+
+    mod viewers_health_value {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0)]
+        #[case::many(1234)]
+        fn shows_count_when_live(#[case] count: u64) {
+            assert_eq!(
+                viewers_health_value(ViewerReport::Live { count }),
+                HealthValue::Text {
+                    primary: HealthText::Count(count),
+                    secondary: Some(message_text(messages::health_viewers_live())),
+                }
+            );
+        }
+
+        #[test]
+        fn shows_zero_without_detail_when_absent() {
+            assert_eq!(
+                viewers_health_value(ViewerReport::Absent),
+                HealthValue::Text {
+                    primary: HealthText::Count(0),
+                    secondary: None,
+                }
+            );
+        }
+    }
+
+    mod quick_actions {
+        use super::*;
+
+        #[tokio::test]
+        async fn use_only_runner_config_keys() {
+            let reg = sub_action_registry();
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            for action in QuickActions::actions(bundle.as_ref()) {
+                let kind = &action.subaction_template.kind_id;
+                assert!(
+                    reg.get(kind).is_some(),
+                    "quick action {:?} targets unregistered runner {kind}",
+                    action.label
+                );
+                let runner = reg.get(kind).unwrap();
+
+                let mut runner_keys: BTreeSet<String> =
+                    runner.default_config().into_keys().collect();
+                for field in runner.config_fields() {
+                    form_field_keys(&field, &mut runner_keys);
+                }
+
+                for config_key in action.subaction_template.config.keys() {
+                    assert!(
+                        runner_keys.contains(config_key),
+                        "quick action {:?}: config key {config_key:?} is not consumed by runner {kind}",
+                        action.label
+                    );
+                }
+                for field in &action.fields {
+                    assert!(
+                        runner_keys.contains(&field.key),
+                        "quick action {:?}: field key {:?} is not consumed by runner {kind}",
+                        action.label,
+                        field.key
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn merged_template_passes_runner_validation() {
+            let reg = sub_action_registry();
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            for action in QuickActions::actions(bundle.as_ref()) {
+                let step = action.merge_config(&filled_values(&action));
+                let verdict = reg
+                    .get(&step.kind_id)
+                    .unwrap()
+                    .validate_config(&step.config);
+
+                assert!(
+                    verdict.is_ok(),
+                    "quick action {:?} merges a config its runner rejects: {verdict:?}",
+                    action.label
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn free_text_fields_open_blank() {
+            for action in QuickActions::actions(
+                make_bundle(Arc::new(MemoryCredentials::default()))
+                    .0
+                    .as_ref(),
+            ) {
+                for field in &action.fields {
+                    if !matches!(
+                        field.kind,
+                        QuickActionFieldKind::Text | QuickActionFieldKind::Multiline
+                    ) || (action.subaction_template.kind_id == "youtube.stream.update_category"
+                        && field.key == "category_id")
+                    {
+                        continue;
+                    }
+                    let prefilled_default = match &field.default {
+                        None => false,
+                        Some(QuickActionFieldValue::Text(text)) => !text.is_empty(),
+                        Some(_) => true,
+                    };
+                    let prefilled_config = matches!(
+                        action.subaction_template.config.get(&field.key),
+                        Some(value) if *value != forge_types::Variant::String(String::new())
+                    );
+                    assert!(
+                        !prefilled_default && !prefilled_config,
+                        "quick action {:?}: free-text field {:?} is prefilled (default {:?}, config {:?})",
+                        action.label,
+                        field.key,
+                        field.default,
+                        action.subaction_template.config.get(&field.key)
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn static_choices_match_runner_options() {
+            let reg = sub_action_registry();
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            let mut checked = 0;
+            for action in QuickActions::actions(bundle.as_ref()) {
+                let runner = reg.get(&action.subaction_template.kind_id).unwrap();
+                let runner_selects: BTreeMap<String, BTreeSet<String>> = runner
+                    .config_fields()
+                    .into_iter()
+                    .filter_map(|f| match f {
+                        FormField::Select { key, options, .. } => Some((
+                            key.to_owned(),
+                            options.iter().map(|o| (*o).to_owned()).collect(),
+                        )),
+                        _ => None,
+                    })
+                    .collect();
+
+                for (key, option_values) in static_choices(&action) {
+                    if let Some(runner_options) = runner_selects.get(&key) {
+                        assert_eq!(
+                            &option_values, runner_options,
+                            "quick action {:?}: choice {key:?} options diverge from runner enum",
+                            action.label
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked >= 1, "expected at least the privacy static choice");
+        }
+
+        #[tokio::test]
+        async fn static_choice_default_is_offered() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            let mut checked = 0;
+            for action in QuickActions::actions(bundle.as_ref()) {
+                for (key, option_values) in static_choices(&action) {
+                    let default = action
+                        .fields
+                        .iter()
+                        .find(|field| field.key == key)
+                        .and_then(|field| field.default.clone());
+                    if let Some(QuickActionFieldValue::Text(default)) = default {
+                        assert!(
+                            option_values.contains(&default),
+                            "quick action {:?}: default {default:?} is not among choice {key:?} options",
+                            action.label
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked >= 1, "expected at least the privacy default");
+        }
+
+        #[tokio::test]
+        async fn groups_are_contiguous_in_design_order() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            let groups: Vec<String> = QuickActions::actions(bundle.as_ref())
+                .into_iter()
+                .filter_map(|a| a.group)
+                .map(|group| group.label.code_or_text())
+                .collect();
+
+            let mut order = Vec::new();
+            for group in &groups {
+                if !order.contains(group) {
+                    order.push(group.clone());
+                }
+            }
+            assert_eq!(
+                order,
+                vec![
+                    labels::BROADCAST.to_string(),
+                    labels::POLLS.to_string(),
+                    labels::CHAT.to_string(),
+                    labels::CONTENT.to_string(),
+                ]
+            );
+
+            let mut seen = BTreeSet::new();
+            let mut previous: Option<&String> = None;
+            for group in &groups {
+                if previous != Some(group) {
+                    assert!(
+                        seen.insert(group.clone()),
+                        "group {group:?} reappears after another group started: {groups:?}"
+                    );
+                }
+                previous = Some(group);
+            }
+        }
+
+        #[tokio::test]
+        async fn destructive_actions_are_delete_message_with_ban_user() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            let destructive: BTreeSet<String> = QuickActions::actions(bundle.as_ref())
+                .into_iter()
+                .filter(|a| a.destructive)
+                .map(|a| a.label.code_or_text())
+                .collect();
+
+            assert_eq!(
+                destructive,
+                BTreeSet::from([
+                    labels::DELETE_MESSAGE.to_string(),
+                    labels::BAN_USER.to_string()
+                ])
+            );
+        }
+    }
+
+    mod health {
+        use super::*;
+
+        #[tokio::test]
+        async fn metric_ids_are_unique() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            let metrics = BuiltinHealth::metrics(bundle.as_ref());
+
+            let ids: std::collections::HashSet<_> =
+                metrics.iter().map(|metric| &metric.id).collect();
+
+            assert_eq!(ids.len(), metrics.len());
+        }
+
+        #[tokio::test]
+        async fn metric_ids_are_catalogued() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            let uncatalogued: Vec<_> = BuiltinHealth::metrics(bundle.as_ref())
+                .into_iter()
+                .map(|metric| metric.id)
+                .filter(|id| {
+                    *id != HealthMetricId::VIEWERS
+                        && !crate::vocabulary::messages::YOUTUBE_MESSAGES
+                            .codes
+                            .contains(id.label().code())
+                })
+                .collect();
+
+            assert_eq!(uncatalogued, Vec::new());
+        }
+
+        #[tokio::test]
+        async fn api_calls_metric_excludes_units_spent_before_session() {
+            let quota = SharedQuota::new(crate::api::quota_state::QuotaState {
+                used_today: 9_500,
+                last_reset_date: today_pacific(),
+            });
+            let (bundle, _platform) =
+                make_bundle_with_quota(Arc::new(MemoryCredentials::default()), quota);
+
+            assert_eq!(bundle.quota_metric().value, HealthValue::Count { value: 0 });
+        }
+
+        #[rstest]
+        #[case::polling(ChatTransportMode::Polling)]
+        #[case::streaming(ChatTransportMode::Streaming)]
+        #[tokio::test]
+        async fn live_chat_metric_shows_transport(#[case] mode: ChatTransportMode) {
+            let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+
+            platform.transport_mode_sink().publish(mode);
+
+            let live_chat = BuiltinHealth::metrics(bundle.as_ref())
+                .into_iter()
+                .find(|metric| metric.id == LIVE_CHAT_METRIC)
+                .unwrap();
+            assert_eq!(
+                live_chat.value,
+                chat_poller_health_value(ConnectionState::Disconnected, mode)
+            );
+        }
+    }
+
+    mod health_stream {
+        use super::*;
+
+        #[tokio::test]
+        async fn emits_api_calls_on_quota_charge() {
+            let (bundle, platform) = bundle_with_quota_spent(100).await;
+            let mut health = BuiltinHealth::stream(bundle.as_ref());
+
+            platform
+                .api()
+                .quota()
+                .charge(5, today_pacific())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                next_api_calls_value(&mut health).await,
+                HealthValue::Count { value: 105 }
+            );
+        }
+
+        #[tokio::test]
+        async fn emits_api_calls_on_quota_refund() {
+            let (bundle, platform) = bundle_with_quota_spent(100).await;
+            let mut health = BuiltinHealth::stream(bundle.as_ref());
+
+            platform.api().quota().refund(40, today_pacific()).await;
+
+            assert_eq!(
+                next_api_calls_value(&mut health).await,
+                HealthValue::Count { value: 60 }
+            );
+        }
+
+        #[rstest]
+        #[case::live_chat(LIVE_CHAT_METRIC)]
+        #[case::events(EVENTS_METRIC)]
+        #[tokio::test]
+        async fn emits_connecting_on_connect(#[case] metric: HealthMetricId) {
+            let (bundle, platform) = make_bundle(signed_in_repo());
+            let mut health = BuiltinHealth::stream(bundle.as_ref());
+
+            platform.connect().await.unwrap();
+
+            let delta = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let delta = health.next().await.unwrap();
+                    if delta.metric == metric {
+                        return delta;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert!(matches!(
+                delta.new_value,
+                HealthValue::Status {
+                    label: HealthText::Connection(ConnectionState::Connecting),
+                    active: false,
+                    ..
+                }
+            ));
+        }
+
+        #[tokio::test]
+        async fn emits_live_chat_on_transport_change() {
+            let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            let mut health = BuiltinHealth::stream(bundle.as_ref());
+            platform.report_link_health(PollLinkHealth::Lost);
+            next_live_chat_value(&mut health).await;
+
+            platform
+                .transport_mode_sink()
+                .publish(ChatTransportMode::Polling);
+
+            assert_eq!(
+                next_live_chat_value(&mut health).await,
+                chat_poller_health_value(ConnectionState::Reconnecting, ChatTransportMode::Polling)
+            );
+        }
+    }
+
+    mod status {
+        use super::*;
+
+        #[tokio::test]
+        async fn header_actions_offer_refresh_token_with_disconnect() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            assert_eq!(
+                BuiltinStatus::header_actions(bundle.as_ref()),
+                vec![HeaderAction::RefreshToken, HeaderAction::Disconnect]
+            );
+        }
+
+        #[tokio::test]
+        async fn name_badge_is_neutral_channel_id() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            assert_eq!(
+                BuiltinStatus::name_badges(bundle.as_ref()),
+                vec![HeroBadge {
+                    label: messages::channel_id_badge("UCabc123").into(),
+                    tone: HeroBadgeTone::Neutral,
+                    is_identifier: true,
+                }]
+            );
+        }
+
+        #[tokio::test]
+        async fn identity_is_absent_before_credential_loads() {
+            let (bundle, _platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            assert_eq!(
+                (
+                    BuiltinStatus::hero_name(bundle.as_ref()),
+                    BuiltinStatus::token_expiry(bundle.as_ref())
+                ),
+                (None, None)
+            );
+        }
+
+        #[tokio::test]
+        async fn shows_no_badge_when_identity_is_pending() {
+            let rig = pending_rig().await;
+            rig.server
+                .reply_always(CHANNELS_PATH, quota_refusal_reply());
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(
+                BuiltinStatus::name_badges(rig.bundle.as_ref()),
+                Vec::<HeroBadge>::new()
+            );
+        }
+
+        #[tokio::test]
+        async fn shows_resolved_identity() {
+            let rig = pending_rig().await;
+            rig.server
+                .reply_always(CHANNELS_PATH, resolved_channel_reply());
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(
+                (
+                    BuiltinStatus::name_badges(rig.bundle.as_ref())
+                        .into_iter()
+                        .map(|badge| badge.label)
+                        .collect::<Vec<_>>(),
+                    BuiltinStatus::hero_name(rig.bundle.as_ref())
+                ),
+                (
+                    vec![messages::channel_id_badge("UCresolved").into()],
+                    Some("@resolved".to_owned())
+                )
+            );
+        }
+    }
+
+    mod refresh_identity {
+        use super::*;
+
+        #[tokio::test]
+        async fn sets_identity_from_credential() {
+            let expires_at = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+            let repo = Arc::new(MemoryCredentials::holding(
+                crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
+                &stored_credential_json("GTNH Live", Some("@gtnhlive"), expires_at),
+            ));
+            let (bundle, _platform) = make_bundle(repo);
+
+            bundle.refresh_identity().await;
+
+            assert_eq!(
+                (
+                    BuiltinStatus::hero_name(bundle.as_ref()),
+                    BuiltinStatus::token_expiry(bundle.as_ref())
+                ),
+                (
+                    Some("@gtnhlive".to_owned()),
+                    Some(SystemTime::from(expires_at))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::handle_renamed("Old Title", Some("@renamed"), "@renamed")]
+        #[case::handle_removed("New Title", None, "New Title")]
+        #[tokio::test]
+        async fn replaces_hero_name(
+            #[case] title: &str,
+            #[case] handle: Option<&str>,
+            #[case] hero: &str,
+        ) {
+            let expires_at = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+            let repo = Arc::new(MemoryCredentials::holding(
+                crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
+                &stored_credential_json("Old Title", Some("@old"), expires_at),
+            ));
+            let (bundle, _platform) = make_bundle(Arc::clone(&repo) as Arc<dyn CredentialsRepo>);
+            bundle.refresh_identity().await;
+            repo.put(
+                crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
+                &stored_credential_json(title, handle, expires_at),
+            );
+
+            bundle.refresh_identity().await;
+
+            assert_eq!(
+                BuiltinStatus::hero_name(bundle.as_ref()).as_deref(),
+                Some(hero)
+            );
+        }
+
+        #[tokio::test]
+        async fn stays_limited_without_lookup_after_quota_refusal() {
+            let rig = pending_rig().await;
+            rig.server
+                .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
+            rig.server
+                .reply_always(CHANNELS_PATH, resolved_channel_reply());
+            rig.bundle.refresh_identity().await;
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(
+                (
+                    rig.server.request_count(CHANNELS_PATH),
+                    BuiltinStatus::capability_flags(rig.bundle.as_ref())
+                ),
+                (1, quota_limited())
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_saved_bundle_unchanged_without_lookup_when_channel_id_is_known() {
+            let rig = identity_rig(LEGACY_SAVED_BUNDLE, "UC123").await;
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(
+                (
+                    stored_json(&rig.repo).as_deref(),
+                    rig.server.request_count(CHANNELS_PATH),
+                    BuiltinStatus::hero_name(rig.bundle.as_ref()),
+                    BuiltinStatus::capability_flags(rig.bundle.as_ref())
+                ),
+                (
+                    Some(LEGACY_SAVED_BUNDLE),
+                    0,
+                    Some("@handle".to_owned()),
+                    not_limited()
+                )
+            );
+        }
+    }
+
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn twice_releases_every_bridge() {
+            let (bundle, platform) = make_bundle(signed_in_repo());
+            platform.connect().await.unwrap();
+
+            bundle.shutdown().await;
+            bundle.shutdown().await;
+
+            forge_test_support::settle_until("every bridge released the bundle", || {
+                Arc::strong_count(&bundle) == 1
+            })
+            .await;
+            assert!(!platform.connection_state().is_connected());
+        }
+    }
+
+    mod default_config {
+        use super::*;
+
+        #[test]
+        fn is_pinned_for_every_registered_runner() {
+            let reg = sub_action_registry();
+            let registered: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
+            let pinned: BTreeSet<&str> = STORED_DEFAULT_CONFIGS.iter().map(|(id, _)| *id).collect();
+
+            assert_eq!(registered, pinned);
+        }
+
+        #[test]
+        fn matches_stored_snapshot() {
+            let reg = sub_action_registry();
+
+            let diverging: Vec<&str> = STORED_DEFAULT_CONFIGS
+                .iter()
+                .filter(|(id, stored)| {
+                    let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+                    serde_json::to_value(reg.get(id).unwrap().default_config()).unwrap() != expected
+                })
+                .map(|(id, _)| *id)
+                .collect();
+
+            assert_eq!(diverging, Vec::<&str>::new());
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::send_message("youtube.chat.send_message", "message")]
+        #[case::ban_user("youtube.moderation.ban_user", "channel_id")]
+        #[case::add_moderator("youtube.moderation.add_moderator", "channel_id")]
+        #[case::update_title("youtube.stream.update_title", "title")]
+        #[case::update_description("youtube.stream.update_description", "description")]
+        #[case::update_category("youtube.stream.update_category", "category_id")]
+        #[case::set_thumbnail("youtube.stream.set_thumbnail", "image_path")]
+        #[case::lookup_viewer("youtube.lookup.viewer", "identifier")]
+        fn rejects_whitespace_required_field(#[case] id: &str, #[case] key: &str) {
+            let reg = sub_action_registry();
+            let config = BTreeMap::from([(
+                key.to_owned(),
+                forge_types::Variant::String(" \t ".to_owned()),
+            )]);
+
+            let problem = reg
+                .get(id)
+                .unwrap()
+                .validate_config(&config)
+                .err()
+                .map(forge_registry::RegistryError::into_config_problem);
+
+            assert_eq!(
+                problem,
+                Some(forge_registry::ConfigProblem::field(
+                    key,
+                    forge_registry::ConfigReason::Required
+                ))
+            );
+        }
+    }
+
+    mod catalog {
+        use super::*;
+
+        #[tokio::test]
+        async fn every_shown_code_is_catalogued() {
+            use crate::vocabulary::messages::YOUTUBE_MESSAGES;
+            use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
+
+            let (bundle, _platform) = make_bundle(signed_in_repo());
+            let emitted = emitted_codes(&serde_json::json!((
+                QuickActions::actions(bundle.as_ref()),
+                BuiltinContent::sections(bundle.as_ref()),
+            )));
+
+            assert!(!emitted.is_empty());
+            assert_eq!(
+                uncatalogued(&emitted, &[YOUTUBE_MESSAGES, forge_types::COMMON_MESSAGES]),
+                Vec::<String>::new()
+            );
+        }
+    }
+
+    mod refresh_token {
+        use super::*;
+
+        #[tokio::test]
+        async fn reports_unauthorized_with_reauth_when_google_refuses() {
+            use forge_platform_core::{BuiltinControl, ControlFailure, CredentialState};
+
+            let near_expiry = stored_credential_json(
+                "Live",
+                None,
+                OffsetDateTime::now_utc() + time::Duration::seconds(60),
+            );
+            let rig = identity_rig(&near_expiry, "UCabc123").await;
+            rig.server.reply_always(
+                "/token",
+                crate::endpoints_test_support::StubReply::json(
+                    reqwest::StatusCode::BAD_REQUEST.as_u16(),
+                    &serde_json::json!({ "error": "invalid_grant" }),
+                ),
+            );
+            YouTubeIntegrationBundle::start_background_tasks(&rig.bundle);
+            let mut revisions = rig.bundle.status_revisions().unwrap();
+
+            let outcome = rig.bundle.refresh_token().await;
+
+            let moved = tokio::time::timeout(Duration::from_secs(30), revisions.changed())
+                .await
+                .is_ok();
+            assert_eq!(
+                (outcome, rig.bundle.credential_state(), moved),
+                (
+                    Err(ControlFailure::Unauthorized),
+                    CredentialState::ReauthRequired,
+                    true
+                )
+            );
+        }
+    }
+
+    mod capability_flags {
+        use super::*;
+
+        #[tokio::test]
+        async fn limited_with_quota_label_when_identity_lookup_hits_quota() {
+            let rig = pending_rig().await;
+            rig.server
+                .reply_always(CHANNELS_PATH, quota_refusal_reply());
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(
+                BuiltinStatus::capability_flags(rig.bundle.as_ref()),
+                quota_limited()
+            );
+        }
+    }
+
+    mod limitation_ends_at {
+        use super::*;
+
+        #[tokio::test]
+        async fn is_set_only_while_limited() {
+            let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+            let declared = || {
+                (
+                    BuiltinStatus::capability_flags(bundle.as_ref()).limited,
+                    BuiltinStatus::limitation_ends_at(bundle.as_ref()),
+                )
+            };
+            let before = declared();
+
+            platform
+                .api()
+                .quota()
+                .exhaustion()
+                .latch(OffsetDateTime::now_utc());
+
+            assert_eq!(before, (false, None));
+            assert_eq!(
+                declared(),
+                (true, platform.api().quota().exhaustion().exhausted_until())
+            );
+            assert!(declared().1.is_some());
+        }
+    }
+
+    mod status_revision {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn bumps_once_on_quota_latch() {
+            let (_bundle, platform, mut revisions) = quiet_bundle().await;
+
+            platform
+                .api()
+                .quota()
+                .exhaustion()
+                .latch(OffsetDateTime::now_utc());
+            idle(Duration::from_secs(1)).await;
+
+            assert!(revision_moved(&mut revisions));
+            assert!(!revision_moved(&mut revisions));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn bumps_with_cleared_limitation_on_quota_reset() {
+            let (bundle, platform, mut revisions) = quiet_bundle().await;
+            platform
+                .api()
+                .quota()
+                .exhaustion()
+                .latch(OffsetDateTime::now_utc());
+            idle(Duration::from_secs(1)).await;
+            assert!(revision_moved(&mut revisions));
+
+            idle(LONGEST_WAIT_FOR_RESET + QUOTA_RESET_WAKE_MARGIN).await;
+
+            assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+            assert!(revision_moved(&mut revisions));
+            idle(LONGEST_WAIT_FOR_RESET).await;
+            assert!(!revision_moved(&mut revisions));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn bumps_once_when_call_releases_lapsed_latch() {
+            let (bundle, platform, mut revisions) = quiet_bundle().await;
+            let exhaustion = platform.api().quota().exhaustion().clone();
+            let two_days_ago = OffsetDateTime::now_utc() - time::Duration::days(2);
+            exhaustion.latch(two_days_ago);
+
+            let held = exhaustion.holds_at(OffsetDateTime::now_utc());
+            idle(Duration::from_secs(1)).await;
+
+            assert!(!held);
+            assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+            assert!(revision_moved(&mut revisions));
+            idle(LONGEST_WAIT_FOR_RESET).await;
+            assert!(!revision_moved(&mut revisions));
+        }
+    }
+
+    mod quota_wake {
+        use super::*;
+
+        #[tokio::test]
+        async fn is_scheduled_once_for_repeated_blocked_refreshes() {
+            let rig = pending_rig_with_quota_used_up().await;
+
+            for _ in 0..3 {
+                rig.bundle.refresh_identity().await;
+            }
+
+            assert_eq!(Arc::strong_count(&rig.bundle), 2);
+        }
+
+        #[tokio::test]
+        async fn is_not_scheduled_when_identity_is_resolved() {
+            let rig = identity_rig(&signed_in_json(), "UCabc123").await;
+            crate::endpoints_test_support::exhaust_quota(&rig.quota).await;
+
+            rig.bundle.refresh_identity().await;
+
+            assert_eq!(Arc::strong_count(&rig.bundle), 1);
+        }
+
+        #[tokio::test]
+        async fn is_cancelled_on_shutdown() {
+            let rig = pending_rig_with_quota_used_up().await;
+            rig.bundle.refresh_identity().await;
+            let scheduled = Arc::strong_count(&rig.bundle);
+
+            rig.bundle.shutdown().await;
+
+            forge_test_support::settle_until("the quota wake released the bundle", || {
+                Arc::strong_count(&rig.bundle) == 1
+            })
+            .await;
+            assert_eq!(scheduled, 2);
+        }
+
+        #[tokio::test]
+        async fn reconnects_with_resolved_identity_after_reset() {
+            let rig = pending_rig_with_quota_used_up().await;
+            rig.server
+                .reply_always(CHANNELS_PATH, resolved_channel_reply());
+            rig.server.reply_always(
+                LIVE_BROADCASTS_PATH,
+                crate::endpoints_test_support::StubReply::held(),
+            );
+            rig.bundle.refresh_identity().await;
+            *rig.quota.lock().await = crate::api::quota_state::QuotaState::default();
+
+            tokio::task::yield_now().await;
+            tokio::time::pause();
+            tokio::time::advance(LONGEST_WAIT_FOR_RESET).await;
+            tokio::time::resume();
+            let polled = crate::endpoints_test_support::wait_until(|| {
+                rig.server.request_count(LIVE_BROADCASTS_PATH) == 1
+            })
+            .await;
+
+            assert_eq!(
+                (
+                    polled,
+                    rig.platform.channel_id(),
+                    stored_creds_channel_id(&rig.repo)
+                ),
+                (true, "UCresolved".to_owned(), Some("UCresolved".to_owned()))
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn schedules_next_wake_when_still_refused() {
+            let recording =
+                forge_test_support::log_capture::LogRecording::start(tracing::Level::WARN);
+            let rig = pending_rig_with_quota_used_up().await;
+            rig.bundle.refresh_identity().await;
+            let first_wake = crate::api::quota_state::until_next_reset(OffsetDateTime::now_utc())
+                + QUOTA_RESET_WAKE_MARGIN;
+
+            tokio::task::yield_now().await;
+            tokio::time::advance(first_wake + Duration::from_secs(2)).await;
+            forge_test_support::settle_until("the quota wake retried the reconnect", || {
+                recording
+                    .lines()
+                    .iter()
+                    .any(|line| line.message().contains("after quota reset"))
+            })
+            .await;
+
+            assert_eq!(Arc::strong_count(&rig.bundle), 2);
+        }
     }
 }

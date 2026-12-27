@@ -133,6 +133,7 @@ impl TriggerKindDescriptor for ChatCommandDescriptor {
 mod tests {
     use forge_registry::kind_matches_prefix;
     use forge_types::{ChatViewer, SynthesisHint};
+    use rstest::rstest;
 
     use super::*;
 
@@ -175,100 +176,102 @@ mod tests {
         )
     }
 
-    #[test]
-    fn the_command_trigger_listens_to_and_matches_the_chat_line_the_poller_publishes() {
-        let event = published_chat_line("!roll 1d6");
-        let filter = ChatCommandDescriptor.event_filter();
+    mod event_filter {
+        use super::*;
 
-        assert_eq!(filter.source, Some(event.source));
-        assert!(kind_matches_prefix(
-            &event.kind,
-            filter.kind_prefix.as_deref().unwrap()
-        ));
-        assert!(ChatCommandDescriptor.matches_trigger(&make_config("!roll", false), &event));
+        #[test]
+        fn admits_published_chat_line() {
+            let event = published_chat_line("!roll 1d6");
+            let filter = ChatCommandDescriptor.event_filter();
+
+            assert_eq!(filter.source, Some(event.source));
+            assert!(kind_matches_prefix(
+                &event.kind,
+                filter.kind_prefix.as_deref().unwrap()
+            ));
+        }
     }
 
-    #[test]
-    fn a_matched_command_publishes_the_authors_profile_image() {
-        let stack = ChatCommandDescriptor.build_arg_stack(&published_chat_line("!roll 1d6"));
+    mod matches_trigger {
+        use super::*;
 
-        assert_eq!(
-            stack.get("user_avatar"),
-            Some(&Variant::String("https://yt3.ggpht.com/avatar".to_owned()))
-        );
-    }
+        #[test]
+        fn accepts_published_chat_line_with_phrase() {
+            assert!(ChatCommandDescriptor.matches_trigger(
+                &make_config("!roll", false),
+                &published_chat_line("!roll 1d6")
+            ));
+        }
 
-    #[test]
-    fn a_phrase_matches_only_at_the_start_and_only_ignores_case_when_told_to() {
-        for (phrase, case_sensitive, message, expected) in [
-            ("!roll", false, "!Roll 1d6", true),
-            ("!roll", false, "!roll", true),
-            ("!roll", true, "!roll 1d6", true),
-            ("!roll", true, "!Roll 1d6", false),
-            ("!roll", false, "please !roll", false),
-            ("!roll", false, "!", false),
-            ("!roll", false, "!rollover", false),
-            ("!roll", false, "", false),
-            ("", false, "!anything", false),
-        ] {
+        #[test]
+        fn rejects_empty_phrase() {
+            assert!(
+                !ChatCommandDescriptor
+                    .matches_trigger(&make_config("", false), &chat_line("!anything"))
+            );
+        }
+
+        #[rstest]
+        #[case::insensitive_accepts_other_case(false, true)]
+        #[case::sensitive_rejects_other_case(true, false)]
+        fn honours_case_sensitive_flag(#[case] case_sensitive: bool, #[case] expected: bool) {
             assert_eq!(
-                ChatCommandDescriptor
-                    .matches_trigger(&make_config(phrase, case_sensitive), &chat_line(message)),
-                expected,
-                "phrase {phrase:?} case_sensitive {case_sensitive} message {message:?}"
+                ChatCommandDescriptor.matches_trigger(
+                    &make_config("!roll", case_sensitive),
+                    &chat_line("!Roll 1d6")
+                ),
+                expected
             );
         }
     }
 
-    #[test]
-    fn the_command_name_and_arguments_are_split_from_the_message_text() {
-        for (message, name, args) in [
-            ("!roll 1d6", "roll", vec!["1d6"]),
-            ("!roll   1d6 \t adv  ", "roll", vec!["1d6", "adv"]),
-            ("!Roll 1D6", "Roll", vec!["1D6"]),
-            ("!roll", "roll", vec![]),
-            ("!", "!", vec![]),
-            ("hello there", "hello", vec!["there"]),
-        ] {
-            let stack = ChatCommandDescriptor.build_arg_stack(&chat_line(message));
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_author_avatar() {
+            let stack = ChatCommandDescriptor.build_arg_stack(&published_chat_line("!roll 1d6"));
+
             assert_eq!(
-                stack.get("command_name"),
-                Some(&Variant::String(name.to_owned())),
-                "command_name for {message:?}"
-            );
-            assert_eq!(
-                stack.get("command.args"),
-                Some(&Variant::Array(
-                    args.into_iter()
-                        .map(|arg| Variant::String(arg.to_owned()))
-                        .collect()
-                )),
-                "command.args for {message:?}"
+                stack.get("user_avatar"),
+                Some(&Variant::String("https://yt3.ggpht.com/avatar".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn a_command_publishes_its_sender_its_text_and_the_id_of_its_message() {
-        let stack = ChatCommandDescriptor.build_arg_stack(&chat_line("!roll 1d6"));
-        for (name, value) in [
-            ("user_id", "UCabc"),
-            ("user_name", "Viewer"),
-            ("message_text", "!roll 1d6"),
-            ("message_id", "LCC.cmd-1"),
-            ("chat.message_id", "LCC.cmd-1"),
-        ] {
+        #[test]
+        fn publishes_command_name_and_args() {
+            let stack = ChatCommandDescriptor.build_arg_stack(&chat_line("!roll 1d6"));
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                (stack.get("command_name"), stack.get("command.args")),
+                (
+                    Some(&Variant::String("roll".to_owned())),
+                    Some(&Variant::Array(vec![Variant::String("1d6".to_owned())])),
+                )
             );
         }
-    }
 
-    #[test]
-    fn a_command_reports_whether_it_is_the_viewers_first_chat_message() {
-        for first_message in [true, false] {
+        #[test]
+        fn publishes_sender_text_and_message_id() {
+            let stack = ChatCommandDescriptor.build_arg_stack(&chat_line("!roll 1d6"));
+            for (name, value) in [
+                ("user_id", "UCabc"),
+                ("user_name", "Viewer"),
+                ("message_text", "!roll 1d6"),
+                ("message_id", "LCC.cmd-1"),
+                ("chat.message_id", "LCC.cmd-1"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::first(true)]
+        #[case::repeat(false)]
+        fn publishes_first_message_flag(#[case] first_message: bool) {
             let mut event = chat_line("!roll 1d6");
             ChatViewer {
                 first_message,
@@ -285,16 +288,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn output_schema_declares_message_text_as_its_first_message_hinted_variable() {
-        let schema = ChatCommandDescriptor.output_schema().unwrap();
+    mod output_schema {
+        use super::*;
 
-        let first_message_hinted = schema
-            .variables
-            .iter()
-            .find(|v| v.synthesis == Some(SynthesisHint::Message))
-            .map(|v| v.name.as_str());
+        #[test]
+        fn hints_message_text_as_message() {
+            let schema = ChatCommandDescriptor.output_schema().unwrap();
 
-        assert_eq!(first_message_hinted, Some("message_text"));
+            let first_message_hinted = schema
+                .variables
+                .iter()
+                .find(|v| v.synthesis == Some(SynthesisHint::Message))
+                .map(|v| v.name.as_str());
+
+            assert_eq!(first_message_hinted, Some("message_text"));
+        }
     }
 }

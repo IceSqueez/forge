@@ -78,19 +78,9 @@ pub const YOUTUBE_CHAT_LIMITS: ChatLimits = ChatLimits {
 #[cfg(test)]
 mod tests {
     use forge_types::MessageCode;
+    use rstest::rstest;
 
     use super::*;
-
-    #[test]
-    fn sign_in_describes_the_flow_and_explains_missing_client_configuration() {
-        assert_eq!(
-            YOUTUBE_INTEGRATION.sign_in_texts,
-            Some(SignInTexts {
-                description: SIGN_IN_DESCRIPTION,
-                credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
-            })
-        );
-    }
 
     fn consent_notice() -> &'static IntegrationNotice {
         match YOUTUBE_INTEGRATION.notices {
@@ -99,37 +89,54 @@ mod tests {
         }
     }
 
-    #[test]
-    fn consent_notice_is_a_disclosure_on_sign_in_and_detail() {
-        let notice = consent_notice();
+    mod sign_in_texts {
+        use super::*;
 
-        assert_eq!(
-            (
-                notice.applies_to(NoticeSurface::SignIn),
-                notice.applies_to(NoticeSurface::Detail),
-                notice.kind
-            ),
-            (true, true, NoticeKind::Disclosure)
-        );
+        #[test]
+        fn use_flow_description_and_missing_credentials_text() {
+            assert_eq!(
+                YOUTUBE_INTEGRATION.sign_in_texts,
+                Some(SignInTexts {
+                    description: SIGN_IN_DESCRIPTION,
+                    credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
+                })
+            );
+        }
     }
 
-    #[test]
-    fn consent_notice_links_the_terms_to_youtube_and_the_privacy_policy_to_forge() {
-        let links: Vec<(MessageCode, &str)> = consent_notice()
-            .body
-            .iter()
-            .filter_map(|segment| match segment {
-                NoticeSegment::Link { label, url } => Some((label.clone(), *url)),
-                NoticeSegment::Text(_) => None,
-            })
-            .collect();
+    mod consent_notice {
+        use super::*;
 
-        assert_eq!(
-            links,
-            vec![
-                (CONSENT_TERMS_LINK, YOUTUBE_TERMS_OF_SERVICE_URL),
-                (CONSENT_PRIVACY_LINK, FORGE_PRIVACY_POLICY_URL),
-            ]
-        );
+        #[rstest]
+        #[case::sign_in(NoticeSurface::SignIn)]
+        #[case::detail(NoticeSurface::Detail)]
+        fn applies_to_surface(#[case] surface: NoticeSurface) {
+            assert!(consent_notice().applies_to(surface));
+        }
+
+        #[test]
+        fn renders_as_disclosure() {
+            assert_eq!(consent_notice().kind, NoticeKind::Disclosure);
+        }
+
+        #[test]
+        fn links_terms_to_youtube_and_privacy_policy_to_forge() {
+            let links: Vec<(MessageCode, &str)> = consent_notice()
+                .body
+                .iter()
+                .filter_map(|segment| match segment {
+                    NoticeSegment::Link { label, url } => Some((label.clone(), *url)),
+                    NoticeSegment::Text(_) => None,
+                })
+                .collect();
+
+            assert_eq!(
+                links,
+                vec![
+                    (CONSENT_TERMS_LINK, YOUTUBE_TERMS_OF_SERVICE_URL),
+                    (CONSENT_PRIVACY_LINK, FORGE_PRIVACY_POLICY_URL),
+                ]
+            );
+        }
     }
 }

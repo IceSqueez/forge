@@ -114,210 +114,229 @@ fn routes(expected: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-#[tokio::test]
-async fn data_api_override_carries_every_rest_client_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(wiremock::matchers::any())
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "items": [] })),
+mod data_api_override {
+    use super::*;
+
+    #[tokio::test]
+    async fn routes_every_rest_client_to_override_host() {
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(json!({ "items": [] })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = data_api_override(&server);
+
+        YouTubeSendChat::new(api(&endpoints), token_source(), live_chat())
+            .send("hi")
+            .await
+            .ok();
+        YouTubeModeration::new(
+            api(&endpoints),
+            token_source(),
+            broadcaster_source(),
+            live_chat(),
+            Arc::new(MockBanLedgerRepo::new()),
         )
-        .mount(&server)
+        .add_moderator("UCviewer")
+        .await
+        .ok();
+        YouTubeStreamMetadata::new(api(&endpoints), token_source(), active_broadcast())
+            .set_title("New title")
+            .await
+            .ok();
+        YouTubeStreamStats::new(api(&endpoints), token_source(), active_broadcast())
+            .fetch()
+            .await
+            .ok();
+        YouTubeAdBreak::new(api(&endpoints), token_source(), active_broadcast())
+            .insert_cuepoint(30)
+            .await
+            .ok();
+        YouTubeChannelLookup::new(api(&endpoints), token_source())
+            .lookup("@viewer")
+            .await
+            .ok();
+
+        assert_eq!(
+            received_routes(&server).await,
+            routes(&[
+                ("POST", "/youtube/v3/liveChat/messages"),
+                ("POST", "/youtube/v3/liveChat/moderators"),
+                ("GET", "/youtube/v3/videos"),
+                ("GET", "/youtube/v3/videos"),
+                ("POST", "/youtube/v3/liveBroadcasts/cuepoint"),
+                ("GET", "/youtube/v3/channels"),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn routes_channel_handle_backfill_to_override_host() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/youtube/v3/channels"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "items": [{
+                        "id": "UCoverride",
+                        "snippet": { "title": "Override Channel", "customUrl": "@backfilled" }
+                    }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        let manager = manager_holding(
+            &data_api_override(&server),
+            bundle(one_hour_from_now(), None),
+        )
         .await;
-    let endpoints = data_api_override(&server);
 
-    YouTubeSendChat::new(api(&endpoints), token_source(), live_chat())
-        .send("hi")
-        .await
-        .ok();
-    YouTubeModeration::new(
-        api(&endpoints),
-        token_source(),
-        broadcaster_source(),
-        live_chat(),
-        Arc::new(MockBanLedgerRepo::new()),
-    )
-    .add_moderator("UCviewer")
-    .await
-    .ok();
-    YouTubeStreamMetadata::new(api(&endpoints), token_source(), active_broadcast())
-        .set_title("New title")
-        .await
-        .ok();
-    YouTubeStreamStats::new(api(&endpoints), token_source(), active_broadcast())
-        .fetch()
-        .await
-        .ok();
-    YouTubeAdBreak::new(api(&endpoints), token_source(), active_broadcast())
-        .insert_cuepoint(30)
-        .await
-        .ok();
-    YouTubeChannelLookup::new(api(&endpoints), token_source())
-        .lookup("@viewer")
-        .await
-        .ok();
+        let creds = manager.ensure_channel_handle().await.unwrap();
 
-    assert_eq!(
-        received_routes(&server).await,
-        routes(&[
-            ("POST", "/youtube/v3/liveChat/messages"),
-            ("POST", "/youtube/v3/liveChat/moderators"),
-            ("GET", "/youtube/v3/videos"),
-            ("GET", "/youtube/v3/videos"),
-            ("POST", "/youtube/v3/liveBroadcasts/cuepoint"),
-            ("GET", "/youtube/v3/channels"),
-        ])
-    );
+        assert_eq!(creds.channel_handle.as_deref(), Some("@backfilled"));
+    }
 }
 
-#[tokio::test]
-async fn upload_api_override_carries_the_thumbnail_upload_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(wiremock::matchers::any())
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "items": [] })),
-        )
-        .mount(&server)
-        .await;
-    let endpoints = endpoints(&[(
-        forge_platform_youtube::endpoint_surfaces::YOUTUBE_UPLOAD_API,
-        format!("{}/upload/youtube/v3", server.uri()),
-    )]);
-    let folder = tempfile::tempdir().unwrap();
-    let image = folder.path().join("thumbnail.png");
-    std::fs::write(&image, b"\x89PNG\r\n\x1a\n").unwrap();
+mod upload_api_override {
+    use super::*;
 
-    let result = YouTubeThumbnail::new(api(&endpoints), token_source(), active_broadcast())
-        .set(image.to_str().unwrap())
-        .await;
+    #[tokio::test]
+    async fn routes_thumbnail_upload_to_override_host() {
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(json!({ "items": [] })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = endpoints(&[(
+            forge_platform_youtube::endpoint_surfaces::YOUTUBE_UPLOAD_API,
+            format!("{}/upload/youtube/v3", server.uri()),
+        )]);
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("thumbnail.png");
+        std::fs::write(&image, b"\x89PNG\r\n\x1a\n").unwrap();
 
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(
-        received_routes(&server).await,
-        routes(&[("POST", "/upload/youtube/v3/thumbnails/set")])
-    );
+        let result = YouTubeThumbnail::new(api(&endpoints), token_source(), active_broadcast())
+            .set(image.to_str().unwrap())
+            .await;
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            received_routes(&server).await,
+            routes(&[("POST", "/upload/youtube/v3/thumbnails/set")])
+        );
+    }
 }
 
-#[tokio::test]
-async fn oauth_override_carries_the_token_refresh_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/google-oauth/token"))
-        .and(body_string_contains("grant_type=refresh_token"))
-        .and(body_string_contains("refresh_token=stale-refresh"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "access_token": "fresh-access",
-                "expires_in": 3599,
-                "token_type": "Bearer"
-            })),
+mod oauth_override {
+    use super::*;
+
+    #[tokio::test]
+    async fn routes_token_refresh_to_override_host() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/google-oauth/token"))
+            .and(body_string_contains("grant_type=refresh_token"))
+            .and(body_string_contains("refresh_token=stale-refresh"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "access_token": "fresh-access",
+                    "expires_in": 3599,
+                    "token_type": "Bearer"
+                })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = endpoints(&[(
+            forge_platform_youtube::endpoint_surfaces::YOUTUBE_OAUTH,
+            format!("{}/google-oauth", server.uri()),
+        )]);
+        let manager = manager_holding(
+            &endpoints,
+            bundle(UNIX_EPOCH + Duration::from_secs(60), Some("@override")),
         )
-        .mount(&server)
         .await;
-    let endpoints = endpoints(&[(
-        forge_platform_youtube::endpoint_surfaces::YOUTUBE_OAUTH,
-        format!("{}/google-oauth", server.uri()),
-    )]);
-    let manager = manager_holding(
-        &endpoints,
-        bundle(UNIX_EPOCH + Duration::from_secs(60), Some("@override")),
-    )
-    .await;
 
-    let token = manager.get_valid_access_token().await.unwrap();
+        let token = manager.get_valid_access_token().await.unwrap();
 
-    assert_eq!(token, "fresh-access");
+        assert_eq!(token, "fresh-access");
+    }
 }
 
-#[tokio::test]
-async fn data_api_override_carries_the_channel_handle_backfill_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/youtube/v3/channels"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "items": [{
-                    "id": "UCoverride",
-                    "snippet": { "title": "Override Channel", "customUrl": "@backfilled" }
-                }]
-            })),
-        )
-        .mount(&server)
-        .await;
-    let manager = manager_holding(
-        &data_api_override(&server),
-        bundle(one_hour_from_now(), None),
-    )
-    .await;
+mod platform {
+    use super::*;
 
-    let creds = manager.ensure_channel_handle().await.unwrap();
+    #[tokio::test]
+    async fn routes_poller_and_sender_to_override_host() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/youtube/v3/liveBroadcasts"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "items": [{
+                        "id": BROADCAST_ID,
+                        "snippet": { "liveChatId": LIVE_CHAT_ID, "title": "Override Stream" }
+                    }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/youtube/v3/liveChat/messages"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "pollingIntervalMillis": 3000,
+                    "items": [{
+                        "id": "msg-override",
+                        "snippet": { "type": "textMessageEvent", "displayMessage": "over here" },
+                        "authorDetails": { "displayName": "Viewer", "channelId": "UCviewer" }
+                    }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/youtube/v3/liveChat/messages"))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({})))
+            .mount(&server)
+            .await;
+        let endpoints = data_api_override(&server);
+        let manager =
+            manager_holding(&endpoints, bundle(one_hour_from_now(), Some("@override"))).await;
+        let platform = YouTubePlatform::new(
+            api(&endpoints),
+            Arc::new(manager),
+            Arc::new(MockBanLedgerRepo::new()),
+            forge_platform_youtube::YouTubePlatformConfig {
+                channel_id: "UCoverride".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                avatars: forge_platform_youtube::AvatarBook::default(),
+                lookup_wake: forge_platform_youtube::BroadcastLookupWake::new(),
+                timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
+            },
+        );
+        let mut events = platform.events();
 
-    assert_eq!(creds.channel_handle.as_deref(), Some("@backfilled"));
-}
-
-#[tokio::test]
-async fn platform_carries_its_override_into_the_chat_poller_and_the_sender() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/youtube/v3/liveBroadcasts"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "items": [{
-                    "id": BROADCAST_ID,
-                    "snippet": { "liveChatId": LIVE_CHAT_ID, "title": "Override Stream" }
-                }]
-            })),
-        )
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/youtube/v3/liveChat/messages"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "pollingIntervalMillis": 3000,
-                "items": [{
-                    "id": "msg-override",
-                    "snippet": { "type": "textMessageEvent", "displayMessage": "over here" },
-                    "authorDetails": { "displayName": "Viewer", "channelId": "UCviewer" }
-                }]
-            })),
-        )
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/youtube/v3/liveChat/messages"))
-        .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({})))
-        .mount(&server)
-        .await;
-    let endpoints = data_api_override(&server);
-    let manager = manager_holding(&endpoints, bundle(one_hour_from_now(), Some("@override"))).await;
-    let platform = YouTubePlatform::new(
-        api(&endpoints),
-        Arc::new(manager),
-        Arc::new(MockBanLedgerRepo::new()),
-        forge_platform_youtube::YouTubePlatformConfig {
-            channel_id: "UCoverride".to_owned(),
-            live_chat_id: LiveChatIdHandle::new(),
-            active_broadcast_id: ActiveBroadcastIdHandle::new(),
-            avatars: forge_platform_youtube::AvatarBook::default(),
-            lookup_wake: forge_platform_youtube::BroadcastLookupWake::new(),
-            timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
-        },
-    );
-    let mut events = platform.events();
-
-    platform.connect().await.unwrap();
-    tokio::time::timeout(HANG_GUARD, async {
-        while events.recv().await.unwrap().kind != "youtube.chat.message" {}
-    })
-    .await
-    .unwrap();
-    platform.send_message("UCoverride", "reply").await.unwrap();
-    platform.disconnect().await.unwrap();
-
-    let posts: Vec<(String, String)> = received_routes(&server)
+        platform.connect().await.unwrap();
+        tokio::time::timeout(HANG_GUARD, async {
+            while events.recv().await.unwrap().kind != "youtube.chat.message" {}
+        })
         .await
-        .into_iter()
-        .filter(|(verb, _)| verb == "POST")
-        .collect();
-    assert_eq!(posts, routes(&[("POST", "/youtube/v3/liveChat/messages")]));
+        .unwrap();
+        platform.send_message("UCoverride", "reply").await.unwrap();
+        platform.disconnect().await.unwrap();
+
+        let posts: Vec<(String, String)> = received_routes(&server)
+            .await
+            .into_iter()
+            .filter(|(verb, _)| verb == "POST")
+            .collect();
+        assert_eq!(posts, routes(&[("POST", "/youtube/v3/liveChat/messages")]));
+    }
 }

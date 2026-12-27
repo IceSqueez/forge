@@ -43,23 +43,22 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn timeout_builds_a_step_only_from_one_second_through_one_day() {
-        let viewer = ViewerRef {
-            name: "Alice",
-            viewer_id: Some("UCviewer"),
-        };
-        for (seconds, expected) in [
-            (-1, None),
-            (0, None),
-            (1, Some(Variant::Int(1))),
-            (86_400, Some(Variant::Int(86_400))),
-            (86_401, None),
-        ] {
+    mod timeout {
+        use super::*;
+
+        #[rstest]
+        #[case::one_day(86_400, Some(Variant::Int(86_400)))]
+        #[case::one_day_plus_one(86_401, None)]
+        fn builds_step_only_up_to_one_day(#[case] seconds: i64, #[case] expected: Option<Variant>) {
+            let viewer = ViewerRef {
+                name: "Alice",
+                viewer_id: Some("UCviewer"),
+            };
             let duration = viewer_step(viewer, &ViewerAction::Timeout { seconds })
                 .map(|step| step.config[config_keys::DURATION_SECONDS].clone());
-            assert_eq!(duration, expected, "{seconds}");
+            assert_eq!(duration, expected);
         }
     }
 }

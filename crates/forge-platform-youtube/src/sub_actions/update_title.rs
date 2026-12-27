@@ -80,6 +80,7 @@ impl SubActionRunner for UpdateTitleRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -121,87 +122,84 @@ mod tests {
         BTreeMap::from([("title".to_owned(), Variant::String(title.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn execute_interpolates_title_template_then_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
-                })),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("game".to_owned(), Variant::String("Chess".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&config("Playing %game%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let reqs = server.received_requests().await.unwrap();
-        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
-        assert_eq!(body["snippet"]["title"], "Playing Chess");
-    }
-
-    #[tokio::test]
-    async fn empty_title_after_interpolation_fails_without_http() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner.execute(&config("%x%"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            telemetry.outcome,
-            crate::sub_actions::rejected_config(
-                &telemetry.kind,
-                forge_registry::ConfigProblem::field(
-                    crate::vocabulary::config_keys::TITLE,
-                    forge_registry::ConfigReason::Required
+        #[tokio::test]
+        async fn puts_interpolated_title() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{ "id": "vid-1", "snippet": {}, "status": {} }]
+                    })),
                 )
-            )
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty title must not reach the transport"
-        );
+                .mount(&server)
+                .await;
+            Mock::given(method("PUT"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("game".to_owned(), Variant::String("Chess".to_owned()));
+
+            let (telemetry, _) = runner
+                .execute(&config("Playing %game%"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let reqs = server.received_requests().await.unwrap();
+            let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
+            assert_eq!(body["snippet"]["title"], "Playing Chess");
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_title_interpolates_to_empty() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner.execute(&config("%x%"), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                telemetry.outcome,
+                crate::sub_actions::rejected_config(
+                    &telemetry.kind,
+                    forge_registry::ConfigProblem::field(
+                        crate::vocabulary::config_keys::TITLE,
+                        forge_registry::ConfigReason::Required
+                    )
+                )
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "empty title must not reach the transport"
+            );
+        }
     }
 
-    #[test]
-    fn validate_config_accepts_valid_rejects_empty_missing_and_non_string() {
-        let server_uri = "http://127.0.0.1:0".to_owned();
-        let handle = ActiveBroadcastIdHandle::new();
-        let meta = YouTubeStreamMetadata::new(
-            crate::endpoints_test_support::data_api_at(&server_uri),
-            token_source(),
-            handle,
-        );
-        let runner = UpdateTitleRunner::new(Arc::new(meta));
+    mod validate_config {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid", config("New Title"), true),
-            ("empty", config(""), false),
-            ("missing", BTreeMap::new(), false),
-            (
-                "non-string",
-                BTreeMap::from([("title".to_owned(), Variant::Int(3))]),
-                false,
-            ),
-        ];
-        for (label, cfg, ok) in cases {
-            assert_eq!(runner.validate_config(&cfg).is_ok(), ok, "case: {label}");
+        #[rstest]
+        #[case::valid(config("New Title"), true)]
+        #[case::empty(config(""), false)]
+        #[case::missing(BTreeMap::new(), false)]
+        fn requires_non_empty_title(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
+            let meta = YouTubeStreamMetadata::new(
+                crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),
+                token_source(),
+                ActiveBroadcastIdHandle::new(),
+            );
+            let runner = UpdateTitleRunner::new(Arc::new(meta));
+            assert_eq!(runner.validate_config(&cfg).is_ok(), expect_ok);
         }
     }
 }

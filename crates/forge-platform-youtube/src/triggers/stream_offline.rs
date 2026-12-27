@@ -80,12 +80,16 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_broadcast_ending_names_the_broadcast_that_ended() {
-        let stack = ChannelBroadcastEndedDescriptor.build_arg_stack(&broadcast_ended_event());
-        assert_eq!(
-            stack.get("broadcast_id"),
-            Some(&Variant::String("broadcast_xyz".to_owned()))
-        );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_ended_broadcast_id() {
+            let stack = ChannelBroadcastEndedDescriptor.build_arg_stack(&broadcast_ended_event());
+            assert_eq!(
+                stack.get("broadcast_id"),
+                Some(&Variant::String("broadcast_xyz".to_owned()))
+            );
+        }
     }
 }

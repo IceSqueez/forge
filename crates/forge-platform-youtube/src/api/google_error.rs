@@ -39,6 +39,7 @@ pub(crate) fn summary(body: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -60,69 +61,46 @@ mod tests {
         json!({ "error": error }).to_string()
     }
 
-    #[test]
-    fn summary_joins_the_message_and_the_reason_of_a_google_error() {
-        assert_eq!(
-            summary(PRECONDITION_FAILED).as_deref(),
-            Some("Precondition check failed. - INSERT_FAILED")
-        );
-    }
+    mod summary {
+        use super::*;
 
-    #[test]
-    fn summary_keeps_whichever_part_carries_text() {
-        for (label, body, expected) in [
-            (
-                "message only",
-                google_error(Some("Live chat ended."), &[]),
-                "Live chat ended.",
-            ),
-            (
-                "reason only",
-                google_error(None, &[Some("liveChatEnded")]),
-                "liveChatEnded",
-            ),
-            (
-                "blank message",
-                google_error(Some(" \t\n"), &[Some("liveChatEnded")]),
-                "liveChatEnded",
-            ),
-            (
-                "blank reason",
-                google_error(Some("Live chat ended."), &[Some("  ")]),
-                "Live chat ended.",
-            ),
-        ] {
-            assert_eq!(summary(&body).as_deref(), Some(expected), "{label}");
+        #[test]
+        fn joins_message_with_reason() {
+            assert_eq!(
+                summary(PRECONDITION_FAILED).as_deref(),
+                Some("Precondition check failed. - INSERT_FAILED")
+            );
         }
-    }
 
-    #[test]
-    fn summary_takes_the_first_reason_that_carries_text() {
-        let body = google_error(
-            Some("Forbidden"),
-            &[None, Some(""), Some(" "), Some("forbidden"), Some("second")],
-        );
+        #[rstest]
+        #[case::message_only(google_error(Some("Live chat ended."), &[]), "Live chat ended.")]
+        #[case::reason_only(google_error(None, &[Some("liveChatEnded")]), "liveChatEnded")]
+        #[case::blank_message(google_error(Some(" \t\n"), &[Some("liveChatEnded")]), "liveChatEnded")]
+        #[case::blank_reason(google_error(Some("Live chat ended."), &[Some("  ")]), "Live chat ended.")]
+        fn keeps_part_with_text(#[case] body: String, #[case] expected: &str) {
+            assert_eq!(summary(&body).as_deref(), Some(expected));
+        }
 
-        assert_eq!(summary(&body).as_deref(), Some("Forbidden - forbidden"));
-    }
+        #[test]
+        fn takes_first_non_blank_reason() {
+            let body = google_error(
+                Some("Forbidden"),
+                &[None, Some(""), Some(" "), Some("forbidden"), Some("second")],
+            );
 
-    #[test]
-    fn summary_is_none_for_bodies_that_are_not_a_google_error_with_text() {
-        let truncated = &PRECONDITION_FAILED[..PRECONDITION_FAILED.len() / 2];
-        let both_blank = google_error(Some(" "), &[Some(""), None]);
-        for (label, body) in [
-            ("empty", ""),
-            ("html", "<html><body>502 Bad Gateway</body></html>"),
-            ("truncated", truncated),
-            ("other json", r#"{"message":"not google","reason":"x"}"#),
-            (
-                "oauth error",
-                r#"{"error":"invalid_grant","error_description":"Bad Request"}"#,
-            ),
-            ("empty error", r#"{"error":{}}"#),
-            ("blank parts", both_blank.as_str()),
-        ] {
-            assert_eq!(summary(body), None, "{label}");
+            assert_eq!(summary(&body).as_deref(), Some("Forbidden - forbidden"));
+        }
+
+        #[rstest]
+        #[case::empty(String::new())]
+        #[case::html("<html><body>502 Bad Gateway</body></html>".to_owned())]
+        #[case::truncated(PRECONDITION_FAILED[..PRECONDITION_FAILED.len() / 2].to_owned())]
+        #[case::other_json(r#"{"message":"not google","reason":"x"}"#.to_owned())]
+        #[case::oauth_error(r#"{"error":"invalid_grant","error_description":"Bad Request"}"#.to_owned())]
+        #[case::empty_error(r#"{"error":{}}"#.to_owned())]
+        #[case::blank_parts(google_error(Some(" "), &[Some(""), None]))]
+        fn is_none_when_body_is_not_google_error_with_text(#[case] body: String) {
+            assert_eq!(summary(&body), None);
         }
     }
 }

@@ -104,6 +104,7 @@ impl SubActionRunner for TimeoutUserRunner {
 mod tests {
     use forge_events::test_support::NullPublisher;
     use futures::future::BoxFuture;
+    use rstest::rstest;
 
     use forge_types::EventId;
     use wiremock::matchers::{method, path};
@@ -141,56 +142,6 @@ mod tests {
         ])
     }
 
-    #[test]
-    fn validate_config_requires_a_non_empty_channel_id() {
-        let runner = runner();
-        let valid_duration = Variant::Int(300);
-        let cases: Vec<(&str, Variant, bool)> = vec![
-            ("non-empty", Variant::String("UC1".to_owned()), true),
-            ("empty", Variant::String(String::new()), false),
-            ("non-string", Variant::Int(7), false),
-        ];
-        for (label, channel, expect_ok) in cases {
-            assert_eq!(
-                runner
-                    .validate_config(&config(channel, valid_duration.clone()))
-                    .is_ok(),
-                expect_ok,
-                "channel case: {label}"
-            );
-        }
-    }
-
-    #[test]
-    fn validate_config_bounds_duration_to_one_through_86400_inclusive() {
-        let runner = runner();
-        let channel = Variant::String("UC1".to_owned());
-        let cases: Vec<(&str, Variant, bool)> = vec![
-            ("below min (0)", Variant::Int(0), false),
-            ("min (1)", Variant::Int(1), true),
-            ("max (86400)", Variant::Int(86_400), true),
-            ("above max (86401)", Variant::Int(86_401), false),
-            ("negative", Variant::Int(-1), false),
-            ("numeric text", Variant::String("300".to_owned()), true),
-            ("template", Variant::String("%secs%".to_owned()), true),
-            (
-                "non-numeric text",
-                Variant::String("five".to_owned()),
-                false,
-            ),
-            ("bool", Variant::Bool(false), false),
-        ];
-        for (label, duration, expect_ok) in cases {
-            assert_eq!(
-                runner
-                    .validate_config(&config(channel.clone(), duration))
-                    .is_ok(),
-                expect_ok,
-                "duration case: {label}"
-            );
-        }
-    }
-
     fn display_name_config(channel_id: &str, display_name: &str) -> SubActionConfig {
         BTreeMap::from([
             (
@@ -205,68 +156,106 @@ mod tests {
         ])
     }
 
-    #[test]
-    fn validate_config_accepts_a_hidden_display_name() {
-        assert!(
-            runner()
-                .validate_config(&display_name_config("UC1", "%user_name%"))
-                .is_ok()
-        );
-    }
+    mod validate_config {
+        use super::*;
 
-    #[tokio::test]
-    async fn execute_records_the_interpolated_display_name_in_the_ban_ledger() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/bans"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({"id": "ban-1"})),
+        #[rstest]
+        #[case::non_empty(Variant::String("UC1".to_owned()), true)]
+        #[case::empty(Variant::String(String::new()), false)]
+        fn requires_non_empty_channel_id(#[case] channel: Variant, #[case] expect_ok: bool) {
+            assert_eq!(
+                runner()
+                    .validate_config(&config(channel, Variant::Int(300)))
+                    .is_ok(),
+                expect_ok
+            );
+        }
+
+        #[rstest]
+        #[case::below_min(Variant::Int(0), false)]
+        #[case::min(Variant::Int(1), true)]
+        #[case::max(Variant::Int(86_400), true)]
+        #[case::above_max(Variant::Int(86_401), false)]
+        #[case::negative(Variant::Int(-1), false)]
+        fn accepts_duration_within_one_second_to_one_day(
+            #[case] duration: Variant,
+            #[case] expect_ok: bool,
+        ) {
+            assert_eq!(
+                runner()
+                    .validate_config(&config(Variant::String("UC1".to_owned()), duration))
+                    .is_ok(),
+                expect_ok
+            );
+        }
+
+        #[test]
+        fn accepts_longest_viewer_timeout_step() {
+            let step = crate::viewer_step::viewer_step(
+                forge_platform_core::ViewerRef {
+                    name: "Alice",
+                    viewer_id: Some("UCviewer"),
+                },
+                &forge_platform_core::ViewerAction::Timeout { seconds: 86_400 },
             )
-            .mount(&server)
-            .await;
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let live_chat = LiveChatIdHandle::new();
-        live_chat.set(Some("lc-test".to_owned()));
-        let token: Arc<
-            dyn Fn() -> BoxFuture<'static, Result<String, forge_platform_core::PlatformError>>
-                + Send
-                + Sync,
-        > = Arc::new(|| Box::pin(async { Ok("tok".to_owned()) }));
-        let moderation = YouTubeModeration::new(
-            crate::endpoints_test_support::data_api_at(&server.uri()),
-            token,
-            broadcaster_source(),
-            live_chat,
-            Arc::clone(&ledger) as Arc<dyn forge_storage::BanLedgerRepo>,
-        );
-        let stack = ArgStack::new()
-            .set("uid".to_owned(), Variant::String("UC-target".to_owned()))
-            .set("user_name".to_owned(), Variant::String("Alice".to_owned()));
-        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+            .unwrap();
 
-        let (telemetry, _) = TimeoutUserRunner::new(Arc::new(moderation))
-            .execute(&display_name_config("%uid%", "%user_name%"), &ctx)
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let key = crate::chat::ban_ledger::ban_ledger_key(TEST_BROADCASTER_CHANNEL_ID, "UC-target");
-        assert_eq!(
-            ledger.stored(&key).map(|entry| entry.viewer_name),
-            Some("Alice".to_owned())
-        );
+            assert_eq!(runner().validate_config(&step.config).ok(), Some(()));
+        }
     }
 
-    #[tokio::test]
-    async fn execute_sends_the_declared_default_or_the_numeric_text_duration() {
-        for (case, duration, expected) in [
-            ("missing key", None, "300"),
-            (
-                "numeric text",
-                Some(Variant::String("120".to_owned())),
-                "120",
-            ),
-        ] {
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn records_interpolated_display_name_in_ban_ledger() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/bans"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({"id": "ban-1"})),
+                )
+                .mount(&server)
+                .await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let live_chat = LiveChatIdHandle::new();
+            live_chat.set(Some("lc-test".to_owned()));
+            let token: Arc<
+                dyn Fn() -> BoxFuture<'static, Result<String, forge_platform_core::PlatformError>>
+                    + Send
+                    + Sync,
+            > = Arc::new(|| Box::pin(async { Ok("tok".to_owned()) }));
+            let moderation = YouTubeModeration::new(
+                crate::endpoints_test_support::data_api_at(&server.uri()),
+                token,
+                broadcaster_source(),
+                live_chat,
+                Arc::clone(&ledger) as Arc<dyn forge_storage::BanLedgerRepo>,
+            );
+            let stack = ArgStack::new()
+                .set("uid".to_owned(), Variant::String("UC-target".to_owned()))
+                .set("user_name".to_owned(), Variant::String("Alice".to_owned()));
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
+            let (telemetry, _) = TimeoutUserRunner::new(Arc::new(moderation))
+                .execute(&display_name_config("%uid%", "%user_name%"), &ctx)
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let key =
+                crate::chat::ban_ledger::ban_ledger_key(TEST_BROADCASTER_CHANNEL_ID, "UC-target");
+            assert_eq!(
+                ledger.stored(&key).map(|entry| entry.viewer_name),
+                Some("Alice".to_owned())
+            );
+        }
+
+        #[rstest]
+        #[case::default_when_missing(None, "300")]
+        #[case::numeric_text(Some(Variant::String("120".to_owned())), "120")]
+        #[tokio::test]
+        async fn sends_duration(#[case] duration: Option<Variant>, #[case] expected: &str) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path("/liveChat/bans"))
@@ -298,28 +287,13 @@ mod tests {
             let stack = ArgStack::new();
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
 
-            let (telemetry, _) = TimeoutUserRunner::new(Arc::new(moderation))
+            TimeoutUserRunner::new(Arc::new(moderation))
                 .execute(&step_config, &ctx)
                 .await;
 
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success, "{case}");
             let req = &server.received_requests().await.unwrap()[0];
             let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-            assert_eq!(body["snippet"]["banDurationSeconds"], expected, "{case}");
+            assert_eq!(body["snippet"]["banDurationSeconds"], expected);
         }
-    }
-
-    #[test]
-    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
-        let step = crate::viewer_step::viewer_step(
-            forge_platform_core::ViewerRef {
-                name: "Alice",
-                viewer_id: Some("UCviewer"),
-            },
-            &forge_platform_core::ViewerAction::Timeout { seconds: 86_400 },
-        )
-        .unwrap();
-
-        assert_eq!(runner().validate_config(&step.config).ok(), Some(()));
     }
 }

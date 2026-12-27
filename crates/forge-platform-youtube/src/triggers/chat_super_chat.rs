@@ -116,21 +116,25 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_super_chat_publishes_its_sender_its_note_and_the_money_it_carries() {
-        let stack = SupportSuperChatDescriptor.build_arg_stack(&super_chat_event());
-        for (name, value) in [
-            ("user_id", "UCbigfan"),
-            ("user_name", "BigFan"),
-            ("message_text", "Great stream!"),
-            ("currency", "USD"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn maps_super_chat_payload_to_canonical_variables() {
+            let stack = SupportSuperChatDescriptor.build_arg_stack(&super_chat_event());
+            for (name, value) in [
+                ("user_id", "UCbigfan"),
+                ("user_name", "BigFan"),
+                ("message_text", "Great stream!"),
+                ("currency", "USD"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+            assert_eq!(stack.get("amount_micros"), Some(&Variant::Int(5_000_000)));
         }
-        assert_eq!(stack.get("amount_micros"), Some(&Variant::Int(5_000_000)));
     }
 }

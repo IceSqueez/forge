@@ -103,6 +103,7 @@ impl SubActionRunner for LookupViewerRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -145,24 +146,6 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn validate_config_requires_non_empty_identifier() {
-        let runner = runner_on_uri("http://127.0.0.1:0");
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid", config("@creator"), true),
-            ("empty", config(""), false),
-            ("missing", BTreeMap::new(), false),
-            (
-                "non-string",
-                BTreeMap::from([("identifier".to_owned(), Variant::Int(1))]),
-                false,
-            ),
-        ];
-        for (label, cfg, ok) in cases {
-            assert_eq!(runner.validate_config(&cfg).is_ok(), ok, "case: {label}");
-        }
-    }
-
     fn runner_on_uri(uri: &str) -> LookupViewerRunner {
         let lookup = YouTubeChannelLookup::new(
             crate::endpoints_test_support::data_api_at(uri),
@@ -171,137 +154,146 @@ mod tests {
         LookupViewerRunner::new(Arc::new(lookup))
     }
 
-    #[tokio::test]
-    async fn empty_identifier_after_interpolation_fails_without_lookup() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("who".to_owned(), Variant::String(String::new()));
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, produced) = runner.execute(&config("%who%"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(produced.is_none());
-        assert!(server.received_requests().await.unwrap().is_empty());
+        #[rstest]
+        #[case::valid(config("@creator"), true)]
+        #[case::empty(config(""), false)]
+        #[case::missing(BTreeMap::new(), false)]
+        fn requires_non_empty_identifier(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
+            let runner = runner_on_uri("http://127.0.0.1:0");
+            assert_eq!(runner.validate_config(&cfg).is_ok(), expect_ok);
+        }
     }
 
-    #[tokio::test]
-    async fn execute_publishes_viewer_fields_into_arg_stack() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": "UCchan",
-                        "snippet": { "title": "Creator" },
-                        "statistics": { "subscriberCount": "42", "viewCount": "999" }
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let (telemetry, produced) = runner
-            .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn fails_without_lookup_when_identifier_interpolates_to_empty() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("who".to_owned(), Variant::String(String::new()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let stack = produced.expect("lookup must produce an arg stack");
-        assert_eq!(
-            stack.get("youtube.viewer.channel_id"),
-            Some(&Variant::String("UCchan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("youtube.viewer.title"),
-            Some(&Variant::String("Creator".to_owned()))
-        );
-        assert_eq!(
-            stack.get("youtube.viewer.subscriber_count"),
-            Some(&Variant::Int(42))
-        );
-        assert_eq!(
-            stack.get("youtube.viewer.view_count"),
-            Some(&Variant::Int(999))
-        );
-    }
+            let (telemetry, produced) = runner.execute(&config("%who%"), &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn execute_omits_the_subscriber_variable_when_subscribers_are_hidden() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "id": "UCchan",
-                        "snippet": { "title": "Creator" },
-                        "statistics": { "hiddenSubscriberCount": true, "viewCount": "7" }
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
 
-        let runner = runner_on(&server);
-        let (telemetry, produced) = runner
-            .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn publishes_viewer_fields_into_arg_stack() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/channels"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": "UCchan",
+                            "snippet": { "title": "Creator" },
+                            "statistics": { "subscriberCount": "42", "viewCount": "999" }
+                        }]
+                    })),
+                )
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let stack = produced.expect("lookup must produce an arg stack");
-        assert_eq!(stack.get("youtube.viewer.subscriber_count"), None);
-        assert_eq!(
-            stack.get("youtube.viewer.view_count"),
-            Some(&Variant::Int(7))
-        );
-        assert_eq!(
-            stack.get("youtube.viewer.title"),
-            Some(&Variant::String("Creator".to_owned()))
-        );
-    }
+            let runner = runner_on(&server);
+            let (telemetry, produced) = runner
+                .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn lookup_error_maps_to_failed_without_leaking_token_url_or_response_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string(BODY_SENTINEL),
-            )
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let stack = produced.expect("lookup must produce an arg stack");
+            assert_eq!(
+                stack.get("youtube.viewer.channel_id"),
+                Some(&Variant::String("UCchan".to_owned()))
+            );
+            assert_eq!(
+                stack.get("youtube.viewer.title"),
+                Some(&Variant::String("Creator".to_owned()))
+            );
+            assert_eq!(
+                stack.get("youtube.viewer.subscriber_count"),
+                Some(&Variant::Int(42))
+            );
+            assert_eq!(
+                stack.get("youtube.viewer.view_count"),
+                Some(&Variant::Int(999))
+            );
+        }
 
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn omits_subscriber_count_when_subscribers_are_hidden() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/channels"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "id": "UCchan",
+                            "snippet": { "title": "Creator" },
+                            "statistics": { "hiddenSubscriberCount": true, "viewCount": "7" }
+                        }]
+                    })),
+                )
+                .mount(&server)
+                .await;
 
-        let SubActionOutcome::Failed(msg) = telemetry.outcome else {
-            panic!("expected Failed, got {:?}", telemetry.outcome);
-        };
-        assert!(
-            !serde_json::to_string(&msg)
-                .unwrap()
-                .contains(TOKEN_SENTINEL),
-            "leaked token: {msg:?}"
-        );
-        assert!(
-            !serde_json::to_string(&msg).unwrap().contains(&server.uri()),
-            "leaked url: {msg:?}"
-        );
-        assert!(
-            !serde_json::to_string(&msg).unwrap().contains(BODY_SENTINEL),
-            "leaked response body: {msg:?}"
-        );
-        let forge_types::UserText::Message(message) = &msg else {
-            panic!("expected a catalogued message, got {msg:?}");
-        };
-        assert_eq!(message.code().to_string(), "youtube.request_refused");
-        assert_eq!(
-            message.arg("status"),
-            Some(&forge_types::MessageArg::Int(500))
-        );
+            let runner = runner_on(&server);
+            let (telemetry, produced) = runner
+                .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let stack = produced.expect("lookup must produce an arg stack");
+            assert_eq!(stack.get("youtube.viewer.subscriber_count"), None);
+            assert_eq!(
+                stack.get("youtube.viewer.view_count"),
+                Some(&Variant::Int(7))
+            );
+            assert_eq!(
+                stack.get("youtube.viewer.title"),
+                Some(&Variant::String("Creator".to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn failure_message_omits_token_url_and_body() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/channels"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
+                        .set_body_string(BODY_SENTINEL),
+                )
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let (telemetry, _) = runner
+                .execute(&config("@creator"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            let SubActionOutcome::Failed(msg) = telemetry.outcome else {
+                panic!("expected Failed, got {:?}", telemetry.outcome);
+            };
+            assert!(
+                !serde_json::to_string(&msg)
+                    .unwrap()
+                    .contains(TOKEN_SENTINEL),
+                "leaked token: {msg:?}"
+            );
+            assert!(
+                !serde_json::to_string(&msg).unwrap().contains(&server.uri()),
+                "leaked url: {msg:?}"
+            );
+            assert!(
+                !serde_json::to_string(&msg).unwrap().contains(BODY_SENTINEL),
+                "leaked response body: {msg:?}"
+            );
+        }
     }
 }

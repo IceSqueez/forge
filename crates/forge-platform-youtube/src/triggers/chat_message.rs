@@ -106,6 +106,7 @@ impl TriggerKindDescriptor for ChatMessageDescriptor {
 mod tests {
     use super::*;
     use forge_types::ChatViewer;
+    use rstest::rstest;
 
     fn chat_event() -> Event {
         Event::new(
@@ -117,71 +118,6 @@ mod tests {
                 "author": { "display_name": "Viewer One", "channel_id": "UCxyz" }
             }),
         )
-    }
-
-    #[test]
-    fn a_youtube_chat_message_publishes_no_emote_codes() {
-        let event = Event::new(
-            EventSource::YouTube,
-            "youtube.chat.message",
-            serde_json::json!({
-                "message_text": "LUL",
-                "content": "LUL",
-                forge_types::ChatPayload::KEY: {
-                    "platform_msg_id": "m-1",
-                    "author": "viewer",
-                    "author_color": null,
-                    "segments": [{ "type": "emote", "id": "1", "name": "LUL" }],
-                    "badges": [],
-                    "is_event": false,
-                    "event_detail": null,
-                },
-            }),
-        );
-
-        let stack = ChatMessageDescriptor.build_arg_stack(&event);
-
-        assert_eq!(stack.get("message_emotes"), None);
-    }
-
-    #[test]
-    fn a_chat_message_publishes_its_author_as_the_canonical_principal_and_its_message_id() {
-        let stack = ChatMessageDescriptor.build_arg_stack(&chat_event());
-        for (name, value) in [
-            ("user_id", "UCxyz"),
-            ("user_name", "Viewer One"),
-            ("message_text", "hello world"),
-            ("message_id", "LCC.msg-1"),
-            ("chat.message_id", "LCC.msg-1"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
-        }
-    }
-
-    #[test]
-    fn the_first_time_chatter_filter_admits_only_a_viewers_first_message() {
-        let filtered = TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))]);
-        for (config, first_message, admitted) in [
-            (ChatMessageDescriptor.default_config(), false, true),
-            (filtered.clone(), true, true),
-            (filtered, false, false),
-        ] {
-            let mut event = chat_event();
-            ChatViewer {
-                first_message,
-                ..ChatViewer::new("42", "viewer")
-            }
-            .attach(&mut event.payload);
-            assert_eq!(
-                ChatMessageDescriptor.matches_trigger(&config, &event),
-                admitted,
-                "config {config:?} first {first_message}"
-            );
-        }
     }
 
     fn published_chat_line() -> Event {
@@ -196,29 +132,78 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_polled_line_publishes_the_members_badge_the_profile_image_and_an_empty_name_color() {
-        let stack = ChatMessageDescriptor.build_arg_stack(&published_chat_line());
+    mod arg_stack {
+        use super::*;
 
-        assert_eq!(
-            (
-                stack.get("user_badges"),
-                stack.get("user_avatar"),
-                stack.get("user_color"),
-            ),
-            (
-                Some(&Variant::String("MEMBER".to_owned())),
-                Some(&Variant::String("https://yt3.ggpht.com/avatar".to_owned())),
-                Some(&Variant::String(String::new())),
-            )
-        );
-    }
+        #[test]
+        fn omits_message_emotes() {
+            let event = Event::new(
+                EventSource::YouTube,
+                "youtube.chat.message",
+                serde_json::json!({
+                    "message_text": "LUL",
+                    "content": "LUL",
+                    forge_types::ChatPayload::KEY: {
+                        "platform_msg_id": "m-1",
+                        "author": "viewer",
+                        "author_color": null,
+                        "segments": [{ "type": "emote", "id": "1", "name": "LUL" }],
+                        "badges": [],
+                        "is_event": false,
+                        "event_detail": null,
+                    },
+                }),
+            );
 
-    #[test]
-    fn a_line_without_a_profile_image_publishes_an_empty_avatar() {
-        for avatar in [None, Some(serde_json::Value::Null)] {
+            let stack = ChatMessageDescriptor.build_arg_stack(&event);
+
+            assert_eq!(stack.get("message_emotes"), None);
+        }
+
+        #[test]
+        fn publishes_author_as_principal_with_message_id() {
+            let stack = ChatMessageDescriptor.build_arg_stack(&chat_event());
+            for (name, value) in [
+                ("user_id", "UCxyz"),
+                ("user_name", "Viewer One"),
+                ("message_text", "hello world"),
+                ("message_id", "LCC.msg-1"),
+                ("chat.message_id", "LCC.msg-1"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+        }
+
+        #[test]
+        fn publishes_badge_avatar_and_empty_color_from_polled_line() {
+            let stack = ChatMessageDescriptor.build_arg_stack(&published_chat_line());
+
+            assert_eq!(
+                (
+                    stack.get("user_badges"),
+                    stack.get("user_avatar"),
+                    stack.get("user_color"),
+                ),
+                (
+                    Some(&Variant::String("MEMBER".to_owned())),
+                    Some(&Variant::String("https://yt3.ggpht.com/avatar".to_owned())),
+                    Some(&Variant::String(String::new())),
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::missing(None)]
+        #[case::null(Some(serde_json::Value::Null))]
+        fn avatar_is_empty_when_profile_image_is_missing(
+            #[case] avatar: Option<serde_json::Value>,
+        ) {
             let mut event = chat_event();
-            if let Some(avatar) = avatar.clone() {
+            if let Some(avatar) = avatar {
                 event.payload["author_avatar_url"] = avatar;
             }
 
@@ -226,8 +211,36 @@ mod tests {
 
             assert_eq!(
                 stack.get("user_avatar"),
-                Some(&Variant::String(String::new())),
-                "avatar field {avatar:?}"
+                Some(&Variant::String(String::new()))
+            );
+        }
+    }
+
+    mod first_chatters_filter {
+        use super::*;
+
+        fn filtered() -> TriggerConfig {
+            TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))])
+        }
+
+        #[rstest]
+        #[case::default_config_admits_repeat(ChatMessageDescriptor.default_config(), false, true)]
+        #[case::filtered_admits_first(filtered(), true, true)]
+        #[case::filtered_rejects_repeat(filtered(), false, false)]
+        fn admits_only_first_message(
+            #[case] config: TriggerConfig,
+            #[case] first_message: bool,
+            #[case] admitted: bool,
+        ) {
+            let mut event = chat_event();
+            ChatViewer {
+                first_message,
+                ..ChatViewer::new("42", "viewer")
+            }
+            .attach(&mut event.payload);
+            assert_eq!(
+                ChatMessageDescriptor.matches_trigger(&config, &event),
+                admitted
             );
         }
     }

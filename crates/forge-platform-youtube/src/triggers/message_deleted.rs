@@ -77,33 +77,37 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_deletion_names_the_message_it_removed() {
-        let event = deleted_event(json!({ "message_id": "msg-removed-1" }));
+    mod arg_stack {
+        use super::*;
 
-        let stack = ChatMessageDeletedDescriptor.build_arg_stack(&event);
+        #[test]
+        fn publishes_removed_message_id() {
+            let event = deleted_event(json!({ "message_id": "msg-removed-1" }));
 
-        for name in ["message_id", "chat.message_id"] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String("msg-removed-1".to_owned())),
-                "'{name}'"
-            );
+            let stack = ChatMessageDeletedDescriptor.build_arg_stack(&event);
+
+            for name in ["message_id", "chat.message_id"] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String("msg-removed-1".to_owned())),
+                    "'{name}'"
+                );
+            }
         }
-    }
 
-    #[test]
-    fn a_tombstone_offers_no_user_variables_because_it_names_no_author() {
-        let event = deleted_event(json!({ "message_id": "msg-removed-1" }));
-        let stack = ChatMessageDeletedDescriptor.build_arg_stack(&event);
-        let schema = ChatMessageDeletedDescriptor.output_schema().unwrap();
+        #[test]
+        fn omits_user_variables_when_tombstone_names_no_author() {
+            let event = deleted_event(json!({ "message_id": "msg-removed-1" }));
+            let stack = ChatMessageDeletedDescriptor.build_arg_stack(&event);
+            let schema = ChatMessageDeletedDescriptor.output_schema().unwrap();
 
-        for name in ["user_id", "user_name", "user_platform"] {
-            assert_eq!(stack.get(name), None, "stack '{name}'");
-            assert!(
-                schema.variables.iter().all(|v| v.name != name),
-                "schema '{name}'"
-            );
+            for name in ["user_id", "user_name", "user_platform"] {
+                assert_eq!(stack.get(name), None, "stack '{name}'");
+                assert!(
+                    schema.variables.iter().all(|v| v.name != name),
+                    "schema '{name}'"
+                );
+            }
         }
     }
 }

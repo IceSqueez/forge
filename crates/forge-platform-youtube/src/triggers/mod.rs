@@ -56,12 +56,7 @@ mod tests {
     };
 
     use crate::register_youtube_triggers;
-
-    const BROADCAST_TRIGGERS: [&str; 3] = [
-        "youtube.stream.online",
-        "youtube.stream.offline",
-        "youtube.stream.title_changed",
-    ];
+    use rstest::rstest;
 
     fn youtube_registry() -> TriggerRegistry {
         let mut registry = TriggerRegistry::new();
@@ -99,22 +94,27 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn every_legacy_name_is_declared_with_the_kind_and_hint_of_a_canonical_twin_on_its_trigger() {
-        for descriptor in youtube_registry().all() {
-            let declarations = forge_registry::declared_variables(descriptor).unwrap_or_default();
-            for (legacy, canonical) in legacy_twins(descriptor) {
-                let twin = declarations.iter().find(|variable| {
-                    variable.standing == forge_registry::VariableStanding::Canonical(canonical)
-                });
-                assert_eq!(
-                    twin.map(|twin| (twin.declared.kind, twin.declared.synthesis.clone())),
-                    Some((legacy.declared.kind, legacy.declared.synthesis.clone())),
-                    "'{}' legacy '{}' defers to '{}'",
-                    descriptor.id(),
-                    legacy.declared.name,
-                    canonical.name()
-                );
+    mod legacy_variables {
+        use super::*;
+
+        #[test]
+        fn share_kind_and_hint_with_canonical_twin() {
+            for descriptor in youtube_registry().all() {
+                let declarations =
+                    forge_registry::declared_variables(descriptor).unwrap_or_default();
+                for (legacy, canonical) in legacy_twins(descriptor) {
+                    let twin = declarations.iter().find(|variable| {
+                        variable.standing == forge_registry::VariableStanding::Canonical(canonical)
+                    });
+                    assert_eq!(
+                        twin.map(|twin| (twin.declared.kind, twin.declared.synthesis.clone())),
+                        Some((legacy.declared.kind, legacy.declared.synthesis.clone())),
+                        "'{}' legacy '{}' defers to '{}'",
+                        descriptor.id(),
+                        legacy.declared.name,
+                        canonical.name()
+                    );
+                }
             }
         }
     }
@@ -157,47 +157,60 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_legacy_name_defers_to_the_canonical_its_name_describes() {
-        for descriptor in youtube_registry().all() {
-            for (legacy, canonical) in legacy_twins(descriptor) {
-                assert_eq!(
-                    twin_its_name_describes(&legacy.declared.name),
-                    Some(canonical),
-                    "'{}' legacy '{}'",
-                    descriptor.id(),
-                    legacy.declared.name
-                );
+    mod legacy_variable_names {
+        use super::*;
+
+        #[test]
+        fn defer_to_canonical_named_by_suffix() {
+            for descriptor in youtube_registry().all() {
+                for (legacy, canonical) in legacy_twins(descriptor) {
+                    assert_eq!(
+                        twin_its_name_describes(&legacy.declared.name),
+                        Some(canonical),
+                        "'{}' legacy '{}'",
+                        descriptor.id(),
+                        legacy.declared.name
+                    );
+                }
             }
         }
     }
 
-    #[test]
-    fn no_youtube_actor_carries_a_login_because_youtube_issues_none() {
-        for descriptor in youtube_registry().all() {
-            let declared = declared_names(descriptor);
-            let stack = descriptor.build_arg_stack(&empty_event(descriptor));
-            for role in ActorRole::ALL {
-                let login = CanonicalVariable::actor(role, ActorSlot::Login).name();
-                assert!(
-                    !declared.contains(&login.to_owned()),
-                    "'{}' declares '{login}'",
-                    descriptor.id()
-                );
-                assert_eq!(
-                    stack.get(login),
-                    None,
-                    "'{}' sets '{login}'",
-                    descriptor.id()
-                );
+    mod actor_variables {
+        use super::*;
+
+        #[test]
+        fn omit_login_slot_on_every_trigger() {
+            for descriptor in youtube_registry().all() {
+                let declared = declared_names(descriptor);
+                let stack = descriptor.build_arg_stack(&empty_event(descriptor));
+                for role in ActorRole::ALL {
+                    let login = CanonicalVariable::actor(role, ActorSlot::Login).name();
+                    assert!(
+                        !declared.contains(&login.to_owned()),
+                        "'{}' declares '{login}'",
+                        descriptor.id()
+                    );
+                    assert_eq!(
+                        stack.get(login),
+                        None,
+                        "'{}' sets '{login}'",
+                        descriptor.id()
+                    );
+                }
             }
         }
     }
 
-    #[test]
-    fn a_broadcast_trigger_names_no_actor_because_the_wire_attributes_it_to_nobody() {
-        let registry = youtube_registry();
-        for id in BROADCAST_TRIGGERS {
+    mod broadcast_triggers {
+        use super::*;
+
+        #[rstest]
+        #[case::online("youtube.stream.online")]
+        #[case::offline("youtube.stream.offline")]
+        #[case::title_changed("youtube.stream.title_changed")]
+        fn declare_no_actor_variables(#[case] id: &str) {
+            let registry = youtube_registry();
             let descriptor = registry.get(id).unwrap();
             let declared = declared_names(descriptor);
             let stack = descriptor.build_arg_stack(&empty_event(descriptor));
@@ -214,68 +227,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_stream_event_triggers_mark_their_runs_with_a_chat_event() {
-        use crate::vocabulary::trigger_ids;
-        use forge_registry::ChatEventKind;
+    mod chat_event_kind {
+        use super::*;
 
-        let expected = std::collections::HashMap::from([
-            (trigger_ids::CHAT_SUPER_CHAT, ChatEventKind::SuperChat),
-            (trigger_ids::CHAT_SUPER_STICKER, ChatEventKind::SuperSticker),
-            (trigger_ids::CHANNEL_MEMBER, ChatEventKind::Membership),
-            (
-                trigger_ids::CHANNEL_MEMBER_MILESTONE,
-                ChatEventKind::Membership,
-            ),
-            (
-                trigger_ids::CHANNEL_MEMBER_GIFT,
-                ChatEventKind::MembershipGift,
-            ),
-            (
-                trigger_ids::CHANNEL_MEMBER_GIFT_RECEIVED,
-                ChatEventKind::MembershipGift,
-            ),
-        ]);
-        let registry = youtube_registry();
+        #[test]
+        fn is_set_only_on_stream_event_triggers() {
+            use crate::vocabulary::trigger_ids;
+            use forge_registry::ChatEventKind;
 
-        for id in expected.keys() {
-            assert!(registry.get(id).is_some(), "missing kind id: {id}");
-        }
-        for descriptor in registry.all() {
-            assert_eq!(
-                descriptor.chat_event(),
-                expected.get(descriptor.id()).copied(),
-                "{}",
-                descriptor.id()
-            );
+            let expected = std::collections::HashMap::from([
+                (trigger_ids::CHAT_SUPER_CHAT, ChatEventKind::SuperChat),
+                (trigger_ids::CHAT_SUPER_STICKER, ChatEventKind::SuperSticker),
+                (trigger_ids::CHANNEL_MEMBER, ChatEventKind::Membership),
+                (
+                    trigger_ids::CHANNEL_MEMBER_MILESTONE,
+                    ChatEventKind::Membership,
+                ),
+                (
+                    trigger_ids::CHANNEL_MEMBER_GIFT,
+                    ChatEventKind::MembershipGift,
+                ),
+                (
+                    trigger_ids::CHANNEL_MEMBER_GIFT_RECEIVED,
+                    ChatEventKind::MembershipGift,
+                ),
+            ]);
+            let registry = youtube_registry();
+
+            for id in expected.keys() {
+                assert!(registry.get(id).is_some(), "missing kind id: {id}");
+            }
+            for descriptor in registry.all() {
+                assert_eq!(
+                    descriptor.chat_event(),
+                    expected.get(descriptor.id()).copied(),
+                    "{}",
+                    descriptor.id()
+                );
+            }
         }
     }
 
-    #[test]
-    fn only_chat_message_and_ban_triggers_declare_an_event_role() {
-        use crate::vocabulary::trigger_ids;
-        use forge_registry::EventRole;
+    mod event_role {
+        use super::*;
 
-        let expected = std::collections::HashMap::from([
-            (trigger_ids::CHAT_MESSAGE, EventRole::ChatMessage),
-            (trigger_ids::CHAT_COMMAND, EventRole::ChatMessage),
-            (
-                trigger_ids::CHANNEL_USER_BANNED,
-                EventRole::RestrictionChange,
-            ),
-        ]);
-        let registry = youtube_registry();
+        #[test]
+        fn is_declared_only_by_chat_message_command_and_ban_triggers() {
+            use crate::vocabulary::trigger_ids;
+            use forge_registry::EventRole;
 
-        for id in expected.keys() {
-            assert!(registry.get(id).is_some(), "missing kind id: {id}");
-        }
-        for descriptor in registry.all() {
-            assert_eq!(
-                descriptor.event_role(),
-                expected.get(descriptor.id()).copied(),
-                "{}",
-                descriptor.id()
-            );
+            let expected = std::collections::HashMap::from([
+                (trigger_ids::CHAT_MESSAGE, EventRole::ChatMessage),
+                (trigger_ids::CHAT_COMMAND, EventRole::ChatMessage),
+                (
+                    trigger_ids::CHANNEL_USER_BANNED,
+                    EventRole::RestrictionChange,
+                ),
+            ]);
+            let registry = youtube_registry();
+
+            for id in expected.keys() {
+                assert!(registry.get(id).is_some(), "missing kind id: {id}");
+            }
+            for descriptor in registry.all() {
+                assert_eq!(
+                    descriptor.event_role(),
+                    expected.get(descriptor.id()).copied(),
+                    "{}",
+                    descriptor.id()
+                );
+            }
         }
     }
 }

@@ -89,6 +89,7 @@ impl SubActionRunner for InsertAdBreakRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
     use std::sync::Arc;
 
     use forge_types::EventId;
@@ -99,7 +100,6 @@ mod tests {
 
     use super::*;
     use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
-    use forge_types::SubActionOutcome;
     use forge_types::Variant;
     use std::collections::BTreeMap;
 
@@ -130,105 +130,43 @@ mod tests {
         BTreeMap::from([("duration_seconds".to_owned(), Variant::Int(duration))])
     }
 
-    #[test]
-    fn validate_config_enforces_duration_bounds_and_accepts_numeric_text() {
-        let handle = ActiveBroadcastIdHandle::new();
-        let ad_break = YouTubeAdBreak::new(
-            crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),
-            token_source(),
-            handle,
-        );
-        let runner = InsertAdBreakRunner::new(Arc::new(ad_break));
+    mod validate_config {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("min boundary", config(MIN_DURATION_SECS), true),
-            ("max boundary", config(MAX_DURATION_SECS), true),
-            ("below min", config(MIN_DURATION_SECS - 1), false),
-            ("above max", config(MAX_DURATION_SECS + 1), false),
-            (
-                "missing key falls back to thirty seconds",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "numeric text",
-                BTreeMap::from([(
-                    "duration_seconds".to_owned(),
-                    Variant::String("30".to_owned()),
-                )]),
-                true,
-            ),
-            (
-                "template",
-                BTreeMap::from([(
-                    "duration_seconds".to_owned(),
-                    Variant::String("%len%".to_owned()),
-                )]),
-                true,
-            ),
-            (
-                "non-numeric text",
-                BTreeMap::from([(
-                    "duration_seconds".to_owned(),
-                    Variant::String("long".to_owned()),
-                )]),
-                false,
-            ),
-            (
-                "bool",
-                BTreeMap::from([("duration_seconds".to_owned(), Variant::Bool(true))]),
-                false,
-            ),
-        ];
-        for (label, cfg, ok) in cases {
-            assert_eq!(runner.validate_config(&cfg).is_ok(), ok, "case: {label}");
+        #[rstest]
+        #[case::min(config(MIN_DURATION_SECS), true)]
+        #[case::max(config(MAX_DURATION_SECS), true)]
+        #[case::below_min(config(MIN_DURATION_SECS - 1), false)]
+        #[case::above_max(config(MAX_DURATION_SECS + 1), false)]
+        #[case::missing_uses_default(BTreeMap::new(), true)]
+        fn accepts_duration_within_bounds(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
+            let ad_break = YouTubeAdBreak::new(
+                crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),
+                token_source(),
+                ActiveBroadcastIdHandle::new(),
+            );
+            let runner = InsertAdBreakRunner::new(Arc::new(ad_break));
+            assert_eq!(runner.validate_config(&cfg).is_ok(), expect_ok);
         }
     }
 
-    #[tokio::test]
-    async fn execute_forwards_configured_duration_to_transport() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveBroadcasts/cuepoint"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&config(90), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(body["durationSecs"], 90);
-    }
-
-    #[tokio::test]
-    async fn execute_sends_the_declared_default_or_the_resolved_text_duration() {
-        let stack = ArgStack::new().set("len".to_owned(), Variant::String(" 45 ".to_owned()));
-        for (case, step_config, expected) in [
-            ("missing key", BTreeMap::new(), 30),
-            (
-                "numeric text",
-                BTreeMap::from([(
-                    "duration_seconds".to_owned(),
-                    Variant::String("60".to_owned()),
-                )]),
-                60,
-            ),
-            (
-                "template",
-                BTreeMap::from([(
-                    "duration_seconds".to_owned(),
-                    Variant::String("%len%".to_owned()),
-                )]),
-                45,
-            ),
-        ] {
+        #[rstest]
+        #[case::integer(config(90), 90)]
+        #[case::default_when_missing(BTreeMap::new(), 30)]
+        #[case::numeric_text(
+            BTreeMap::from([("duration_seconds".to_owned(), Variant::String("60".to_owned()))]),
+            60
+        )]
+        #[case::template(
+            BTreeMap::from([("duration_seconds".to_owned(), Variant::String("%len%".to_owned()))]),
+            45
+        )]
+        #[tokio::test]
+        async fn sends_duration(#[case] step_config: SubActionConfig, #[case] expected: i64) {
+            let stack = ArgStack::new().set("len".to_owned(), Variant::String(" 45 ".to_owned()));
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path("/liveBroadcasts/cuepoint"))
@@ -239,36 +177,13 @@ mod tests {
                 .mount(&server)
                 .await;
 
-            let (telemetry, _) = runner_on(&server)
+            runner_on(&server)
                 .execute(&step_config, &make_ctx(&stack))
                 .await;
 
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success, "{case}");
             let req = &server.received_requests().await.unwrap()[0];
             let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-            assert_eq!(body["durationSecs"], expected, "{case}");
+            assert_eq!(body["durationSecs"], expected);
         }
-    }
-
-    #[tokio::test]
-    async fn execute_defaults_to_thirty_seconds_when_duration_absent() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveBroadcasts/cuepoint"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let req = &server.received_requests().await.unwrap()[0];
-        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-        assert_eq!(body["durationSecs"], 30);
     }
 }

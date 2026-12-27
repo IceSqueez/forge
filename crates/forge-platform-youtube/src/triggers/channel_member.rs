@@ -97,19 +97,23 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_new_member_publishes_the_joiner_and_the_level_they_bought_as_the_sub_tier() {
-        let stack = SupportNewMemberDescriptor.build_arg_stack(&new_member_event());
-        for (name, value) in [
-            ("user_id", "UCsponsor"),
-            ("user_name", "NewSponsor"),
-            ("sub_tier", "Bronze"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn maps_joiner_and_level_to_principal_and_sub_tier() {
+            let stack = SupportNewMemberDescriptor.build_arg_stack(&new_member_event());
+            for (name, value) in [
+                ("user_id", "UCsponsor"),
+                ("user_name", "NewSponsor"),
+                ("sub_tier", "Bronze"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
         }
     }
 }

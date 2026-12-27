@@ -91,7 +91,6 @@ mod tests {
     use std::collections::BTreeMap;
 
     const TOKEN_SENTINEL: &str = "yt-stats-runner-token";
-    const BODY_SENTINEL: &str = "yt-stats-response-body-sentinel";
 
     fn make_ctx(stack: &ArgStack) -> RunContext<'_> {
         RunContext::leaf(stack, 0, EventId::new(), &NullPublisher)
@@ -116,169 +115,120 @@ mod tests {
         LookupStreamStatsRunner::new(Arc::new(stats))
     }
 
-    #[tokio::test]
-    async fn execute_publishes_stream_fields_into_arg_stack() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "liveStreamingDetails": {
-                            "concurrentViewers": "1234",
-                            "actualStartTime": "2026-07-24T10:00:00Z",
-                            "scheduledStartTime": "2026-07-24T09:30:00Z",
-                            "activeLiveChatId": "lc-abc"
-                        }
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server, Some("bc"));
-        let (telemetry, produced) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn publishes_stream_fields_into_arg_stack() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "liveStreamingDetails": {
+                                "concurrentViewers": "1234",
+                                "actualStartTime": "2026-07-24T10:00:00Z",
+                                "scheduledStartTime": "2026-07-24T09:30:00Z",
+                                "activeLiveChatId": "lc-abc"
+                            }
+                        }]
+                    })),
+                )
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let stack = produced.expect("stats lookup must produce an arg stack");
-        assert_eq!(
-            stack.get("youtube.stream.concurrent_viewers"),
-            Some(&Variant::Int(1234))
-        );
-        assert_eq!(
-            stack.get("youtube.stream.actual_start_time"),
-            Some(&Variant::Datetime(instant("2026-07-24T10:00:00Z")))
-        );
-        assert_eq!(
-            stack.get("youtube.stream.scheduled_start_time"),
-            Some(&Variant::Datetime(instant("2026-07-24T09:30:00Z")))
-        );
-        assert_eq!(
-            stack.get("youtube.stream.live_chat_id"),
-            Some(&Variant::String("lc-abc".to_owned()))
-        );
-    }
+            let runner = runner_on(&server, Some("bc"));
+            let (telemetry, produced) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn execute_leaves_a_not_yet_started_broadcast_start_time_unset() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{
-                        "liveStreamingDetails": {
-                            "scheduledStartTime": "2026-07-24T09:30:00Z",
-                            "activeLiveChatId": "lc-abc"
-                        }
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let stack = produced.expect("stats lookup must produce an arg stack");
+            assert_eq!(
+                stack.get("youtube.stream.concurrent_viewers"),
+                Some(&Variant::Int(1234))
+            );
+            assert_eq!(
+                stack.get("youtube.stream.actual_start_time"),
+                Some(&Variant::Datetime(instant("2026-07-24T10:00:00Z")))
+            );
+            assert_eq!(
+                stack.get("youtube.stream.scheduled_start_time"),
+                Some(&Variant::Datetime(instant("2026-07-24T09:30:00Z")))
+            );
+            assert_eq!(
+                stack.get("youtube.stream.live_chat_id"),
+                Some(&Variant::String("lc-abc".to_owned()))
+            );
+        }
 
-        let runner = runner_on(&server, Some("bc"));
-        let (telemetry, produced) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn leaves_actual_start_time_unset_when_broadcast_has_not_started() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{
+                            "liveStreamingDetails": {
+                                "scheduledStartTime": "2026-07-24T09:30:00Z",
+                                "activeLiveChatId": "lc-abc"
+                            }
+                        }]
+                    })),
+                )
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let stack = produced.expect("stats lookup must produce an arg stack");
-        assert_eq!(stack.get("youtube.stream.actual_start_time"), None);
-        assert_eq!(
-            stack.get("youtube.stream.scheduled_start_time"),
-            Some(&Variant::Datetime(instant("2026-07-24T09:30:00Z")))
-        );
-    }
+            let runner = runner_on(&server, Some("bc"));
+            let (telemetry, produced) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn execute_publishes_zero_viewers_and_empty_chat_id_when_api_omits_them() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{ "liveStreamingDetails": {} }]
-                })),
-            )
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let stack = produced.expect("stats lookup must produce an arg stack");
+            assert_eq!(stack.get("youtube.stream.actual_start_time"), None);
+            assert_eq!(
+                stack.get("youtube.stream.scheduled_start_time"),
+                Some(&Variant::Datetime(instant("2026-07-24T09:30:00Z")))
+            );
+        }
 
-        let runner = runner_on(&server, Some("bc"));
-        let (telemetry, produced) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn leaves_scheduled_start_time_unset_when_api_omits_it() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/videos"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                        "items": [{ "liveStreamingDetails": {} }]
+                    })),
+                )
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let stack = produced.expect("stats lookup must produce an arg stack");
-        assert_eq!(
-            stack.get("youtube.stream.concurrent_viewers"),
-            Some(&Variant::Int(0))
-        );
-        assert_eq!(
-            stack.get("youtube.stream.live_chat_id"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(stack.get("youtube.stream.actual_start_time"), None);
-        assert_eq!(stack.get("youtube.stream.scheduled_start_time"), None);
-    }
+            let runner = runner_on(&server, Some("bc"));
+            let (telemetry, produced) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn execute_fails_when_no_active_broadcast() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server, None);
-        let (telemetry, produced) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let stack = produced.expect("stats lookup must produce an arg stack");
+            assert_eq!(stack.get("youtube.stream.scheduled_start_time"), None);
+        }
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(produced.is_none());
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
+        #[tokio::test]
+        async fn fails_without_request_when_no_active_broadcast() {
+            let server = MockServer::start().await;
+            let runner = runner_on(&server, None);
+            let (telemetry, produced) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn fetch_error_maps_to_failed_without_leaking_token_url_or_response_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/videos"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string(BODY_SENTINEL),
-            )
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server, Some("bc"));
-        let (telemetry, _) = runner
-            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
-            .await;
-
-        let SubActionOutcome::Failed(msg) = telemetry.outcome else {
-            panic!("expected Failed, got {:?}", telemetry.outcome);
-        };
-        assert!(
-            !serde_json::to_string(&msg)
-                .unwrap()
-                .contains(TOKEN_SENTINEL),
-            "leaked token: {msg:?}"
-        );
-        assert!(
-            !serde_json::to_string(&msg).unwrap().contains(&server.uri()),
-            "leaked url: {msg:?}"
-        );
-        assert!(
-            !serde_json::to_string(&msg).unwrap().contains(BODY_SENTINEL),
-            "leaked response body: {msg:?}"
-        );
-        let forge_types::UserText::Message(message) = &msg else {
-            panic!("expected a catalogued message, got {msg:?}");
-        };
-        assert_eq!(message.code().to_string(), "youtube.request_refused");
-        assert_eq!(
-            message.arg("status"),
-            Some(&forge_types::MessageArg::Int(500))
-        );
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 }

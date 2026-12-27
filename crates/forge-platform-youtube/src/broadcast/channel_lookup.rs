@@ -93,6 +93,7 @@ impl YouTubeChannelLookup {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use serde_json::json;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -118,110 +119,98 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn lookup_selects_id_filter_for_uc_prefixed_24char_else_handle() {
-        let id24 = format!("UC{}", "a".repeat(22));
-        assert_eq!(id24.len(), CHANNEL_ID_LEN);
+    async fn server_answering(body: serde_json::Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/channels"))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body))
+            .mount(&server)
+            .await;
+        server
+    }
 
-        let cases: Vec<(String, &str)> = vec![
-            (id24.clone(), "id"),
-            ("@creator".to_owned(), "forHandle"),
-            ("UCshort".to_owned(), "forHandle"),
-        ];
+    mod lookup {
+        use super::*;
 
-        for (identifier, expected_key) in cases {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/channels"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(one_channel()),
-                )
-                .mount(&server)
-                .await;
+        #[rstest]
+        #[case::channel_id_24(format!("UC{}", "a".repeat(CHANNEL_ID_LEN - 2)), "id")]
+        #[case::handle("@creator".to_owned(), "forHandle")]
+        #[case::short_uc_prefix("UCshort".to_owned(), "forHandle")]
+        #[tokio::test]
+        async fn queries_by_id_or_handle(#[case] identifier: String, #[case] expected_key: &str) {
+            let server = server_answering(one_channel()).await;
 
-            let lookup = lookup_on(&server);
-            lookup.lookup(&identifier).await.unwrap();
+            lookup_on(&server).lookup(&identifier).await.unwrap();
 
             let req = &server.received_requests().await.unwrap()[0];
             let pairs: std::collections::HashMap<String, String> =
                 req.url.query_pairs().into_owned().collect();
             assert_eq!(
                 pairs.get(expected_key).map(String::as_str),
-                Some(identifier.as_str()),
-                "identifier {identifier} must query by {expected_key}"
+                Some(identifier.as_str())
             );
         }
-    }
 
-    #[tokio::test]
-    async fn lookup_parses_channel_into_typed_profile() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(one_channel()),
-            )
-            .mount(&server)
+        #[tokio::test]
+        async fn parses_channel_profile() {
+            let server = server_answering(one_channel()).await;
+
+            let profile = lookup_on(&server).lookup("@creator").await.unwrap();
+
+            assert_eq!(
+                profile,
+                YouTubeChannelProfile {
+                    channel_id: "UCxyzchannelid".to_owned(),
+                    title: "Creator Name".to_owned(),
+                    subscriber_count: Some(500),
+                    view_count: 12000,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::hidden(
+            json!({ "hiddenSubscriberCount": true, "subscriberCount": "77", "viewCount": "9" }),
+            9
+        )]
+        #[case::unparsable(json!({ "subscriberCount": "many", "viewCount": 9 }), 0)]
+        #[case::statistics_absent(json!({}), 0)]
+        #[tokio::test]
+        async fn reports_subscribers_as_none(
+            #[case] statistics: serde_json::Value,
+            #[case] expected_views: i64,
+        ) {
+            let server = server_answering(json!({
+                "items": [{ "id": "UCx", "snippet": { "title": "T" }, "statistics": statistics }]
+            }))
             .await;
 
-        let profile = lookup_on(&server).lookup("@creator").await.unwrap();
-        assert_eq!(
-            profile,
-            YouTubeChannelProfile {
-                channel_id: "UCxyzchannelid".to_owned(),
-                title: "Creator Name".to_owned(),
-                subscriber_count: Some(500),
-                view_count: 12000,
-            }
-        );
-    }
+            let profile = lookup_on(&server).lookup("@creator").await.unwrap();
 
-    #[tokio::test]
-    async fn lookup_reports_hidden_or_unparsable_subscribers_as_none() {
-        for (statistics, expected_views, what) in [
-            (
-                json!({ "hiddenSubscriberCount": true, "subscriberCount": "77", "viewCount": "9" }),
-                9,
-                "hidden subscribers",
-            ),
-            (
-                json!({ "subscriberCount": "many", "viewCount": 9 }),
-                0,
-                "garbage and number",
-            ),
-            (json!({}), 0, "statistics absent"),
-        ] {
+            assert_eq!(
+                (profile.subscriber_count, profile.view_count),
+                (None, expected_views)
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_malformed_response_when_body_is_undecodable() {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/channels"))
-                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "items": [{ "id": "UCx", "snippet": { "title": "T" }, "statistics": statistics }]
-                })))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
+                        .set_body_string("not json"),
+                )
                 .mount(&server)
                 .await;
 
-            let profile = lookup_on(&server).lookup("@creator").await.unwrap();
-            assert_eq!(profile.subscriber_count, None, "{what}");
-            assert_eq!(profile.view_count, expected_views, "{what}");
+            let err = lookup_on(&server).lookup("@creator").await.unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::MalformedResponse { .. }),
+                "{err}"
+            );
         }
-    }
-
-    #[tokio::test]
-    async fn lookup_maps_an_undecodable_success_body_to_malformed_response() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_string("not json"),
-            )
-            .mount(&server)
-            .await;
-
-        let err = lookup_on(&server).lookup("@creator").await.unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::MalformedResponse { .. }),
-            "{err}"
-        );
     }
 }

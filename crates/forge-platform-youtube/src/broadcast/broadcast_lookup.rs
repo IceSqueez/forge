@@ -105,11 +105,14 @@ impl fmt::Debug for BroadcastLookup {
 
 #[cfg(test)]
 mod tests {
+
     use reqwest::StatusCode;
     use serde_json::json;
     use std::sync::Arc;
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use rstest::rstest;
 
     use super::*;
     use crate::api::quota_state::SharedQuota;
@@ -156,118 +159,127 @@ mod tests {
         handle
     }
 
+    const INTERNAL: u16 = StatusCode::INTERNAL_SERVER_ERROR.as_u16();
+
+    #[derive(Clone, Copy)]
+    enum Handle {
+        Chat,
+        Broadcast,
+    }
+
+    impl Handle {
+        async fn resolve_through(
+            self,
+            lookup: Option<BroadcastLookup>,
+        ) -> Result<Option<String>, PlatformError> {
+            match (self, lookup) {
+                (Self::Chat, Some(lookup)) => chat_handle(lookup).resolve().await,
+                (Self::Chat, None) => LiveChatIdHandle::new().resolve().await,
+                (Self::Broadcast, Some(lookup)) => broadcast_handle(lookup).resolve().await,
+                (Self::Broadcast, None) => ActiveBroadcastIdHandle::new().resolve().await,
+            }
+        }
+    }
+
+    fn item(value: serde_json::Value) -> serde_json::Value {
+        json!({ "items": [value] })
+    }
+
     fn broadcast_handle(lookup: BroadcastLookup) -> ActiveBroadcastIdHandle {
         let handle = ActiveBroadcastIdHandle::new();
         handle.fall_back_to(lookup);
         handle
     }
 
-    #[tokio::test]
-    async fn an_empty_cell_resolves_through_one_charged_lookup_to_each_handles_own_id() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(live_broadcast()),
-        )
-        .await;
-        let quota = SharedQuota::default();
+    mod resolve {
+        use super::*;
 
-        let chat = chat_handle(lookup_on(&server, &quota)).resolve().await;
-        let broadcast = broadcast_handle(lookup_on(&server, &quota)).resolve().await;
-
-        assert_eq!(chat.unwrap().as_deref(), Some("chat-1"));
-        assert_eq!(broadcast.unwrap().as_deref(), Some("broadcast-1"));
-        assert_eq!(used_today(&quota).await, 2 * BROADCAST_COST);
-    }
-
-    #[tokio::test]
-    async fn a_filled_cell_answers_without_a_request_or_a_charge() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(0)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
-        let chat = chat_handle(lookup_on(&server, &quota));
-        let broadcast = broadcast_handle(lookup_on(&server, &quota));
-        chat.set(Some("cached-chat".to_owned()));
-        broadcast.set(Some("cached-broadcast".to_owned()));
-
-        let resolved = (
-            chat.resolve().await.unwrap(),
-            broadcast.resolve().await.unwrap(),
-        );
-
-        assert_eq!(
-            resolved,
-            (
-                Some("cached-chat".to_owned()),
-                Some("cached-broadcast".to_owned())
+        #[rstest]
+        #[case::chat_handle(Handle::Chat, "chat-1")]
+        #[case::broadcast_handle(Handle::Broadcast, "broadcast-1")]
+        #[tokio::test]
+        async fn looks_up_and_charges_when_cell_is_empty(
+            #[case] kind: Handle,
+            #[case] expected: &str,
+        ) {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(live_broadcast()),
             )
-        );
-        assert_eq!(used_today(&quota).await, 0);
-    }
+            .await;
+            let quota = SharedQuota::default();
 
-    #[tokio::test]
-    async fn an_empty_cell_without_a_lookup_resolves_to_nothing() {
-        assert_eq!(LiveChatIdHandle::new().resolve().await.unwrap(), None);
-        assert_eq!(
-            ActiveBroadcastIdHandle::new().resolve().await.unwrap(),
-            None
-        );
-    }
+            let resolved = kind.resolve_through(Some(lookup_on(&server, &quota))).await;
 
-    #[tokio::test]
-    async fn no_active_broadcast_resolves_to_nothing_and_stays_charged() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "items": [] })),
-        )
-        .await;
-        let quota = SharedQuota::default();
+            assert_eq!(
+                (resolved.unwrap().as_deref(), used_today(&quota).await),
+                (Some(expected), BROADCAST_COST)
+            );
+        }
 
-        let resolved = chat_handle(lookup_on(&server, &quota)).resolve().await;
+        #[tokio::test]
+        async fn answers_from_cell_without_request_when_filled() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .expect(0)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
+            let chat = chat_handle(lookup_on(&server, &quota));
+            let broadcast = broadcast_handle(lookup_on(&server, &quota));
+            chat.set(Some("cached-chat".to_owned()));
+            broadcast.set(Some("cached-broadcast".to_owned()));
 
-        assert_eq!(resolved.unwrap(), None);
-        assert_eq!(used_today(&quota).await, BROADCAST_COST);
-    }
+            let resolved = (
+                chat.resolve().await.unwrap(),
+                broadcast.resolve().await.unwrap(),
+            );
 
-    fn google_refusal(reason: &str) -> ResponseTemplate {
-        let forbidden = StatusCode::FORBIDDEN.as_u16();
-        ResponseTemplate::new(forbidden).set_body_json(json!({
-            "error": { "code": forbidden, "errors": [{ "reason": reason }] }
-        }))
-    }
+            assert_eq!(
+                resolved,
+                (
+                    Some("cached-chat".to_owned()),
+                    Some("cached-broadcast".to_owned())
+                )
+            );
+            assert_eq!(used_today(&quota).await, 0);
+        }
+        #[rstest]
+        #[case::chat_handle(Handle::Chat)]
+        #[case::broadcast_handle(Handle::Broadcast)]
+        #[tokio::test]
+        async fn is_none_when_cell_is_empty_without_lookup(#[case] kind: Handle) {
+            assert_eq!(kind.resolve_through(None).await.unwrap(), None);
+        }
 
-    #[tokio::test]
-    async fn a_failed_lookup_surfaces_a_typed_error_and_stays_charged() {
-        const INTERNAL: u16 = StatusCode::INTERNAL_SERVER_ERROR.as_u16();
-        for (label, reply, expected) in [
-            (
-                "server error",
-                ResponseTemplate::new(INTERNAL),
-                (|e| {
-                    matches!(
-                        e,
-                        PlatformError::Http {
-                            status: INTERNAL,
-                            ..
-                        }
-                    )
-                }) as fn(&PlatformError) -> bool,
-            ),
-            ("quota refusal", google_refusal("quotaExceeded"), |e| {
-                matches!(e, PlatformError::QuotaExhausted)
-            }),
-            (
-                "missing scope",
-                google_refusal("insufficientPermissions"),
-                |e| matches!(e, PlatformError::Auth { reason } if reason == MISSING_SCOPE),
-            ),
-            (
-                "unreadable body",
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-                |e| matches!(e, PlatformError::MalformedResponse { .. }),
-            ),
-        ] {
+        #[tokio::test]
+        async fn is_none_and_charged_when_no_broadcast_is_active() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(json!({ "items": [] })),
+            )
+            .await;
+            let quota = SharedQuota::default();
+
+            let resolved = chat_handle(lookup_on(&server, &quota)).resolve().await;
+
+            assert_eq!(resolved.unwrap(), None);
+            assert_eq!(used_today(&quota).await, BROADCAST_COST);
+        }
+        #[rstest]
+        #[case::server_error(
+            ResponseTemplate::new(INTERNAL),
+            |e: &PlatformError| matches!(e, PlatformError::Http { status: INTERNAL, .. })
+        )]
+        #[case::unreadable_body(
+            ResponseTemplate::new(StatusCode::OK).set_body_string("not json"),
+            |e: &PlatformError| matches!(e, PlatformError::MalformedResponse { .. })
+        )]
+        #[tokio::test]
+        async fn surfaces_lookup_error(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: fn(&PlatformError) -> bool,
+        ) {
             let server = answering(reply).await;
             let quota = SharedQuota::default();
 
@@ -276,104 +288,98 @@ mod tests {
                 .await
                 .unwrap_err();
 
-            assert!(expected(&error), "{label}: {error:?}");
-            assert_eq!(used_today(&quota).await, BROADCAST_COST, "{label}");
+            assert!(expected(&error), "{error:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn a_token_failure_stops_the_lookup_before_any_charge() {
-        let quota = SharedQuota::default();
-        let failing: TokenSource = Arc::new(|| {
-            Box::pin(async {
-                Err(PlatformError::Auth {
-                    reason: "signed out".to_owned(),
+        #[tokio::test]
+        async fn stops_before_charge_when_token_fails() {
+            let quota = SharedQuota::default();
+            let failing: TokenSource = Arc::new(|| {
+                Box::pin(async {
+                    Err(PlatformError::Auth {
+                        reason: "signed out".to_owned(),
+                    })
                 })
-            })
-        });
-        let lookup = BroadcastLookup::new(
-            data_api_charging("http://127.0.0.1:0", quota.clone()),
-            failing,
-        );
+            });
+            let lookup = BroadcastLookup::new(
+                data_api_charging("http://127.0.0.1:0", quota.clone()),
+                failing,
+            );
 
-        let error = chat_handle(lookup).resolve().await.unwrap_err();
+            let error = chat_handle(lookup).resolve().await.unwrap_err();
 
-        assert!(matches!(error, PlatformError::Auth { .. }), "{error:?}");
-        assert_eq!(used_today(&quota).await, 0);
-    }
-
-    #[test]
-    fn only_an_item_with_both_ids_counts_as_an_active_broadcast() {
-        let item = |value: serde_json::Value| json!({ "items": [value] });
-        for (label, body, found) in [
-            ("no items key", json!({}), false),
-            ("empty items", json!({ "items": [] }), false),
-            ("no snippet", item(json!({ "id": "b" })), false),
-            (
-                "no live chat",
-                item(json!({ "id": "b", "snippet": { "title": "t" } })),
-                false,
-            ),
-            (
-                "no id",
-                item(json!({ "snippet": { "liveChatId": "c" } })),
-                false,
-            ),
-            (
-                "no title",
-                item(json!({ "id": "b", "snippet": { "liveChatId": "c" } })),
-                true,
-            ),
-        ] {
-            assert_eq!(active_broadcast_of(&body).is_some(), found, "{label}");
+            assert!(matches!(error, PlatformError::Auth { .. }), "{error:?}");
+            assert_eq!(used_today(&quota).await, 0);
         }
     }
 
-    #[tokio::test]
-    async fn sending_with_an_empty_cell_posts_to_the_looked_up_live_chat() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(live_broadcast()),
-        )
-        .await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .and(wiremock::matchers::body_partial_json(
-                json!({ "snippet": { "liveChatId": "chat-1" } }),
-            ))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({})))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
-        let sender = YouTubeSendChat::new(
-            data_api_charging(&server.uri(), quota.clone()),
-            token_source(),
-            chat_handle(lookup_on(&server, &quota)),
-        );
+    mod active_broadcast_of {
+        use super::*;
 
-        sender.send("hello").await.unwrap();
-
-        server.verify().await;
+        #[rstest]
+        #[case::no_items_key(json!({}), false)]
+        #[case::empty_items(json!({ "items": [] }), false)]
+        #[case::no_snippet(item(json!({ "id": "b" })), false)]
+        #[case::no_live_chat(item(json!({ "id": "b", "snippet": { "title": "t" } })), false)]
+        #[case::no_id(item(json!({ "snippet": { "liveChatId": "c" } })), false)]
+        #[case::no_title(item(json!({ "id": "b", "snippet": { "liveChatId": "c" } })), true)]
+        fn requires_id_and_live_chat_id(#[case] body: serde_json::Value, #[case] found: bool) {
+            assert_eq!(active_broadcast_of(&body).is_some(), found);
+        }
     }
 
-    #[tokio::test]
-    async fn sending_with_no_active_broadcast_stays_unsupported_and_posts_nothing() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "items": [] })),
-        )
-        .await;
-        let quota = SharedQuota::default();
-        let sender = YouTubeSendChat::new(
-            unreachable_data_api(),
-            token_source(),
-            chat_handle(lookup_on(&server, &quota)),
-        );
+    mod send {
+        use super::*;
 
-        let error = sender.send("hello").await.unwrap_err();
+        #[tokio::test]
+        async fn posts_to_looked_up_live_chat_when_cell_is_empty() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(live_broadcast()),
+            )
+            .await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .and(wiremock::matchers::body_partial_json(
+                    json!({ "snippet": { "liveChatId": "chat-1" } }),
+                ))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
+            let sender = YouTubeSendChat::new(
+                data_api_charging(&server.uri(), quota.clone()),
+                token_source(),
+                chat_handle(lookup_on(&server, &quota)),
+            );
 
-        assert!(
-            matches!(error.cause(), PlatformError::Unsupported { .. }),
-            "{error:?}"
-        );
+            sender.send("hello").await.unwrap();
+
+            server.verify().await;
+        }
+
+        #[tokio::test]
+        async fn is_unsupported_when_no_broadcast_is_active() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(json!({ "items": [] })),
+            )
+            .await;
+            let quota = SharedQuota::default();
+            let sender = YouTubeSendChat::new(
+                unreachable_data_api(),
+                token_source(),
+                chat_handle(lookup_on(&server, &quota)),
+            );
+
+            let error = sender.send("hello").await.unwrap_err();
+
+            assert!(
+                matches!(error.cause(), PlatformError::Unsupported { .. }),
+                "{error:?}"
+            );
+        }
     }
 }

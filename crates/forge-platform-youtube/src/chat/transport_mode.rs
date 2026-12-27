@@ -35,17 +35,25 @@ impl TransportModeSink {
 
 #[cfg(test)]
 mod tests {
+
+    use rstest::rstest;
+
     use super::*;
     use ChatTransportMode::{Polling, Streaming};
 
-    #[test]
-    fn publishing_wakes_receivers_only_when_the_mode_changes() {
-        for (current, published, wakes) in [
-            (Streaming, Streaming, false),
-            (Polling, Polling, false),
-            (Streaming, Polling, true),
-            (Polling, Streaming, true),
-        ] {
+    mod publish {
+        use super::*;
+
+        #[rstest]
+        #[case::streaming_same(Streaming, Streaming, false)]
+        #[case::polling_same(Polling, Polling, false)]
+        #[case::streaming_to_polling(Streaming, Polling, true)]
+        #[case::polling_to_streaming(Polling, Streaming, true)]
+        fn wakes_receivers_only_on_change(
+            #[case] current: ChatTransportMode,
+            #[case] published: ChatTransportMode,
+            #[case] wakes: bool,
+        ) {
             let (tx, rx) = watch::channel(current);
             let sink = TransportModeSink::new(tx);
 
@@ -53,24 +61,13 @@ mod tests {
 
             assert_eq!(
                 (rx.has_changed().unwrap(), *rx.borrow()),
-                (wakes, published),
-                "{current:?} -> {published:?}"
+                (wakes, published)
             );
         }
-    }
-
-    #[test]
-    fn a_mode_change_logs_the_new_transport_once_and_a_repeat_logs_nothing() {
-        for (current, published, expected) in [
-            (Polling, Streaming, vec!["youtube chat transport: streamed"]),
-            (
-                Streaming,
-                Polling,
-                vec!["youtube chat transport: polling fallback"],
-            ),
-            (Streaming, Streaming, vec![]),
-            (Polling, Polling, vec![]),
-        ] {
+        fn logged_messages(
+            current: ChatTransportMode,
+            published: ChatTransportMode,
+        ) -> Vec<String> {
             let (tx, _rx) = watch::channel(current);
             let sink = TransportModeSink::new(tx);
 
@@ -79,11 +76,31 @@ mod tests {
                     sink.publish(published);
                 });
 
-            let messages: Vec<&str> = forge_test_support::log_capture::forge_lines(&lines)
+            forge_test_support::log_capture::forge_lines(&lines)
                 .into_iter()
-                .map(|line| line.message())
-                .collect();
-            assert_eq!(messages, expected, "{current:?} -> {published:?}");
+                .map(|line| line.message().to_owned())
+                .collect()
+        }
+
+        #[rstest]
+        #[case::to_streamed(Polling, Streaming, "youtube chat transport: streamed")]
+        #[case::to_polling(Streaming, Polling, "youtube chat transport: polling fallback")]
+        fn logs_new_transport_on_change(
+            #[case] current: ChatTransportMode,
+            #[case] published: ChatTransportMode,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(
+                logged_messages(current, published),
+                vec![expected.to_owned()]
+            );
+        }
+
+        #[rstest]
+        #[case::streaming(Streaming)]
+        #[case::polling(Polling)]
+        fn logs_nothing_on_repeat(#[case] mode: ChatTransportMode) {
+            assert!(logged_messages(mode, mode).is_empty());
         }
     }
 }

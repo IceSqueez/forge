@@ -65,7 +65,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn set_while_active_publishes_until_the_token_is_cancelled_then_changes_nothing() {
+    fn set_while_active_ignores_writes_after_cancellation() {
         let handle = ActiveBroadcastIdHandle::new();
         let cancel = CancellationToken::new();
 

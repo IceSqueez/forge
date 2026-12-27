@@ -108,7 +108,7 @@ mod tests {
         )
     }
 
-    fn as_the_poller_sends_it() -> Event {
+    fn poller_payload() -> Event {
         received_event(json!({
             "level_name": "Gold",
             "recipient": { "channel_id": "UCrecipient", "display_name": "LuckyViewer" },
@@ -116,54 +116,64 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn the_recipient_is_published_as_both_the_principal_and_the_recipient_role() {
-        let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&as_the_poller_sends_it());
-        for (name, value) in [
-            ("user_id", "UCrecipient"),
-            ("user_name", "LuckyViewer"),
-            ("recipient_id", "UCrecipient"),
-            ("recipient_name", "LuckyViewer"),
-            ("sub_tier", "Gold"),
-        ] {
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_recipient_as_principal_and_recipient_role() {
+            let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&poller_payload());
+            for (name, value) in [
+                ("user_id", "UCrecipient"),
+                ("user_name", "LuckyViewer"),
+                ("recipient_id", "UCrecipient"),
+                ("recipient_name", "LuckyViewer"),
+                ("sub_tier", "Gold"),
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(value.to_owned())),
+                    "'{name}'"
+                );
+            }
+        }
+
+        #[test]
+        fn keeps_gifter_id_from_wire() {
+            let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&poller_payload());
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                stack.get("gifter_id"),
+                Some(&Variant::String("UCgifter".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn the_gifter_keeps_the_id_the_wire_names_and_the_display_name_it_never_sends_stays_empty() {
-        let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&as_the_poller_sends_it());
-        assert_eq!(
-            stack.get("gifter_id"),
-            Some(&Variant::String("UCgifter".to_owned()))
-        );
-        assert_eq!(
-            stack.get("gifter_name"),
-            Some(&Variant::String(String::new()))
-        );
-    }
-
-    #[test]
-    fn a_gift_the_wire_leaves_blank_names_neither_side() {
-        let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&received_event(json!({})));
-        for name in [
-            "user_id",
-            "user_name",
-            "recipient_id",
-            "recipient_name",
-            "gifter_id",
-            "gifter_name",
-            "sub_tier",
-        ] {
+        #[test]
+        fn gifter_name_is_empty_when_wire_omits_it() {
+            let stack = ChannelMemberGiftReceivedDescriptor.build_arg_stack(&poller_payload());
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
+                stack.get("gifter_name"),
+                Some(&Variant::String(String::new()))
             );
+        }
+
+        #[test]
+        fn actor_slots_are_empty_when_payload_is_empty() {
+            let stack =
+                ChannelMemberGiftReceivedDescriptor.build_arg_stack(&received_event(json!({})));
+            for name in [
+                "user_id",
+                "user_name",
+                "recipient_id",
+                "recipient_name",
+                "gifter_id",
+                "gifter_name",
+                "sub_tier",
+            ] {
+                assert_eq!(
+                    stack.get(name),
+                    Some(&Variant::String(String::new())),
+                    "'{name}'"
+                );
+            }
         }
     }
 }

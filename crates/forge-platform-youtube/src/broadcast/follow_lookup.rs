@@ -124,6 +124,7 @@ impl FollowLookup for YouTubeIntegrationBundle {
 
 #[cfg(test)]
 mod tests {
+
     use forge_platform_core::PlatformError;
     use std::sync::Arc;
     use std::time::Duration;
@@ -132,6 +133,8 @@ mod tests {
     use serde_json::{Value, json};
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use rstest::rstest;
 
     use super::*;
     use crate::endpoints_test_support::{CapturingPublisher, data_api_charging, data_api_with};
@@ -230,245 +233,214 @@ mod tests {
         OffsetDateTime::from_unix_timestamp(SUBSCRIBED_AT_UNIX).unwrap()
     }
 
-    #[tokio::test]
-    async fn status_of_asks_the_data_api_for_the_viewer_subscription_to_the_broadcaster() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/subscriptions"))
-            .and(query_param("part", "snippet"))
-            .and(query_param("channelId", VIEWER))
-            .and(query_param("forChannelId", BROADCASTER))
-            .and(header("authorization", format!("Bearer {ACCESS_TOKEN}")))
-            .respond_with(ok_json(subscription_page(json!(SUBSCRIBED_AT))))
-            .mount(&server)
-            .await;
-        let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
+    mod status_of {
+        use super::*;
 
-        assert_eq!(
-            lookup.status_of(VIEWER).await,
+        #[tokio::test]
+        async fn queries_viewer_subscription_to_broadcaster() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/subscriptions"))
+                .and(query_param("part", "snippet"))
+                .and(query_param("channelId", VIEWER))
+                .and(query_param("forChannelId", BROADCASTER))
+                .and(header("authorization", format!("Bearer {ACCESS_TOKEN}")))
+                .respond_with(ok_json(subscription_page(json!(SUBSCRIBED_AT))))
+                .mount(&server)
+                .await;
+            let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
+
+            assert_eq!(
+                lookup.status_of(VIEWER).await,
+                FollowStatus::FollowedSince(subscribed_at())
+            );
+        }
+
+        #[tokio::test]
+        async fn charges_one_quota_unit_on_success() {
+            let server = server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
+            let quota = fresh_quota();
+            let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
+
+            lookup.status_of(VIEWER).await;
+
+            assert_eq!(used_units(&quota).await, 1);
+        }
+        #[rstest]
+        #[case::offset_instant(
+            ok_json(subscription_page(json!("2023-04-05T09:07:08+03:00"))),
             FollowStatus::FollowedSince(subscribed_at())
-        );
-    }
-
-    #[tokio::test]
-    async fn a_successful_lookup_charges_exactly_one_quota_unit() {
-        let server = server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
-        let quota = fresh_quota();
-        let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
-
-        lookup.status_of(VIEWER).await;
-
-        assert_eq!(used_units(&quota).await, 1);
-    }
-
-    #[tokio::test]
-    async fn status_of_maps_each_subscription_page_shape() {
-        let cases = [
-            (
-                "offset instant",
-                ok_json(subscription_page(json!("2023-04-05T09:07:08+03:00"))),
-                FollowStatus::FollowedSince(subscribed_at()),
-            ),
-            (
-                "fractional seconds",
-                ok_json(subscription_page(json!("2023-04-05T06:07:08.5Z"))),
-                FollowStatus::FollowedSince(subscribed_at() + time::Duration::milliseconds(500)),
-            ),
-            (
-                "empty items",
-                ok_json(json!({ "pageInfo": { "totalResults": 0 }, "items": [] })),
-                FollowStatus::NotFollowing,
-            ),
-            (
-                "missing items",
-                ok_json(json!({ "pageInfo": { "totalResults": 0 } })),
-                FollowStatus::NotFollowing,
-            ),
-            (
-                "item without snippet",
-                ok_json(json!({ "items": [{ "id": "subscription-id" }] })),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "snippet without publishedAt",
-                ok_json(json!({ "items": [{ "snippet": { "title": "Broadcaster" } }] })),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "null publishedAt",
-                ok_json(subscription_page(Value::Null)),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "empty publishedAt",
-                ok_json(subscription_page(json!(""))),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "malformed publishedAt",
-                ok_json(subscription_page(json!("yesterday"))),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "date without time",
-                ok_json(subscription_page(json!("2023-04-05"))),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "numeric publishedAt",
-                ok_json(subscription_page(json!(SUBSCRIBED_AT_UNIX))),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "non-json body",
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("<html>"),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "items is not a list",
-                ok_json(json!({ "items": "none" })),
-                FollowStatus::Unavailable,
-            ),
-        ];
-
-        for (label, response, expected) in cases {
+        )]
+        #[case::fractional_seconds(
+            ok_json(subscription_page(json!("2023-04-05T06:07:08.5Z"))),
+            FollowStatus::FollowedSince(subscribed_at() + time::Duration::milliseconds(500))
+        )]
+        #[case::empty_items(
+            ok_json(json!({ "pageInfo": { "totalResults": 0 }, "items": [] })),
+            FollowStatus::NotFollowing
+        )]
+        #[case::missing_items(
+            ok_json(json!({ "pageInfo": { "totalResults": 0 } })),
+            FollowStatus::NotFollowing
+        )]
+        #[case::item_without_snippet(
+            ok_json(json!({ "items": [{ "id": "subscription-id" }] })),
+            FollowStatus::Unavailable
+        )]
+        #[case::snippet_without_published_at(
+            ok_json(json!({ "items": [{ "snippet": { "title": "Broadcaster" } }] })),
+            FollowStatus::Unavailable
+        )]
+        #[case::null_published_at(
+            ok_json(subscription_page(Value::Null)),
+            FollowStatus::Unavailable
+        )]
+        #[case::empty_published_at(ok_json(subscription_page(json!(""))), FollowStatus::Unavailable)]
+        #[case::malformed_published_at(
+            ok_json(subscription_page(json!("yesterday"))),
+            FollowStatus::Unavailable
+        )]
+        #[case::date_without_time(
+            ok_json(subscription_page(json!("2023-04-05"))),
+            FollowStatus::Unavailable
+        )]
+        #[case::numeric_published_at(
+            ok_json(subscription_page(json!(SUBSCRIBED_AT_UNIX))),
+            FollowStatus::Unavailable
+        )]
+        #[case::non_json_body(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("<html>"),
+            FollowStatus::Unavailable
+        )]
+        #[case::items_not_list(ok_json(json!({ "items": "none" })), FollowStatus::Unavailable)]
+        #[tokio::test]
+        async fn maps_subscription_page(
+            #[case] response: ResponseTemplate,
+            #[case] expected: FollowStatus,
+        ) {
             let server = server_answering(response).await;
             let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
 
-            assert_eq!(lookup.status_of(VIEWER).await, expected, "{label}");
+            assert_eq!(lookup.status_of(VIEWER).await, expected);
         }
-    }
-
-    #[tokio::test]
-    async fn status_of_maps_each_refusal_by_status_and_reason() {
-        let cases = [
-            (
-                "403 subscriptionForbidden",
-                google_error(StatusCode::FORBIDDEN, &["subscriptionForbidden"]),
-                FollowStatus::Hidden,
-            ),
-            (
-                "403 quotaExceeded then subscriptionForbidden",
-                google_error(
-                    StatusCode::FORBIDDEN,
-                    &["quotaExceeded", "subscriptionForbidden"],
-                ),
-                FollowStatus::Hidden,
-            ),
-            (
-                "403 subscriptionForbidden then quotaExceeded",
-                google_error(
-                    StatusCode::FORBIDDEN,
-                    &["subscriptionForbidden", "quotaExceeded"],
-                ),
-                FollowStatus::Hidden,
-            ),
-            (
-                "403 quotaExceeded",
-                google_error(StatusCode::FORBIDDEN, &["quotaExceeded"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "403 reason that only starts with subscriptionForbidden",
-                google_error(StatusCode::FORBIDDEN, &["subscriptionForbiddenByOwner"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "403 without errors",
-                google_error(StatusCode::FORBIDDEN, &[]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "403 non-json body",
-                ResponseTemplate::new(StatusCode::FORBIDDEN.as_u16()).set_body_string("denied"),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "401 subscriptionForbidden",
-                google_error(StatusCode::UNAUTHORIZED, &["subscriptionForbidden"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "401 authError",
-                google_error(StatusCode::UNAUTHORIZED, &["authError"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "404 subscriberNotFound",
-                google_error(StatusCode::NOT_FOUND, &["subscriberNotFound"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "500 backendError",
-                google_error(StatusCode::INTERNAL_SERVER_ERROR, &["backendError"]),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "503 without body",
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
-                FollowStatus::Unavailable,
-            ),
-        ];
-
-        for (label, response, expected) in cases {
+        #[rstest]
+        #[case::forbidden_subscription_forbidden(
+            google_error(StatusCode::FORBIDDEN, &["subscriptionForbidden"]),
+            FollowStatus::Hidden
+        )]
+        #[case::forbidden_quota_then_subscription_forbidden(
+            google_error(StatusCode::FORBIDDEN, &["quotaExceeded", "subscriptionForbidden"]),
+            FollowStatus::Hidden
+        )]
+        #[case::forbidden_subscription_forbidden_then_quota(
+            google_error(StatusCode::FORBIDDEN, &["subscriptionForbidden", "quotaExceeded"]),
+            FollowStatus::Hidden
+        )]
+        #[case::forbidden_quota_exceeded(
+            google_error(StatusCode::FORBIDDEN, &["quotaExceeded"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::forbidden_reason_with_subscription_forbidden_prefix(
+            google_error(StatusCode::FORBIDDEN, &["subscriptionForbiddenByOwner"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::forbidden_without_errors(
+            google_error(StatusCode::FORBIDDEN, &[]),
+            FollowStatus::Unavailable
+        )]
+        #[case::forbidden_non_json_body(
+            ResponseTemplate::new(StatusCode::FORBIDDEN.as_u16()).set_body_string("denied"),
+            FollowStatus::Unavailable
+        )]
+        #[case::unauthorized_subscription_forbidden(
+            google_error(StatusCode::UNAUTHORIZED, &["subscriptionForbidden"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::unauthorized_auth_error(
+            google_error(StatusCode::UNAUTHORIZED, &["authError"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::not_found_subscriber(
+            google_error(StatusCode::NOT_FOUND, &["subscriberNotFound"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::not_found_subscription_forbidden(
+            google_error(StatusCode::NOT_FOUND, &["subscriptionForbidden"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::server_error(
+            google_error(StatusCode::INTERNAL_SERVER_ERROR, &["backendError"]),
+            FollowStatus::Unavailable
+        )]
+        #[case::unavailable_without_body(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
+            FollowStatus::Unavailable
+        )]
+        #[tokio::test]
+        async fn maps_refusal(#[case] response: ResponseTemplate, #[case] expected: FollowStatus) {
             let server = server_answering(response).await;
             let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
 
-            assert_eq!(lookup.status_of(VIEWER).await, expected, "{label}");
+            assert_eq!(lookup.status_of(VIEWER).await, expected);
         }
-    }
 
-    #[tokio::test]
-    async fn status_of_is_unavailable_when_the_data_api_host_is_unreachable() {
-        let lookup = lookup_at(UNREACHABLE_BASE, &fresh_quota(), BROADCASTER);
+        #[tokio::test]
+        async fn is_unavailable_when_host_is_unreachable() {
+            let lookup = lookup_at(UNREACHABLE_BASE, &fresh_quota(), BROADCASTER);
 
-        assert_eq!(lookup.status_of(VIEWER).await, FollowStatus::Unavailable);
-    }
+            assert_eq!(lookup.status_of(VIEWER).await, FollowStatus::Unavailable);
+        }
 
-    #[tokio::test]
-    async fn status_of_is_unavailable_when_the_data_api_never_answers() {
-        let server = server_answering(
-            ok_json(subscription_page(json!(SUBSCRIBED_AT))).set_delay(Duration::from_secs(600)),
-        )
-        .await;
-        let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
+        #[tokio::test]
+        async fn is_unavailable_when_api_never_answers() {
+            let server = server_answering(
+                ok_json(subscription_page(json!(SUBSCRIBED_AT)))
+                    .set_delay(Duration::from_secs(600)),
+            )
+            .await;
+            let lookup = lookup_at(&server.uri(), &fresh_quota(), BROADCASTER);
 
-        let status = tokio::time::timeout(Duration::from_secs(120), lookup.status_of(VIEWER))
-            .await
-            .expect("the lookup must give up on its own");
+            let status = tokio::time::timeout(Duration::from_secs(120), lookup.status_of(VIEWER))
+                .await
+                .expect("the lookup must give up on its own");
 
-        assert_eq!(
-            (status, request_count(&server).await),
-            (FollowStatus::Unavailable, 1)
-        );
-    }
+            assert_eq!(
+                (status, request_count(&server).await),
+                (FollowStatus::Unavailable, 1)
+            );
+        }
 
-    #[tokio::test]
-    async fn status_of_is_unavailable_when_the_token_source_fails() {
-        let server =
-            unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
-        let failing: TokenSource = Arc::new(|| {
-            Box::pin(async {
-                Err(PlatformError::ReauthRequired {
-                    platform: "youtube".to_owned(),
+        #[tokio::test]
+        async fn is_unavailable_without_request_when_token_fails() {
+            let server =
+                unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
+            let failing: TokenSource = Arc::new(|| {
+                Box::pin(async {
+                    Err(PlatformError::ReauthRequired {
+                        platform: "youtube".to_owned(),
+                    })
                 })
-            })
-        });
-        let lookup = YouTubeFollowLookup::new(
-            data_api_charging(&server.uri(), fresh_quota()),
-            failing,
-            BROADCASTER.to_owned(),
-        );
+            });
+            let lookup = YouTubeFollowLookup::new(
+                data_api_charging(&server.uri(), fresh_quota()),
+                failing,
+                BROADCASTER.to_owned(),
+            );
 
-        assert_eq!(
-            (lookup.status_of(VIEWER).await, request_count(&server).await),
-            (FollowStatus::Unavailable, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_missing_broadcaster_or_viewer_id_is_unavailable_without_a_request_or_charge() {
-        for (broadcaster, viewer) in [("", VIEWER), (BROADCASTER, ""), ("", "")] {
+            assert_eq!(
+                (lookup.status_of(VIEWER).await, request_count(&server).await),
+                (FollowStatus::Unavailable, 0)
+            );
+        }
+        #[rstest]
+        #[case::no_broadcaster("", VIEWER)]
+        #[case::no_viewer(BROADCASTER, "")]
+        #[case::neither("", "")]
+        #[tokio::test]
+        async fn is_unavailable_without_request_when_id_is_missing(
+            #[case] broadcaster: &str,
+            #[case] viewer: &str,
+        ) {
             let server =
                 unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
             let quota = fresh_quota();
@@ -482,71 +454,67 @@ mod tests {
                     request_count(&server).await,
                     used_units(&quota).await
                 ),
-                (FollowStatus::Unavailable, 0, 0),
-                "broadcaster {broadcaster:?} / viewer {viewer:?}"
+                (FollowStatus::Unavailable, 0, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn is_not_following_without_request_for_broadcaster_self() {
+            let server =
+                unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
+            let quota = fresh_quota();
+            let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
+
+            let status = lookup.status_of(BROADCASTER).await;
+
+            assert_eq!(
+                (
+                    status,
+                    request_count(&server).await,
+                    used_units(&quota).await
+                ),
+                (FollowStatus::NotFollowing, 0, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn is_unavailable_without_request_when_quota_is_exhausted() {
+            let server =
+                unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
+            let quota = exhausted_quota();
+            let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
+
+            let status = lookup.status_of(VIEWER).await;
+
+            assert_eq!(
+                (
+                    status,
+                    request_count(&server).await,
+                    used_units(&quota).await
+                ),
+                (FollowStatus::Unavailable, 0, DAILY_LIMIT)
             );
         }
     }
 
-    #[tokio::test]
-    async fn the_broadcaster_looking_up_themself_is_not_following_without_a_request_or_charge() {
-        let server =
-            unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
-        let quota = fresh_quota();
-        let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
+    mod request_fail {
+        use super::*;
 
-        let status = lookup.status_of(BROADCASTER).await;
-
-        assert_eq!(
-            (
-                status,
-                request_count(&server).await,
-                used_units(&quota).await
-            ),
-            (FollowStatus::NotFollowing, 0, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn an_exhausted_daily_quota_is_unavailable_without_a_request() {
-        let server =
-            unshared_server_answering(ok_json(subscription_page(json!(SUBSCRIBED_AT)))).await;
-        let quota = exhausted_quota();
-        let lookup = lookup_at(&server.uri(), &quota, BROADCASTER);
-
-        let status = lookup.status_of(VIEWER).await;
-
-        assert_eq!(
-            (
-                status,
-                request_count(&server).await,
-                used_units(&quota).await
-            ),
-            (FollowStatus::Unavailable, 0, DAILY_LIMIT)
-        );
-    }
-
-    #[tokio::test]
-    async fn only_a_403_naming_subscription_forbidden_is_kept_out_of_request_fail() {
-        let cases = [
-            (
-                google_error(StatusCode::FORBIDDEN, &["subscriptionForbidden"]),
-                FollowStatus::Hidden,
-                0,
-            ),
-            (
-                google_error(StatusCode::FORBIDDEN, &["subscriptionForbiddenByOwner"]),
-                FollowStatus::Unavailable,
-                1,
-            ),
-            (
-                google_error(StatusCode::NOT_FOUND, &["subscriptionForbidden"]),
-                FollowStatus::Unavailable,
-                1,
-            ),
-        ];
-
-        for (response, expected, request_fails) in cases {
+        #[rstest]
+        #[case::forbidden_subscription_forbidden(
+            google_error(StatusCode::FORBIDDEN, &["subscriptionForbidden"]),
+            0
+        )]
+        #[case::forbidden_prefix_only(
+            google_error(StatusCode::FORBIDDEN, &["subscriptionForbiddenByOwner"]),
+            1
+        )]
+        #[case::not_found(google_error(StatusCode::NOT_FOUND, &["subscriptionForbidden"]), 1)]
+        #[tokio::test]
+        async fn is_suppressed_only_for_forbidden_subscription_forbidden(
+            #[case] response: ResponseTemplate,
+            #[case] request_fails: usize,
+        ) {
             let server = server_answering(response).await;
             let bus = Arc::new(CapturingPublisher::default());
             let lookup = YouTubeFollowLookup::new(
@@ -559,12 +527,9 @@ mod tests {
                 BROADCASTER.to_owned(),
             );
 
-            let status = lookup.status_of(VIEWER).await;
+            lookup.status_of(VIEWER).await;
 
-            assert_eq!(
-                (status, bus.of_kind(REQUEST_FAIL_KIND).len()),
-                (expected, request_fails)
-            );
+            assert_eq!(bus.of_kind(REQUEST_FAIL_KIND).len(), request_fails);
         }
     }
 }

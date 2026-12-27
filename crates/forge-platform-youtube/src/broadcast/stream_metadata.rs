@@ -124,7 +124,10 @@ impl YouTubeStreamMetadata {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
+
+    use rstest::rstest;
 
     use super::*;
     use forge_platform_core::PlatformError;
@@ -200,106 +203,6 @@ mod tests {
         serde_json::from_slice(&put.body).unwrap()
     }
 
-    #[tokio::test]
-    async fn set_title_merges_new_title_and_preserves_other_snippet_and_status_fields() {
-        let server = MockServer::start().await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, _quota) = metadata_on(&server);
-
-        meta.set_title("NEW TITLE").await.unwrap();
-
-        let body = put_body(&server).await;
-        assert_eq!(body["snippet"]["title"], "NEW TITLE");
-        assert_eq!(body["snippet"]["description"], "OLD DESC");
-        assert_eq!(body["snippet"]["categoryId"], "20");
-        assert_eq!(body["status"]["privacyStatus"], "private");
-    }
-
-    #[tokio::test]
-    async fn set_description_merges_into_snippet_and_preserves_other_fields() {
-        let server = MockServer::start().await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, _quota) = metadata_on(&server);
-
-        meta.set_description("NEW DESC").await.unwrap();
-
-        let body = put_body(&server).await;
-        assert_eq!(body["snippet"]["description"], "NEW DESC");
-        assert_eq!(body["snippet"]["title"], "OLD TITLE");
-        assert_eq!(body["snippet"]["categoryId"], "20");
-        assert_eq!(body["status"]["privacyStatus"], "private");
-    }
-
-    #[tokio::test]
-    async fn set_category_merges_category_id_into_snippet_and_preserves_other_fields() {
-        let server = MockServer::start().await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, _quota) = metadata_on(&server);
-
-        meta.set_category("24").await.unwrap();
-
-        let body = put_body(&server).await;
-        assert_eq!(body["snippet"]["categoryId"], "24");
-        assert_eq!(body["snippet"]["title"], "OLD TITLE");
-        assert_eq!(body["snippet"]["description"], "OLD DESC");
-        assert_eq!(body["status"]["privacyStatus"], "private");
-    }
-
-    #[tokio::test]
-    async fn set_privacy_merges_into_status_and_preserves_snippet_fields() {
-        let server = MockServer::start().await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, _quota) = metadata_on(&server);
-
-        meta.set_privacy("public").await.unwrap();
-
-        let body = put_body(&server).await;
-        assert_eq!(body["status"]["privacyStatus"], "public");
-        assert_eq!(body["snippet"]["title"], "OLD TITLE");
-        assert_eq!(body["snippet"]["description"], "OLD DESC");
-        assert_eq!(body["snippet"]["categoryId"], "20");
-    }
-
-    #[tokio::test]
-    async fn successful_update_charges_fetch_plus_update_quota() {
-        let server = MockServer::start().await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, quota) = metadata_on(&server);
-
-        meta.set_title("anything").await.unwrap();
-
-        assert_eq!(used_today(&quota).await, FETCH_COST + UPDATE_COST);
-    }
-
-    #[tokio::test]
-    async fn no_active_broadcast_returns_unsupported_without_any_http_call() {
-        let server = MockServer::start().await;
-        let handle = ActiveBroadcastIdHandle::new();
-        let quota = SharedQuota::default();
-        let meta = YouTubeStreamMetadata::new(
-            data_api_charging(&server.uri(), quota.clone()),
-            token_source(),
-            handle,
-        );
-
-        let err = meta.set_title("x").await.unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::Unsupported { .. }),
-            "expected Unsupported when no active broadcast, got: {err}"
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "no active broadcast must short-circuit before the GET"
-        );
-        assert_eq!(used_today(&quota).await, 0);
-    }
-
     async fn mount_broadcasts(server: &MockServer, status: &str, reply: ResponseTemplate) {
         Mock::given(method("GET"))
             .and(path("/liveBroadcasts"))
@@ -361,35 +264,119 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_live_broadcast_is_the_write_target_and_upcoming_is_never_listed() {
-        let server = MockServer::start().await;
-        mount_broadcasts(
-            &server,
-            "active",
-            listing(json!([{ "id": "live-1", "snippet": { "liveChatId": "chat-1" } }])),
-        )
-        .await;
-        Mock::given(method("GET"))
-            .and(path("/liveBroadcasts"))
-            .and(query_param("broadcastStatus", "upcoming"))
-            .respond_with(out_of_order_upcoming())
-            .expect(0)
-            .mount(&server)
-            .await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, _quota) = metadata_falling_back_on(&server);
+    mod set_field {
+        use super::*;
 
-        meta.set_title("NEW TITLE").await.unwrap();
+        #[rstest]
+        #[case::title(
+            "title",
+            json!({ "title": "v", "description": "OLD DESC", "categoryId": "20" }),
+            json!({ "privacyStatus": "private" })
+        )]
+        #[case::description(
+            "description",
+            json!({ "title": "OLD TITLE", "description": "v", "categoryId": "20" }),
+            json!({ "privacyStatus": "private" })
+        )]
+        #[case::category(
+            "category",
+            json!({ "title": "OLD TITLE", "description": "OLD DESC", "categoryId": "24" }),
+            json!({ "privacyStatus": "private" })
+        )]
+        #[case::privacy(
+            "privacy",
+            json!({ "title": "OLD TITLE", "description": "OLD DESC", "categoryId": "20" }),
+            json!({ "privacyStatus": "public" })
+        )]
+        #[tokio::test]
+        async fn merges_field_and_preserves_others(
+            #[case] field: &str,
+            #[case] snippet: Value,
+            #[case] status: Value,
+        ) {
+            let server = MockServer::start().await;
+            mount_fetch(&server).await;
+            mount_update_ok(&server).await;
+            let (meta, _quota) = metadata_on(&server);
 
-        assert_eq!(put_body(&server).await["id"], "live-1");
-        server.verify().await;
+            write_field(&meta, field).await.unwrap();
+
+            let body = put_body(&server).await;
+            assert_eq!((&body["snippet"], &body["status"]), (&snippet, &status));
+        }
+
+        #[tokio::test]
+        async fn charges_fetch_and_update_cost() {
+            let server = MockServer::start().await;
+            mount_fetch(&server).await;
+            mount_update_ok(&server).await;
+            let (meta, quota) = metadata_on(&server);
+
+            meta.set_title("anything").await.unwrap();
+
+            assert_eq!(used_today(&quota).await, FETCH_COST + UPDATE_COST);
+        }
     }
 
-    #[tokio::test]
-    async fn with_nothing_live_every_field_write_lands_on_the_earliest_upcoming_broadcast() {
-        for field in ["title", "description", "category", "privacy"] {
+    mod target {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_unsupported_without_request_when_no_active_broadcast() {
+            let server = MockServer::start().await;
+            let handle = ActiveBroadcastIdHandle::new();
+            let quota = SharedQuota::default();
+            let meta = YouTubeStreamMetadata::new(
+                data_api_charging(&server.uri(), quota.clone()),
+                token_source(),
+                handle,
+            );
+
+            let err = meta.set_title("x").await.unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::Unsupported { .. }),
+                "expected Unsupported when no active broadcast, got: {err}"
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "no active broadcast must short-circuit before the GET"
+            );
+            assert_eq!(used_today(&quota).await, 0);
+        }
+
+        #[tokio::test]
+        async fn writes_to_live_broadcast_without_listing_upcoming() {
+            let server = MockServer::start().await;
+            mount_broadcasts(
+                &server,
+                "active",
+                listing(json!([{ "id": "live-1", "snippet": { "liveChatId": "chat-1" } }])),
+            )
+            .await;
+            Mock::given(method("GET"))
+                .and(path("/liveBroadcasts"))
+                .and(query_param("broadcastStatus", "upcoming"))
+                .respond_with(out_of_order_upcoming())
+                .expect(0)
+                .mount(&server)
+                .await;
+            mount_fetch(&server).await;
+            mount_update_ok(&server).await;
+            let (meta, _quota) = metadata_falling_back_on(&server);
+
+            meta.set_title("NEW TITLE").await.unwrap();
+
+            assert_eq!(put_body(&server).await["id"], "live-1");
+            server.verify().await;
+        }
+        #[rstest]
+        #[case::title("title")]
+        #[case::description("description")]
+        #[case::category("category")]
+        #[case::privacy("privacy")]
+        #[tokio::test]
+        async fn writes_to_earliest_upcoming_when_none_is_live(#[case] field: &str) {
             let server = MockServer::start().await;
             mount_broadcasts(&server, "active", listing(json!([]))).await;
             mount_broadcasts(&server, "upcoming", out_of_order_upcoming()).await;
@@ -400,72 +387,76 @@ mod tests {
             write_field(&meta, field).await.unwrap();
 
             assert_eq!(
-                video_lookup_ids(&server).await,
-                vec!["upcoming-soonest".to_owned()],
-                "{field}"
+                (
+                    video_lookup_ids(&server).await,
+                    put_body(&server).await["id"].clone()
+                ),
+                (
+                    vec!["upcoming-soonest".to_owned()],
+                    json!("upcoming-soonest")
+                )
             );
-            assert_eq!(put_body(&server).await["id"], "upcoming-soonest", "{field}");
         }
-    }
 
-    #[tokio::test]
-    async fn an_upcoming_target_write_charges_both_broadcast_lookups() {
-        let server = MockServer::start().await;
-        mount_broadcasts(&server, "active", listing(json!([]))).await;
-        mount_broadcasts(&server, "upcoming", out_of_order_upcoming()).await;
-        mount_fetch(&server).await;
-        mount_update_ok(&server).await;
-        let (meta, quota) = metadata_falling_back_on(&server);
+        #[tokio::test]
+        async fn charges_both_broadcast_lookups_when_writing_upcoming() {
+            let server = MockServer::start().await;
+            mount_broadcasts(&server, "active", listing(json!([]))).await;
+            mount_broadcasts(&server, "upcoming", out_of_order_upcoming()).await;
+            mount_fetch(&server).await;
+            mount_update_ok(&server).await;
+            let (meta, quota) = metadata_falling_back_on(&server);
 
-        meta.set_title("NEW TITLE").await.unwrap();
+            meta.set_title("NEW TITLE").await.unwrap();
 
-        assert_eq!(
-            used_today(&quota).await,
-            2 * BROADCAST_COST + FETCH_COST + UPDATE_COST
-        );
-    }
+            assert_eq!(
+                used_today(&quota).await,
+                2 * BROADCAST_COST + FETCH_COST + UPDATE_COST
+            );
+        }
 
-    #[tokio::test]
-    async fn with_nothing_live_or_upcoming_a_write_is_unsupported_and_touches_no_video() {
-        let server = MockServer::start().await;
-        mount_broadcasts(&server, "active", listing(json!([]))).await;
-        mount_broadcasts(
-            &server,
-            "upcoming",
-            listing(json!([{ "id": "unscheduled", "snippet": { "title": "t" } }])),
-        )
-        .await;
-        let (meta, _quota) = metadata_falling_back_on(&server);
+        #[tokio::test]
+        async fn returns_unsupported_without_video_call_when_nothing_is_live_or_upcoming() {
+            let server = MockServer::start().await;
+            mount_broadcasts(&server, "active", listing(json!([]))).await;
+            mount_broadcasts(
+                &server,
+                "upcoming",
+                listing(json!([{ "id": "unscheduled", "snippet": { "title": "t" } }])),
+            )
+            .await;
+            let (meta, _quota) = metadata_falling_back_on(&server);
 
-        let err = meta.set_title("x").await.unwrap_err();
+            let err = meta.set_title("x").await.unwrap_err();
 
-        assert!(
-            matches!(&err, PlatformError::Unsupported { feature } if feature.contains("no active or upcoming")),
-            "{err:?}"
-        );
-        assert!(video_lookup_ids(&server).await.is_empty());
-    }
+            assert!(
+                matches!(&err, PlatformError::Unsupported { feature } if feature.contains("no active or upcoming")),
+                "{err:?}"
+            );
+            assert!(video_lookup_ids(&server).await.is_empty());
+        }
 
-    #[tokio::test]
-    async fn a_failed_upcoming_lookup_surfaces_its_error_and_writes_nothing() {
-        const INTERNAL: u16 = reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16();
-        let server = MockServer::start().await;
-        mount_broadcasts(&server, "active", listing(json!([]))).await;
-        mount_broadcasts(&server, "upcoming", ResponseTemplate::new(INTERNAL)).await;
-        let (meta, _quota) = metadata_falling_back_on(&server);
+        #[tokio::test]
+        async fn surfaces_error_without_write_when_upcoming_lookup_fails() {
+            const INTERNAL: u16 = reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16();
+            let server = MockServer::start().await;
+            mount_broadcasts(&server, "active", listing(json!([]))).await;
+            mount_broadcasts(&server, "upcoming", ResponseTemplate::new(INTERNAL)).await;
+            let (meta, _quota) = metadata_falling_back_on(&server);
 
-        let err = meta.set_title("x").await.unwrap_err();
+            let err = meta.set_title("x").await.unwrap_err();
 
-        assert!(
-            matches!(
-                err,
-                PlatformError::Http {
-                    status: INTERNAL,
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
-        assert!(video_lookup_ids(&server).await.is_empty());
+            assert!(
+                matches!(
+                    err,
+                    PlatformError::Http {
+                        status: INTERNAL,
+                        ..
+                    }
+                ),
+                "{err:?}"
+            );
+            assert!(video_lookup_ids(&server).await.is_empty());
+        }
     }
 }

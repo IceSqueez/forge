@@ -92,16 +92,21 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_broadcast_going_live_names_its_title_and_its_id_apart() {
-        let stack = ChannelBroadcastStartedDescriptor.build_arg_stack(&broadcast_started_event());
-        assert_eq!(
-            stack.get("broadcast_title"),
-            Some(&Variant::String("Sunday Stream".to_owned()))
-        );
-        assert_eq!(
-            stack.get("broadcast_id"),
-            Some(&Variant::String("broadcast_xyz".to_owned()))
-        );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_broadcast_title_and_id() {
+            let stack =
+                ChannelBroadcastStartedDescriptor.build_arg_stack(&broadcast_started_event());
+            assert_eq!(
+                stack.get("broadcast_title"),
+                Some(&Variant::String("Sunday Stream".to_owned()))
+            );
+            assert_eq!(
+                stack.get("broadcast_id"),
+                Some(&Variant::String("broadcast_xyz".to_owned()))
+            );
+        }
     }
 }

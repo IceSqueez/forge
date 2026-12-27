@@ -66,6 +66,7 @@ fn entity_text(entity: Option<&serde_json::Value>, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use forge_events::EventSource;
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -74,87 +75,93 @@ mod tests {
         Event::new(EventSource::YouTube, "youtube.chat.message", payload)
     }
 
-    #[test]
-    fn a_text_field_the_wire_omits_or_sends_unquoted_reads_as_the_empty_string() {
-        for payload in [
-            json!({}),
-            json!({ "message_text": null }),
-            json!({ "message_text": 7 }),
-            json!({ "message_text": ["hello"] }),
-            json!({ "message_text": { "text": "hello" } }),
-        ] {
-            assert_eq!(
-                text(&event(payload.clone()), "message_text"),
-                String::new(),
-                "payload {payload}"
-            );
+    mod text {
+        use super::*;
+
+        #[rstest]
+        #[case::missing(json!({}))]
+        #[case::null(json!({ "message_text": null }))]
+        #[case::number(json!({ "message_text": 7 }))]
+        #[case::array(json!({ "message_text": ["hello"] }))]
+        #[case::object(json!({ "message_text": { "text": "hello" } }))]
+        fn returns_empty_when_field_is_missing_or_not_string(#[case] payload: serde_json::Value) {
+            assert_eq!(text(&event(payload), "message_text"), String::new());
         }
     }
 
-    #[test]
-    fn a_number_field_the_wire_omits_or_sends_as_text_reads_as_zero() {
-        for payload in [
-            json!({}),
-            json!({ "count": null }),
-            json!({ "count": "5" }),
-            json!({ "count": 5.5 }),
-        ] {
-            assert_eq!(
-                number(&event(payload.clone()), "count"),
-                0,
-                "payload {payload}"
-            );
-        }
-        assert_eq!(number(&event(json!({ "count": -3 })), "count"), -3);
-    }
+    mod number {
+        use super::*;
 
-    #[test]
-    fn a_nested_field_reads_through_its_object_and_survives_a_missing_one() {
-        assert_eq!(
-            nested_text(
-                &event(json!({ "title": { "new": "Live" } })),
-                "title",
-                "new"
-            ),
-            "Live"
-        );
-        for payload in [json!({}), json!({ "title": "Live" }), json!({ "title": 7 })] {
-            assert_eq!(
-                nested_text(&event(payload.clone()), "title", "new"),
-                String::new(),
-                "payload {payload}"
-            );
+        #[rstest]
+        #[case::missing(json!({}))]
+        #[case::null(json!({ "count": null }))]
+        #[case::string(json!({ "count": "5" }))]
+        #[case::float(json!({ "count": 5.5 }))]
+        fn returns_zero_when_field_is_missing_or_not_integer(#[case] payload: serde_json::Value) {
+            assert_eq!(number(&event(payload), "count"), 0);
+        }
+
+        #[test]
+        fn reads_negative_integer() {
+            assert_eq!(number(&event(json!({ "count": -3 })), "count"), -3);
         }
     }
 
-    #[test]
-    fn an_identity_reads_the_channel_id_and_display_name_apart_and_never_invents_a_login() {
-        let full = identity(Some(&json!({
-            "channel_id": "UCxyz",
-            "display_name": "Viewer One",
-        })));
-        assert_eq!(
-            full,
-            ActorIdentity {
-                id: "UCxyz".to_owned(),
-                display_name: "Viewer One".to_owned(),
-                login: None,
-            }
-        );
+    mod nested_text {
+        use super::*;
 
-        for entity in [
-            None,
-            Some(json!({})),
-            Some(json!({ "channel_id": null, "display_name": null })),
-        ] {
+        #[test]
+        fn reads_field_inside_object() {
+            assert_eq!(
+                nested_text(
+                    &event(json!({ "title": { "new": "Live" } })),
+                    "title",
+                    "new"
+                ),
+                "Live"
+            );
+        }
+
+        #[rstest]
+        #[case::missing(json!({}))]
+        #[case::string_parent(json!({ "title": "Live" }))]
+        #[case::number_parent(json!({ "title": 7 }))]
+        fn returns_empty_when_parent_is_missing_or_not_object(#[case] payload: serde_json::Value) {
+            assert_eq!(nested_text(&event(payload), "title", "new"), String::new());
+        }
+    }
+
+    mod identity {
+        use super::*;
+
+        #[test]
+        fn reads_channel_id_and_display_name_without_login() {
+            let full = identity(Some(&json!({
+                "channel_id": "UCxyz",
+                "display_name": "Viewer One",
+            })));
+            assert_eq!(
+                full,
+                ActorIdentity {
+                    id: "UCxyz".to_owned(),
+                    display_name: "Viewer One".to_owned(),
+                    login: None,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::none(None)]
+        #[case::empty(Some(json!({})))]
+        #[case::null_fields(Some(json!({ "channel_id": null, "display_name": null })))]
+        fn is_empty_when_entity_is_missing_or_null(#[case] entity: Option<serde_json::Value>) {
             assert_eq!(
                 identity(entity.as_ref()),
                 ActorIdentity {
                     id: String::new(),
                     display_name: String::new(),
                     login: None,
-                },
-                "entity {entity:?}"
+                }
             );
         }
     }

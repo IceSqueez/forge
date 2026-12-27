@@ -79,39 +79,45 @@ mod tests {
         handle
     }
 
-    #[tokio::test]
-    async fn insert_returns_unsupported_when_no_active_broadcast() {
-        let ad_break = YouTubeAdBreak::new(unreachable_data_api(), token_source(), broadcast(None));
+    mod insert_cuepoint {
+        use super::*;
 
-        let err = ad_break.insert_cuepoint(30).await.unwrap_err();
+        #[tokio::test]
+        async fn returns_unsupported_when_no_active_broadcast() {
+            let ad_break =
+                YouTubeAdBreak::new(unreachable_data_api(), token_source(), broadcast(None));
 
-        assert!(matches!(err, PlatformError::Unsupported { .. }), "{err}");
-    }
+            let err = ad_break.insert_cuepoint(30).await.unwrap_err();
 
-    #[tokio::test]
-    async fn insert_posts_ad_cuepoint_with_id_query_and_charges_quota() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveBroadcasts/cuepoint"))
-            .and(query_param("id", "bc-777"))
-            .and(body_json(
-                json!({ "cueType": "cueTypeAd", "durationSecs": 45 }),
-            ))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        let quota = SharedQuota::default();
-        let ad_break = YouTubeAdBreak::new(
-            data_api_charging(&server.uri(), quota.clone()),
-            token_source(),
-            broadcast(Some("bc-777")),
-        );
+            assert!(matches!(err, PlatformError::Unsupported { .. }), "{err}");
+        }
 
-        ad_break.insert_cuepoint(45).await.unwrap();
+        #[tokio::test]
+        async fn posts_ad_cuepoint_and_charges_quota() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveBroadcasts/cuepoint"))
+                .and(query_param("id", "bc-777"))
+                .and(body_json(
+                    json!({ "cueType": "cueTypeAd", "durationSecs": 45 }),
+                ))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(json!({"kind": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let quota = SharedQuota::default();
+            let ad_break = YouTubeAdBreak::new(
+                data_api_charging(&server.uri(), quota.clone()),
+                token_source(),
+                broadcast(Some("bc-777")),
+            );
 
-        assert_eq!(used_today(&quota).await, CUEPOINT_COST);
+            ad_break.insert_cuepoint(45).await.unwrap();
+
+            assert_eq!(used_today(&quota).await, CUEPOINT_COST);
+        }
     }
 }

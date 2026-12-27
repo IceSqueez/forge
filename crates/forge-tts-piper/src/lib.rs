@@ -315,207 +315,257 @@ impl TtsEngineFactory for PiperEngineFactory {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn new_returns_error_for_missing_binary() {
-        let result = PiperEngine::new(
-            PathBuf::from("/nonexistent/piper"),
-            PathBuf::from("/tmp"),
-            Duration::from_secs(30),
-        );
-        assert!(matches!(result, Err(TtsError::EngineUnavailable { .. })));
+    mod engine {
+        use super::*;
+
+        #[test]
+        fn refuses_missing_binary() {
+            let result = PiperEngine::new(
+                PathBuf::from("/nonexistent/piper"),
+                PathBuf::from("/tmp"),
+                Duration::from_secs(30),
+            );
+            assert!(matches!(result, Err(TtsError::EngineUnavailable { .. })));
+        }
     }
 
-    #[test]
-    fn scan_empty_dir_returns_empty() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        let engine_id = EngineId("piper".into());
-        let voices = scan_voices_dir(&tmp.path().to_path_buf(), &engine_id).expect("scan");
-        assert!(voices.is_empty());
-    }
+    mod scan {
+        use super::*;
 
-    #[test]
-    fn scan_nonexistent_dir_returns_empty() {
-        let engine_id = EngineId("piper".into());
-        let voices =
-            scan_voices_dir(&PathBuf::from("/nonexistent/voices"), &engine_id).expect("scan");
-        assert!(voices.is_empty());
-    }
+        fn write_voice(dir: &std::path::Path, stem: &str, sidecar: &str) {
+            std::fs::write(dir.join(format!("{stem}.onnx")), b"fake model").expect("write onnx");
+            std::fs::write(dir.join(format!("{stem}.onnx.json")), sidecar).expect("write sidecar");
+        }
 
-    fn write_voice(dir: &std::path::Path, stem: &str, sidecar: &str) {
-        std::fs::write(dir.join(format!("{stem}.onnx")), b"fake model").expect("write onnx");
-        std::fs::write(dir.join(format!("{stem}.onnx.json")), sidecar).expect("write sidecar");
-    }
+        fn scan(dir: &std::path::Path) -> Vec<PiperEntry> {
+            scan_voices_dir(&dir.to_path_buf(), &EngineId("piper".into())).expect("scan")
+        }
 
-    fn scan(dir: &std::path::Path) -> Vec<PiperEntry> {
-        scan_voices_dir(&dir.to_path_buf(), &EngineId("piper".into())).expect("scan")
-    }
+        fn ids(entries: Vec<PiperEntry>) -> Vec<String> {
+            entries.into_iter().map(|entry| entry.voice.id.0).collect()
+        }
 
-    #[test]
-    fn scan_parses_sidecar_single_speaker() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(
-            tmp.path(),
-            "uk_UA-test-medium",
-            r#"{"language":{"code":"uk_UA"},"audio":{"sample_rate":22050},"num_speakers":1}"#,
-        );
-        let voices = scan(tmp.path());
-        assert_eq!(voices.len(), 1);
-        assert_eq!(voices[0].voice.id.0, "uk_UA-test-medium");
-        assert_eq!(voices[0].voice.locale, "uk-UA");
-        assert_eq!(voices[0].voice.sample_rate_hint, 22_050);
-        assert_eq!(voices[0].speaker, None);
-    }
+        fn speakers_sidecar(num_speakers: u64) -> String {
+            format!(
+                r#"{{"language":{{"code":"en_US"}},"audio":{{"sample_rate":22050}},"num_speakers":{num_speakers}}}"#
+            )
+        }
 
-    #[test]
-    fn scan_expands_multi_speaker_model_with_speaker_indices() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(
-            tmp.path(),
-            "en_US-multi",
-            r#"{"language":{"code":"en_US"},"audio":{"sample_rate":16000},"num_speakers":2}"#,
-        );
-        let voices = scan(tmp.path());
-        assert_eq!(voices.len(), 2);
-        assert_eq!(voices[0].voice.id.0, "en_US-multi#0");
-        assert_eq!(voices[1].voice.id.0, "en_US-multi#1");
-        assert_eq!(voices[0].speaker, Some(0));
-        assert_eq!(voices[1].speaker, Some(1));
-    }
+        const PLAIN_SIDECAR: &str =
+            r#"{"language":{"code":"en_US"},"audio":{"sample_rate":22050}}"#;
 
-    #[test]
-    fn scan_names_mapped_speakers_capitalized_and_leaves_unmapped_ones_by_id() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(
-            tmp.path(),
-            "en_US-multi",
-            r#"{"language":{"code":"en_US"},"audio":{"sample_rate":16000},"num_speakers":3,
-                "speaker_id_map":{"zoe":0,"élan":2}}"#,
-        );
+        #[test]
+        fn yields_nothing_for_empty_dir() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            assert!(scan(tmp.path()).is_empty());
+        }
 
-        let mut names: Vec<(String, String)> = scan(tmp.path())
-            .into_iter()
-            .map(|entry| (entry.voice.id.0, entry.voice.name))
-            .collect();
-        names.sort();
+        #[test]
+        fn yields_nothing_for_missing_dir() {
+            assert!(scan(std::path::Path::new("/nonexistent/voices")).is_empty());
+        }
 
-        assert_eq!(
-            names,
-            [
-                ("en_US-multi#0", "Zoe"),
-                ("en_US-multi#1", "en_US-multi#1"),
-                ("en_US-multi#2", "Élan"),
-            ]
-            .map(|(id, name)| (id.to_owned(), name.to_owned()))
-        );
-    }
+        #[test]
+        fn reads_single_speaker_voice_from_sidecar() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            write_voice(
+                tmp.path(),
+                "uk_UA-test-medium",
+                r#"{"language":{"code":"uk_UA"},"audio":{"sample_rate":22050},"num_speakers":1}"#,
+            );
 
-    #[test]
-    fn scan_sorts_by_locale_then_name() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        let sidecar = |code: &str| {
-            format!(r#"{{"language":{{"code":"{code}"}},"audio":{{"sample_rate":22050}}}}"#)
-        };
-        write_voice(tmp.path(), "uk_UA-a", &sidecar("uk_UA"));
-        write_voice(tmp.path(), "en_US-z", &sidecar("en_US"));
-        write_voice(tmp.path(), "en_US-b", &sidecar("en_US"));
+            let voices: Vec<_> = scan(tmp.path())
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry.voice.id.0,
+                        entry.voice.locale,
+                        entry.voice.sample_rate_hint,
+                        entry.speaker,
+                    )
+                })
+                .collect();
 
-        let ids: Vec<String> = scan(tmp.path())
-            .into_iter()
-            .map(|entry| entry.voice.id.0)
-            .collect();
+            assert_eq!(
+                voices,
+                [(
+                    "uk_UA-test-medium".to_owned(),
+                    "uk-UA".to_owned(),
+                    22_050,
+                    None
+                )]
+            );
+        }
 
-        assert_eq!(ids, ["en_US-b", "en_US-z", "uk_UA-a"]);
-    }
+        #[test]
+        fn expands_multi_speaker_model_with_speaker_indices() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            write_voice(
+                tmp.path(),
+                "en_US-multi",
+                r#"{"language":{"code":"en_US"},"audio":{"sample_rate":16000},"num_speakers":2}"#,
+            );
 
-    #[test]
-    fn scan_keeps_hash_in_file_stem_of_single_speaker_model() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(
-            tmp.path(),
-            "en_US-a#7",
-            r#"{"language":{"code":"en_US"},"audio":{"sample_rate":22050}}"#,
-        );
-        let voices = scan(tmp.path());
-        assert_eq!(voices.len(), 1);
-        assert_eq!(voices[0].voice.id.0, "en_US-a#7");
-        assert_eq!(voices[0].speaker, None);
-        assert_eq!(voices[0].model_path, tmp.path().join("en_US-a#7.onnx"));
-    }
+            let voices: Vec<_> = scan(tmp.path())
+                .into_iter()
+                .map(|entry| (entry.voice.id.0, entry.speaker))
+                .collect();
 
-    #[test]
-    fn scan_skips_unreadable_sidecar_and_keeps_other_voices() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        std::fs::write(tmp.path().join("broken.onnx"), b"m").expect("onnx");
-        std::fs::create_dir(tmp.path().join("broken.onnx.json")).expect("dir as sidecar");
-        write_voice(
-            tmp.path(),
-            "ok",
-            r#"{"language":{"code":"en_US"},"audio":{"sample_rate":22050}}"#,
-        );
-        let voices = scan(tmp.path());
-        assert_eq!(voices.len(), 1);
-        assert_eq!(voices[0].voice.id.0, "ok");
-    }
+            assert_eq!(
+                voices,
+                [
+                    ("en_US-multi#0".to_owned(), Some(0)),
+                    ("en_US-multi#1".to_owned(), Some(1))
+                ]
+            );
+        }
 
-    fn speakers_sidecar(num_speakers: u64) -> String {
-        format!(
-            r#"{{"language":{{"code":"en_US"}},"audio":{{"sample_rate":22050}},"num_speakers":{num_speakers}}}"#
-        )
-    }
+        fn speaker_names(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+            write_voice(
+                dir,
+                "en_US-multi",
+                r#"{"language":{"code":"en_US"},"audio":{"sample_rate":16000},"num_speakers":3,
+                    "speaker_id_map":{"zoe":0,"élan":2}}"#,
+            );
+            scan(dir)
+                .into_iter()
+                .map(|entry| (entry.voice.id.0, entry.voice.name))
+                .collect()
+        }
 
-    #[test]
-    fn scan_skips_a_model_declaring_more_speakers_than_the_limit_and_keeps_the_others() {
-        for declared in [u64::from(MAX_SPEAKERS_PER_MODEL) + 1, u64::from(u32::MAX)] {
+        #[rstest]
+        #[case::ascii("en_US-multi#0", "Zoe")]
+        #[case::accented("en_US-multi#2", "Élan")]
+        fn capitalizes_mapped_speaker_name(#[case] id: &str, #[case] expected: &str) {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            assert_eq!(speaker_names(tmp.path())[id], expected);
+        }
+
+        #[test]
+        fn names_unmapped_speaker_by_its_id() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            assert_eq!(speaker_names(tmp.path())["en_US-multi#1"], "en_US-multi#1");
+        }
+
+        #[test]
+        fn sorts_by_locale_then_name() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            let sidecar = |code: &str| {
+                format!(r#"{{"language":{{"code":"{code}"}},"audio":{{"sample_rate":22050}}}}"#)
+            };
+            write_voice(tmp.path(), "uk_UA-a", &sidecar("uk_UA"));
+            write_voice(tmp.path(), "en_US-z", &sidecar("en_US"));
+            write_voice(tmp.path(), "en_US-b", &sidecar("en_US"));
+
+            assert_eq!(ids(scan(tmp.path())), ["en_US-b", "en_US-z", "uk_UA-a"]);
+        }
+
+        #[test]
+        fn keeps_hash_in_file_stem_of_single_speaker_model() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            write_voice(tmp.path(), "en_US-a#7", PLAIN_SIDECAR);
+
+            let voices: Vec<_> = scan(tmp.path())
+                .into_iter()
+                .map(|entry| (entry.voice.id.0, entry.speaker, entry.model_path))
+                .collect();
+
+            assert_eq!(
+                voices,
+                [(
+                    "en_US-a#7".to_owned(),
+                    None,
+                    tmp.path().join("en_US-a#7.onnx")
+                )]
+            );
+        }
+
+        #[test]
+        fn skips_model_without_sidecar() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            std::fs::write(tmp.path().join("orphan.onnx"), b"m").expect("onnx");
+            write_voice(tmp.path(), "ok", PLAIN_SIDECAR);
+
+            assert_eq!(ids(scan(tmp.path())), ["ok"]);
+        }
+
+        fn plant_directory_sidecar(dir: &std::path::Path) {
+            std::fs::write(dir.join("broken.onnx"), b"m").expect("onnx");
+            std::fs::create_dir(dir.join("broken.onnx.json")).expect("dir as sidecar");
+        }
+
+        fn plant_malformed_sidecar(dir: &std::path::Path) {
+            write_voice(dir, "broken", "{not json");
+        }
+
+        #[rstest]
+        #[case::unreadable(plant_directory_sidecar)]
+        #[case::malformed(plant_malformed_sidecar)]
+        fn skips_unusable_sidecar_and_keeps_other_voices(
+            #[case] plant_broken_voice: fn(&std::path::Path),
+        ) {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            plant_broken_voice(tmp.path());
+            write_voice(tmp.path(), "ok", PLAIN_SIDECAR);
+
+            assert_eq!(ids(scan(tmp.path())), ["ok"]);
+        }
+
+        #[rstest]
+        #[case::one_over_limit(u64::from(MAX_SPEAKERS_PER_MODEL) + 1)]
+        #[case::u32_max(u64::from(u32::MAX))]
+        fn skips_model_declaring_more_speakers_than_limit(#[case] declared: u64) {
             let tmp = tempfile::tempdir().expect("tmpdir");
             write_voice(tmp.path(), "huge", &speakers_sidecar(declared));
             write_voice(tmp.path(), "ok", &speakers_sidecar(1));
 
-            let ids: Vec<String> = scan(tmp.path())
-                .into_iter()
-                .map(|entry| entry.voice.id.0)
-                .collect();
+            assert_eq!(ids(scan(tmp.path())), ["ok"]);
+        }
 
-            assert_eq!(ids, ["ok"], "{declared}");
+        #[test]
+        fn keeps_model_declaring_exactly_speaker_limit() {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            write_voice(
+                tmp.path(),
+                "large",
+                &speakers_sidecar(u64::from(MAX_SPEAKERS_PER_MODEL)),
+            );
+
+            assert_eq!(scan(tmp.path()).len(), MAX_SPEAKERS_PER_MODEL as usize);
         }
     }
 
-    #[test]
-    fn scan_keeps_a_model_declaring_exactly_the_speaker_limit() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(
-            tmp.path(),
-            "large",
-            &speakers_sidecar(u64::from(MAX_SPEAKERS_PER_MODEL)),
-        );
+    mod bounded_rate {
+        use super::*;
 
-        assert_eq!(scan(tmp.path()).len(), MAX_SPEAKERS_PER_MODEL as usize);
-    }
+        #[rstest]
+        #[case::at_minimum(MIN_RATE)]
+        #[case::in_range(1.5)]
+        #[case::at_maximum(MAX_RATE)]
+        fn keeps_rate_within_range(#[case] rate: f32) {
+            assert_eq!(bounded_rate(rate), rate);
+        }
 
-    #[test]
-    fn scan_skips_malformed_sidecar() {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        write_voice(tmp.path(), "bad", "{not json");
-        assert!(scan(tmp.path()).is_empty());
-    }
+        #[rstest]
+        #[case::just_below_minimum(MIN_RATE - 0.01, MIN_RATE)]
+        #[case::zero(0.0, MIN_RATE)]
+        #[case::negative(-3.0, MIN_RATE)]
+        #[case::just_above_maximum(MAX_RATE + 0.01, MAX_RATE)]
+        #[case::far_above_maximum(100.0, MAX_RATE)]
+        fn clamps_rate_outside_range(#[case] rate: f32, #[case] expected: f32) {
+            assert_eq!(bounded_rate(rate), expected);
+        }
 
-    #[test]
-    fn bounded_rate_clamps_to_range_and_neutralises_non_finite() {
-        for (input, expected) in [
-            (MIN_RATE, MIN_RATE),
-            (MIN_RATE - 0.01, MIN_RATE),
-            (0.0, MIN_RATE),
-            (-3.0, MIN_RATE),
-            (MAX_RATE, MAX_RATE),
-            (MAX_RATE + 0.01, MAX_RATE),
-            (100.0, MAX_RATE),
-            (1.5, 1.5),
-            (f32::NAN, NEUTRAL_RATE),
-            (f32::INFINITY, NEUTRAL_RATE),
-            (f32::NEG_INFINITY, NEUTRAL_RATE),
-        ] {
-            assert_eq!(bounded_rate(input), expected, "{input}");
+        #[rstest]
+        #[case::nan(f32::NAN)]
+        #[case::infinity(f32::INFINITY)]
+        #[case::negative_infinity(f32::NEG_INFINITY)]
+        fn falls_back_to_neutral_when_not_finite(#[case] rate: f32) {
+            assert_eq!(bounded_rate(rate), NEUTRAL_RATE);
         }
     }
 }

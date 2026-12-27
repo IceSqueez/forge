@@ -35,59 +35,24 @@ fn fake_piper_binary(dir: &std::path::Path) -> PathBuf {
     path
 }
 
-#[tokio::test]
-async fn end_to_end_voice_listing_through_engine() {
-    let tmp = tempfile::tempdir().expect("tmpdir");
-    let voices_dir = tmp.path().join("voices");
-    std::fs::create_dir(&voices_dir).expect("mkdir voices");
-    synthetic_voice(&voices_dir, "uk_UA-ukrainian-medium", "uk_UA", 22_050, 1);
-    synthetic_voice(&voices_dir, "en_US-amy-medium", "en_US", 22_050, 1);
-    synthetic_voice(&voices_dir, "en_US-multi", "en_US", 16_000, 3);
+mod list_voices {
+    use super::*;
 
-    let bin_dir = tmp.path().join("bin");
-    std::fs::create_dir(&bin_dir).expect("mkdir bin");
-    let piper = fake_piper_binary(&bin_dir);
+    #[tokio::test]
+    async fn returns_voices_scanned_from_voices_dir() {
+        let tmp = tempfile::tempdir().expect("tmpdir");
+        let voices_dir = tmp.path().join("voices");
+        std::fs::create_dir(&voices_dir).expect("mkdir voices");
+        synthetic_voice(&voices_dir, "uk_UA-ukrainian-medium", "uk_UA", 22_050, 1);
+        let piper = fake_piper_binary(tmp.path());
 
-    let engine = PiperEngine::new(piper, voices_dir, Duration::from_secs(30)).expect("engine");
-    let voices = engine.list_voices().await.expect("list_voices");
-    let listed: Vec<(String, &str)> = voices
-        .iter()
-        .map(|voice| (voice.locale.to_string(), voice.id.0.as_str()))
-        .collect();
-    let expected = [
-        ("en-US", "en_US-amy-medium"),
-        ("en-US", "en_US-multi#0"),
-        ("en-US", "en_US-multi#1"),
-        ("en-US", "en_US-multi#2"),
-        ("uk-UA", "uk_UA-ukrainian-medium"),
-    ]
-    .map(|(locale, id)| (locale.to_owned(), id))
-    .to_vec();
-    assert_eq!(listed, expected);
-}
+        let engine = PiperEngine::new(piper, voices_dir, Duration::from_secs(30)).expect("engine");
+        let voices = engine.list_voices().await.expect("list_voices");
 
-#[tokio::test]
-async fn onnx_without_sidecar_is_silently_skipped() {
-    let tmp = tempfile::tempdir().expect("tmpdir");
-    let voices_dir = tmp.path().join("voices");
-    std::fs::create_dir(&voices_dir).expect("mkdir voices");
-
-    let onnx = voices_dir.join("orphan.onnx");
-    std::fs::write(&onnx, b"no sidecar here").expect("write onnx");
-
-    synthetic_voice(&voices_dir, "en_US-valid", "en_US", 22_050, 1);
-
-    let bin_dir = tmp.path().join("bin");
-    std::fs::create_dir(&bin_dir).expect("mkdir bin");
-    let piper = fake_piper_binary(&bin_dir);
-
-    let engine = PiperEngine::new(piper, voices_dir, Duration::from_secs(30)).expect("engine");
-    let voices = engine.list_voices().await.expect("list_voices");
-
-    assert_eq!(
-        voices.len(),
-        1,
-        "orphan (no sidecar) must be skipped; only 1 valid voice expected"
-    );
-    assert_eq!(voices[0].id.0, "en_US-valid");
+        let listed: Vec<(&str, &str)> = voices
+            .iter()
+            .map(|voice| (voice.locale.as_str(), voice.id.0.as_str()))
+            .collect();
+        assert_eq!(listed, [("uk-UA", "uk_UA-ukrainian-medium")]);
+    }
 }

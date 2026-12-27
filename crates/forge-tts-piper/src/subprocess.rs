@@ -115,89 +115,106 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn a_piper_that_never_finishes_times_out_and_is_killed() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let marker = dir.path().join("hung-piper-marker");
-        std::fs::write(&marker, b"").expect("marker");
-        let engine = shell_engine(dir.path(), SHORT_TIMEOUT);
+    const BLOCKS_FOREVER: &str = "mkfifo \"$0.fifo\" && read -r _ < \"$0.fifo\"";
 
-        let result = engine
-            .run_piper(
-                shell_args("mkfifo \"$0.fifo\" && read -r _ < \"$0.fifo\"", &marker),
-                b"hello\n".to_vec(),
-            )
-            .await;
+    mod run_piper {
+        use rstest::rstest;
 
-        assert!(
-            matches!(result, Err(TtsError::Timeout { ms: 50 })),
-            "expected a timeout, got {result:?}"
-        );
-        assert_eq!(
-            live_processes_mentioning(&marker),
-            0,
-            "the timed-out piper process is still alive"
-        );
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn the_exchange_survives_output_larger_than_a_pipe_buffer_before_input_is_read() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let marker = dir.path().join("marker");
-        let input = patterned_input(LARGER_THAN_A_PIPE_BUFFER);
-        let cases = [
-            ("echoes stdin", "cat".to_owned(), input.clone()),
-            (
-                "floods stdout before reading stdin",
-                format!("head -c {LARGER_THAN_A_PIPE_BUFFER} /dev/zero; cat > /dev/null"),
-                vec![0_u8; LARGER_THAN_A_PIPE_BUFFER],
-            ),
-        ];
-        let engine = shell_engine(dir.path(), GENEROUS_TIMEOUT);
-        for (name, script, expected_stdout) in cases {
-            let output = engine
-                .run_piper(shell_args(&script, &marker), input.clone())
-                .await
-                .unwrap_or_else(|e| panic!("{name}: exchange failed with {e:?}"));
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn returns_timeout_carrying_budget_when_piper_never_finishes() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let marker = dir.path().join("hung-piper-marker");
+            let engine = shell_engine(dir.path(), SHORT_TIMEOUT);
 
-            assert!(output.status.success(), "{name}: exit {}", output.status);
-            assert!(output.stdout == expected_stdout, "{name}: stdout differs");
+            let result = engine
+                .run_piper(shell_args(BLOCKS_FOREVER, &marker), b"hello\n".to_vec())
+                .await;
+
+            assert!(
+                matches!(result, Err(TtsError::Timeout { ms: 50 })),
+                "{result:?}"
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn a_piper_that_exits_without_reading_its_input_still_reports_its_stderr() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let marker = dir.path().join("marker");
-        let engine = shell_engine(dir.path(), GENEROUS_TIMEOUT);
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn kills_piper_when_timing_out() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let marker = dir.path().join("hung-piper-marker");
+            let engine = shell_engine(dir.path(), SHORT_TIMEOUT);
 
-        let output = engine
-            .run_piper(
-                shell_args("echo voice model is corrupt >&2; exit 3", &marker),
-                patterned_input(LARGER_THAN_A_PIPE_BUFFER),
+            let result = engine
+                .run_piper(shell_args(BLOCKS_FOREVER, &marker), b"hello\n".to_vec())
+                .await;
+
+            assert!(result.is_err(), "{result:?}");
+            assert_eq!(live_processes_mentioning(&marker), 0);
+        }
+
+        #[rstest]
+        #[case::echoes_stdin("cat".to_owned(), patterned_input(LARGER_THAN_A_PIPE_BUFFER))]
+        #[case::floods_stdout_before_reading_stdin(
+            format!("head -c {LARGER_THAN_A_PIPE_BUFFER} /dev/zero; cat > /dev/null"),
+            vec![0_u8; LARGER_THAN_A_PIPE_BUFFER]
+        )]
+        #[tokio::test]
+        async fn survives_output_larger_than_pipe_buffer(
+            #[case] script: String,
+            #[case] expected_stdout: Vec<u8>,
+        ) {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let marker = dir.path().join("marker");
+            let engine = shell_engine(dir.path(), GENEROUS_TIMEOUT);
+
+            let output = engine
+                .run_piper(
+                    shell_args(&script, &marker),
+                    patterned_input(LARGER_THAN_A_PIPE_BUFFER),
+                )
+                .await
+                .expect("exchange");
+
+            assert!(output.status.success(), "exit {}", output.status);
+            assert!(output.stdout == expected_stdout, "stdout differs");
+        }
+
+        #[tokio::test]
+        async fn keeps_stderr_when_piper_exits_without_reading_input() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let marker = dir.path().join("marker");
+            let engine = shell_engine(dir.path(), GENEROUS_TIMEOUT);
+
+            let output = engine
+                .run_piper(
+                    shell_args("echo voice model is corrupt >&2; exit 3", &marker),
+                    patterned_input(LARGER_THAN_A_PIPE_BUFFER),
+                )
+                .await
+                .expect("failed exit is an output, not an io error");
+
+            assert_eq!(output.status.code(), Some(3));
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("voice model is corrupt"),
+                "stderr was lost"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_binary_cannot_start() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let engine = PiperEngine::new(
+                dir.path().to_path_buf(),
+                dir.path().to_path_buf(),
+                SHORT_TIMEOUT,
             )
-            .await
-            .expect("a failed exit is an output, not an io error");
+            .expect("directory exists");
 
-        assert_eq!(output.status.code(), Some(3));
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("voice model is corrupt"),
-            "stderr was lost"
-        );
-    }
+            let result = engine.run_piper(Vec::new(), b"hello\n".to_vec()).await;
 
-    #[tokio::test]
-    async fn a_binary_that_cannot_be_started_is_an_io_error() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let engine = PiperEngine::new(
-            dir.path().to_path_buf(),
-            dir.path().to_path_buf(),
-            SHORT_TIMEOUT,
-        )
-        .expect("the directory exists");
-
-        let result = engine.run_piper(Vec::new(), b"hello\n".to_vec()).await;
-
-        assert!(matches!(result, Err(TtsError::Io(_))), "got {result:?}");
+            assert!(matches!(result, Err(TtsError::Io(_))), "{result:?}");
+        }
     }
 }

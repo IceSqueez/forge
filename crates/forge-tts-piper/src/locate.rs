@@ -78,26 +78,11 @@ impl PiperEngine {
 mod tests {
     use super::*;
 
-    #[test]
-    fn candidates_put_the_bundled_binary_first_then_each_path_name_across_the_path() {
-        let exe_dir = Path::new("bundle");
-        let search_path =
-            std::env::join_paths([Path::new("first"), Path::new("second")]).expect("join");
-        let name = |dir: &str, stem: &str| Path::new(dir).join(format!("{stem}{EXE_SUFFIX}"));
+    #[cfg(unix)]
+    const PIPER_HELP: &str = "#!/bin/sh\necho 'usage: piper --model FILE'\n";
 
-        let found = candidates_in(Some(exe_dir), Some(search_path.as_os_str()));
-
-        assert_eq!(
-            found,
-            vec![
-                name("bundle", "piper"),
-                name("first", "piper-tts"),
-                name("second", "piper-tts"),
-                name("first", "piper"),
-                name("second", "piper"),
-            ]
-        );
-    }
+    #[cfg(unix)]
+    const IMPOSTOR_HELP: &str = "#!/bin/sh\necho 'usage: piper [--json] FILE'\n";
 
     #[cfg(unix)]
     fn install_script(path: &Path, body: &str) {
@@ -112,49 +97,6 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn the_probe_accepts_only_a_binary_whose_help_mentions_the_model_flag() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let cases = [
-            (
-                "help on stdout",
-                "#!/bin/sh\necho 'usage: piper --model FILE'\n",
-                true,
-            ),
-            (
-                "help on stderr",
-                "#!/bin/sh\necho 'usage: piper --model FILE' >&2\n",
-                true,
-            ),
-            (
-                "other program",
-                "#!/bin/sh\necho 'usage: piper [--json] FILE'\n",
-                false,
-            ),
-            ("silent program", "#!/bin/sh\nexit 0\n", false),
-        ];
-        for (name, body, accepted) in cases {
-            let path = dir.path().join(name.replace(' ', "-"));
-            install_script(&path, body);
-
-            assert_eq!(is_piper_tts(&path).await, accepted, "{name}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_probe_rejects_a_file_that_is_not_executable() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let path = dir.path().join("piper");
-        std::fs::write(&path, b"#!/bin/sh\necho --model\n").expect("write");
-
-        assert!(!is_piper_tts(&path).await);
-    }
-
-    #[cfg(unix)]
-    const PIPER_HELP: &str = "#!/bin/sh\necho 'usage: piper --model FILE'\n";
-
-    #[cfg(unix)]
     fn piper_at(dir: &Path, file_name: &str) -> PathBuf {
         let path = dir.join(file_name);
         install_script(&path, PIPER_HELP);
@@ -166,24 +108,98 @@ mod tests {
         std::env::join_paths(dirs).expect("join")
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_bundled_piper_wins_over_one_on_the_path() {
-        let bundle = tempfile::tempdir().expect("tmpdir");
-        let on_path = tempfile::tempdir().expect("tmpdir");
-        let bundled = piper_at(bundle.path(), "piper");
-        piper_at(on_path.path(), "piper-tts");
+    mod candidates {
+        use super::*;
 
-        let found =
-            PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()]))).await;
+        #[test]
+        fn put_bundled_binary_first_then_each_path_name_across_path() {
+            let exe_dir = Path::new("bundle");
+            let search_path =
+                std::env::join_paths([Path::new("first"), Path::new("second")]).expect("join");
+            let name = |dir: &str, stem: &str| Path::new(dir).join(format!("{stem}{EXE_SUFFIX}"));
 
-        assert_eq!(found, Some(bundled));
+            let found = candidates_in(Some(exe_dir), Some(search_path.as_os_str()));
+
+            assert_eq!(
+                found,
+                vec![
+                    name("bundle", "piper"),
+                    name("first", "piper-tts"),
+                    name("second", "piper-tts"),
+                    name("first", "piper"),
+                    name("second", "piper"),
+                ]
+            );
+        }
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn a_path_binary_is_found_under_either_accepted_name() {
-        for file_name in ["piper-tts", "piper"] {
+    mod probe {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::help_on_stdout("#!/bin/sh\necho 'usage: piper --model FILE'\n")]
+        #[case::help_on_stderr("#!/bin/sh\necho 'usage: piper --model FILE' >&2\n")]
+        #[tokio::test]
+        async fn accepts_binary_whose_help_mentions_model_flag(#[case] body: &str) {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let path = dir.path().join("piper");
+            install_script(&path, body);
+
+            assert!(is_piper_tts(&path).await);
+        }
+
+        #[rstest]
+        #[case::other_program(IMPOSTOR_HELP)]
+        #[case::silent_program("#!/bin/sh\nexit 0\n")]
+        #[tokio::test]
+        async fn rejects_binary_whose_help_lacks_model_flag(#[case] body: &str) {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let path = dir.path().join("piper");
+            install_script(&path, body);
+
+            assert!(!is_piper_tts(&path).await);
+        }
+
+        #[tokio::test]
+        async fn rejects_file_that_is_not_executable() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let path = dir.path().join("piper");
+            std::fs::write(&path, b"#!/bin/sh\necho --model\n").expect("write");
+
+            assert!(!is_piper_tts(&path).await);
+        }
+    }
+
+    mod locate {
+        #[cfg(unix)]
+        use rstest::rstest;
+
+        use super::*;
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn prefers_bundled_piper_over_path() {
+            let bundle = tempfile::tempdir().expect("tmpdir");
+            let on_path = tempfile::tempdir().expect("tmpdir");
+            let bundled = piper_at(bundle.path(), "piper");
+            piper_at(on_path.path(), "piper-tts");
+
+            let found =
+                PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()])))
+                    .await;
+
+            assert_eq!(found, Some(bundled));
+        }
+
+        #[cfg(unix)]
+        #[rstest]
+        #[case::piper_tts("piper-tts")]
+        #[case::piper("piper")]
+        #[tokio::test]
+        async fn finds_path_binary_under_accepted_name(#[case] file_name: &str) {
             let bundle = tempfile::tempdir().expect("tmpdir");
             let on_path = tempfile::tempdir().expect("tmpdir");
             let expected = piper_at(on_path.path(), file_name);
@@ -192,60 +208,70 @@ mod tests {
                 PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()])))
                     .await;
 
-            assert_eq!(found, Some(expected), "{file_name}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn binaries_under_other_names_are_never_picked() {
-        let bundle = tempfile::tempdir().expect("tmpdir");
-        let on_path = tempfile::tempdir().expect("tmpdir");
-        for decoy in ["piper.sh", "piper-tts.bin", "piper_tts", "my-piper"] {
-            piper_at(bundle.path(), decoy);
-            piper_at(on_path.path(), decoy);
+            assert_eq!(found, Some(expected));
         }
 
-        let found =
-            PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()]))).await;
-
-        assert_eq!(found, None);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn unusable_bundled_candidates_fall_through_to_the_path() {
-        for (case, plant) in [
-            ("directory named piper", "dir"),
-            ("binary that is not piper", "impostor"),
-        ] {
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn ignores_binaries_under_other_names() {
             let bundle = tempfile::tempdir().expect("tmpdir");
             let on_path = tempfile::tempdir().expect("tmpdir");
-            let bundled = bundle.path().join("piper");
-            if plant == "dir" {
-                std::fs::create_dir(&bundled).expect("mkdir");
-            } else {
-                install_script(&bundled, "#!/bin/sh\necho 'usage: piper [--json] FILE'\n");
+            for decoy in ["piper.sh", "piper-tts.bin", "piper_tts", "my-piper"] {
+                piper_at(bundle.path(), decoy);
+                piper_at(on_path.path(), decoy);
             }
+
+            let found =
+                PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()])))
+                    .await;
+
+            assert_eq!(found, None);
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn falls_through_to_path_when_bundled_piper_is_directory() {
+            let bundle = tempfile::tempdir().expect("tmpdir");
+            let on_path = tempfile::tempdir().expect("tmpdir");
+            std::fs::create_dir(bundle.path().join("piper")).expect("mkdir");
             let expected = piper_at(on_path.path(), "piper");
 
             let found =
                 PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()])))
                     .await;
 
-            assert_eq!(found, Some(expected), "{case}");
+            assert_eq!(found, Some(expected));
         }
-    }
 
-    #[tokio::test]
-    async fn nothing_to_search_or_empty_dirs_locate_nothing() {
-        let empty = tempfile::tempdir().expect("tmpdir");
-        let search_path = std::env::join_paths([empty.path()]).expect("join");
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn falls_through_to_path_when_bundled_binary_is_not_piper() {
+            let bundle = tempfile::tempdir().expect("tmpdir");
+            let on_path = tempfile::tempdir().expect("tmpdir");
+            install_script(&bundle.path().join("piper"), IMPOSTOR_HELP);
+            let expected = piper_at(on_path.path(), "piper");
 
-        assert_eq!(PiperEngine::locate_in(None, None).await, None);
-        assert_eq!(
-            PiperEngine::locate_in(Some(empty.path()), Some(&search_path)).await,
-            None
-        );
+            let found =
+                PiperEngine::locate_in(Some(bundle.path()), Some(&path_of(&[on_path.path()])))
+                    .await;
+
+            assert_eq!(found, Some(expected));
+        }
+
+        #[tokio::test]
+        async fn finds_nothing_without_search_locations() {
+            assert_eq!(PiperEngine::locate_in(None, None).await, None);
+        }
+
+        #[tokio::test]
+        async fn finds_nothing_in_empty_dirs() {
+            let empty = tempfile::tempdir().expect("tmpdir");
+            let search_path = std::env::join_paths([empty.path()]).expect("join");
+
+            assert_eq!(
+                PiperEngine::locate_in(Some(empty.path()), Some(&search_path)).await,
+                None
+            );
+        }
     }
 }

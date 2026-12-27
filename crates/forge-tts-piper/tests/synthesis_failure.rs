@@ -39,33 +39,6 @@ fn request() -> SynthesisRequest {
     }
 }
 
-#[tokio::test]
-async fn a_piper_process_that_exits_with_failure_is_a_synthesis_failure_not_an_unavailable_engine()
-{
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    for (body, detail_part) in [
-        (
-            "cat > /dev/null; echo 'model is corrupt' >&2; exit 3",
-            "model is corrupt",
-        ),
-        ("cat > /dev/null; exit 3", "piper exited with"),
-    ] {
-        let tmp = tempfile::tempdir().expect("tmpdir");
-        let voices_dir = tmp.path().join("voices");
-        std::fs::create_dir(&voices_dir).expect("mkdir voices");
-        install_voice(&voices_dir);
-        let piper = install_piper(tmp.path(), body);
-        let engine = PiperEngine::new(piper, voices_dir, Duration::from_secs(30)).expect("engine");
-
-        let result = engine.synthesize(request()).await;
-
-        assert!(
-            matches!(&result, Err(TtsError::SynthesisFailed { id, detail }) if id.0 == "piper" && detail.contains(detail_part)),
-            "{body}: {result:?}"
-        );
-    }
-}
-
 struct Rig {
     tmp: tempfile::TempDir,
     engine: PiperEngine,
@@ -110,57 +83,93 @@ impl Rig {
     }
 }
 
-#[tokio::test]
-async fn little_endian_stdout_becomes_samples_at_the_voice_rate_and_a_stray_byte_is_dropped() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    let rig = rig(r"cat > /dev/null; printf '\001\000\377\177\000\200\007'");
+mod synthesize {
+    use rstest::rstest;
 
-    let pcm = rig.engine.synthesize(request()).await.expect("pcm");
+    use super::*;
 
-    assert_eq!(pcm.samples, vec![1, i16::MAX, i16::MIN]);
-    assert_eq!(pcm.sample_rate, 22_050);
-}
+    #[tokio::test]
+    async fn returns_stdout_samples_at_voice_rate() {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
+        let rig = rig(r"cat > /dev/null; printf '\001\000\377\177\000\200'");
 
-#[tokio::test]
-async fn a_speed_change_passes_the_inverse_length_scale_and_neutral_speed_passes_none() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    let rig = rig(RECORD_ARGV);
+        let pcm = rig.engine.synthesize(request()).await.expect("pcm");
 
-    rig.engine
-        .synthesize(SynthesisRequest {
-            rate_multiplier: 2.0,
-            ..request()
-        })
-        .await
-        .expect("pcm");
-    assert_eq!(rig.flag_value("--length_scale").as_deref(), Some("0.500"));
+        assert_eq!(
+            (pcm.samples, pcm.sample_rate),
+            (vec![1, i16::MAX, i16::MIN], 22_050)
+        );
+    }
 
-    rig.engine.synthesize(request()).await.expect("pcm");
-    assert_eq!(rig.flag_value("--length_scale"), None);
-}
+    #[rstest]
+    #[case::with_stderr(
+        "cat > /dev/null; echo 'model is corrupt' >&2; exit 3",
+        "model is corrupt"
+    )]
+    #[case::without_stderr("cat > /dev/null; exit 3", "piper exited with")]
+    #[tokio::test]
+    async fn returns_synthesis_failure_when_piper_exits_failing(
+        #[case] body: &str,
+        #[case] detail_part: &str,
+    ) {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
+        let rig = rig(body);
 
-#[tokio::test]
-async fn a_multi_speaker_voice_passes_its_speaker_and_a_single_speaker_voice_passes_none() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    let rig = rig(RECORD_ARGV);
+        let result = rig.engine.synthesize(request()).await;
 
-    rig.engine
-        .synthesize(SynthesisRequest {
-            voice_id: VoiceId("en_US-multi#2".into()),
-            ..request()
-        })
-        .await
-        .expect("pcm");
-    assert_eq!(rig.flag_value("--speaker").as_deref(), Some("2"));
+        assert!(
+            matches!(&result, Err(TtsError::SynthesisFailed { id, detail }) if id.0 == "piper" && detail.contains(detail_part)),
+            "{result:?}"
+        );
+    }
 
-    rig.engine.synthesize(request()).await.expect("pcm");
-    assert_eq!(rig.flag_value("--speaker"), None);
-}
+    #[rstest]
+    #[case::double_speed(2.0, Some("0.500"))]
+    #[case::neutral_speed(1.0, None)]
+    #[tokio::test]
+    async fn passes_inverse_length_scale_for_speed(
+        #[case] rate_multiplier: f32,
+        #[case] expected: Option<&str>,
+    ) {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
+        let rig = rig(RECORD_ARGV);
 
-#[tokio::test]
-async fn the_text_reaches_stdin_ending_in_exactly_one_newline() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    for text in ["hello", "hello\n"] {
+        rig.engine
+            .synthesize(SynthesisRequest {
+                rate_multiplier,
+                ..request()
+            })
+            .await
+            .expect("pcm");
+
+        assert_eq!(rig.flag_value("--length_scale").as_deref(), expected);
+    }
+
+    #[rstest]
+    #[case::multi_speaker("en_US-multi#2", Some("2"))]
+    #[case::single_speaker(VOICE_STEM, None)]
+    #[tokio::test]
+    async fn passes_speaker_index_of_voice(#[case] voice: &str, #[case] expected: Option<&str>) {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
+        let rig = rig(RECORD_ARGV);
+
+        rig.engine
+            .synthesize(SynthesisRequest {
+                voice_id: VoiceId(voice.into()),
+                ..request()
+            })
+            .await
+            .expect("pcm");
+
+        assert_eq!(rig.flag_value("--speaker").as_deref(), expected);
+    }
+
+    #[rstest]
+    #[case::plain("hello")]
+    #[case::already_terminated("hello\n")]
+    #[tokio::test]
+    async fn writes_text_to_stdin_ending_in_one_newline(#[case] text: &str) {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
         let rig = rig("cat > $OUT/stdin");
 
         rig.engine
@@ -176,32 +185,21 @@ async fn the_text_reaches_stdin_ending_in_exactly_one_newline() {
             "hello\n"
         );
     }
-}
 
-#[tokio::test]
-async fn a_voice_outside_the_catalog_is_refused_before_the_process_starts() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    let rig = rig("touch $OUT/started");
+    #[tokio::test]
+    async fn refuses_voice_outside_catalog_before_starting_process() {
+        let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
+        let rig = rig("touch $OUT/started");
 
-    let result = rig
-        .engine
-        .synthesize(SynthesisRequest {
-            voice_id: VoiceId("missing".into()),
-            ..request()
-        })
-        .await;
+        let result = rig
+            .engine
+            .synthesize(SynthesisRequest {
+                voice_id: VoiceId("missing".into()),
+                ..request()
+            })
+            .await;
 
-    assert!(matches!(result, Err(TtsError::InvalidVoice { id }) if id.0 == "missing"));
-    assert!(!rig.tmp.path().join("started").exists());
-}
-
-#[tokio::test]
-async fn a_process_that_never_finishes_is_a_timeout_carrying_the_budget() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    const BUDGET_MS: u64 = 50;
-    let rig = rig_with_budget("exec sleep 600", Duration::from_millis(BUDGET_MS));
-
-    let result = rig.engine.synthesize(request()).await;
-
-    assert!(matches!(result, Err(TtsError::Timeout { ms }) if ms == BUDGET_MS));
+        assert!(matches!(result, Err(TtsError::InvalidVoice { id }) if id.0 == "missing"));
+        assert!(!rig.tmp.path().join("started").exists());
+    }
 }

@@ -131,102 +131,114 @@ mod tests {
         tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
     }
 
-    #[tokio::test]
-    async fn set_enabled_false_releases_the_running_holds() {
-        let backend = FakeBackend::default();
-        let (handle, _task) = stay_awake(&backend, true);
-        let mut watch = handle.watch();
-        wait_until(&mut watch, AwakeStatus::fully_held).await;
+    mod set_enabled {
+        use super::*;
 
-        handle.set_enabled(false).unwrap();
-        wait_until(&mut watch, |s| *s == AwakeStatus::initial(false)).await;
+        #[tokio::test]
+        async fn releases_running_holds_when_disabled() {
+            let backend = FakeBackend::default();
+            let (handle, _task) = stay_awake(&backend, true);
+            let mut watch = handle.watch();
+            wait_until(&mut watch, AwakeStatus::fully_held).await;
 
-        assert!(!backend.holds(Aspect::Display) && !backend.holds(Aspect::System));
-    }
+            handle.set_enabled(false).unwrap();
+            wait_until(&mut watch, |s| *s == AwakeStatus::initial(false)).await;
 
-    #[tokio::test]
-    async fn set_enabled_true_acquires_holds_without_restart() {
-        let backend = FakeBackend::default();
-        let (handle, _task) = stay_awake(&backend, false);
-        let mut watch = handle.watch();
-
-        handle.set_enabled(true).unwrap();
-        wait_until(&mut watch, AwakeStatus::fully_held).await;
-
-        assert!(backend.holds(Aspect::Display) && backend.holds(Aspect::System));
-    }
-
-    #[tokio::test]
-    async fn rapid_set_enabled_calls_apply_in_call_order_and_end_on_the_last_choice() {
-        let backend = FakeBackend::default();
-        let (handle, task) = stay_awake(&backend, true);
-
-        for enabled in [false, true, false] {
-            handle.set_enabled(enabled).unwrap();
-        }
-        stopped(&handle, task).await;
-
-        assert_eq!(
-            backend.calls(),
-            vec![
-                Call::Acquire(Aspect::Display),
-                Call::Acquire(Aspect::System),
-                Call::Release(Aspect::Display),
-                Call::Release(Aspect::System),
-                Call::Acquire(Aspect::Display),
-                Call::Acquire(Aspect::System),
-                Call::Release(Aspect::Display),
-                Call::Release(Aspect::System),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn set_enabled_after_the_service_stopped_reports_stopped() {
-        let backend = FakeBackend::default();
-        let (handle, task) = stay_awake(&backend, true);
-        stopped(&handle, task).await;
-
-        assert_eq!(handle.set_enabled(false), Err(AwakeError::Stopped));
-    }
-
-    #[tokio::test]
-    async fn release_twice_releases_each_hold_once_and_stops() {
-        let backend = FakeBackend::default();
-        let (handle, task) = stay_awake(&backend, true);
-        wait_until(&mut handle.watch(), AwakeStatus::fully_held).await;
-
-        handle.release();
-        handle.release();
-        tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
-        handle.release();
-
-        let releases: Vec<Call> = backend
-            .calls()
-            .into_iter()
-            .filter(|call| matches!(call, Call::Release(_)))
-            .collect();
-        assert_eq!(
-            releases,
-            vec![
-                Call::Release(Aspect::Display),
-                Call::Release(Aspect::System)
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn status_watch_reports_stopped_once_the_service_ends() {
-        let backend = FakeBackend::default();
-        let (handle, task) = stay_awake(&backend, true);
-        let mut watch = handle.watch();
-
-        stopped(&handle, task).await;
-        let mut outcome = watch.changed().await;
-        while outcome.is_ok() {
-            outcome = watch.changed().await;
+            assert!(!backend.holds(Aspect::Display) && !backend.holds(Aspect::System));
         }
 
-        assert_eq!(outcome, Err(AwakeError::Stopped));
+        #[tokio::test]
+        async fn acquires_holds_without_restart_when_enabled() {
+            let backend = FakeBackend::default();
+            let (handle, _task) = stay_awake(&backend, false);
+            let mut watch = handle.watch();
+
+            handle.set_enabled(true).unwrap();
+            wait_until(&mut watch, AwakeStatus::fully_held).await;
+
+            assert!(backend.holds(Aspect::Display) && backend.holds(Aspect::System));
+        }
+
+        #[tokio::test]
+        async fn applies_rapid_calls_in_order() {
+            let backend = FakeBackend::default();
+            let (handle, task) = stay_awake(&backend, true);
+
+            for enabled in [false, true, false] {
+                handle.set_enabled(enabled).unwrap();
+            }
+            stopped(&handle, task).await;
+
+            assert_eq!(
+                backend.calls(),
+                vec![
+                    Call::Acquire(Aspect::Display),
+                    Call::Acquire(Aspect::System),
+                    Call::Release(Aspect::Display),
+                    Call::Release(Aspect::System),
+                    Call::Acquire(Aspect::Display),
+                    Call::Acquire(Aspect::System),
+                    Call::Release(Aspect::Display),
+                    Call::Release(Aspect::System),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_stopped_after_service_stopped() {
+            let backend = FakeBackend::default();
+            let (handle, task) = stay_awake(&backend, true);
+            stopped(&handle, task).await;
+
+            assert_eq!(handle.set_enabled(false), Err(AwakeError::Stopped));
+        }
+    }
+
+    mod release {
+        use super::*;
+
+        #[tokio::test]
+        async fn releases_each_hold_once_when_repeated() {
+            let backend = FakeBackend::default();
+            let (handle, task) = stay_awake(&backend, true);
+            wait_until(&mut handle.watch(), AwakeStatus::fully_held).await;
+
+            handle.release();
+            handle.release();
+            tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
+            handle.release();
+
+            let releases: Vec<Call> = backend
+                .calls()
+                .into_iter()
+                .filter(|call| matches!(call, Call::Release(_)))
+                .collect();
+            assert_eq!(
+                releases,
+                vec![
+                    Call::Release(Aspect::Display),
+                    Call::Release(Aspect::System)
+                ]
+            );
+        }
+    }
+
+    mod status_watch {
+        use super::*;
+
+        #[tokio::test]
+        async fn reports_stopped_when_service_ends() {
+            let backend = FakeBackend::default();
+            let (handle, task) = stay_awake(&backend, true);
+            let mut watch = handle.watch();
+
+            stopped(&handle, task).await;
+            let mut outcome = watch.changed().await;
+            while outcome.is_ok() {
+                outcome = watch.changed().await;
+            }
+
+            assert_eq!(outcome, Err(AwakeError::Stopped));
+        }
     }
 }

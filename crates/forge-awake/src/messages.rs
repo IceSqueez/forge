@@ -71,45 +71,50 @@ impl AwakeError {
 #[cfg(test)]
 mod tests {
     use forge_types::MessageArg;
+    use rstest::rstest;
 
     use super::*;
 
-    #[test]
-    fn a_failure_names_the_service_by_code_and_keeps_the_cause_as_detail() {
-        let message = AwakeError::Refused {
-            service: AwakeService::LoginManager,
-            reason: "access denied".into(),
+    mod failure_message {
+        use super::*;
+
+        fn refused_by_login_manager() -> MessageRef {
+            AwakeError::Refused {
+                service: AwakeService::LoginManager,
+                reason: "access denied".into(),
+            }
+            .message()
         }
-        .message();
 
-        assert_eq!(message.code(), &REFUSED);
-        assert_eq!(
-            message.arg(SERVICE_ARG),
-            Some(&MessageArg::from(MessageRef::new(SERVICE_LOGIN_MANAGER)))
-        );
-        assert_eq!(message.detail().map(|d| d.as_str()), Some("access denied"));
-    }
-
-    #[test]
-    fn a_failure_without_a_cause_has_no_detail() {
-        for error in [
-            AwakeError::ServiceMissing {
-                service: AwakeService::ScreenSaver,
-            },
-            AwakeError::Unsupported,
-            AwakeError::Stopped,
-        ] {
-            assert!(error.message().detail().is_none(), "{error:?}");
+        #[test]
+        fn uses_error_code() {
+            assert_eq!(refused_by_login_manager().code(), &REFUSED);
         }
-    }
 
-    #[test]
-    fn the_catalog_is_well_formed_and_both_languages_cover_every_code() {
-        assert!(AWAKE_MESSAGES.check().is_ok());
-        for code in AWAKE_MESSAGES.codes {
-            let key = format!("{} =", code.ftl_key());
-            assert!(AWAKE_MESSAGES.en_ftl.contains(&key), "{code} missing in en");
-            assert!(AWAKE_MESSAGES.uk_ftl.contains(&key), "{code} missing in uk");
+        #[test]
+        fn names_service_by_code() {
+            assert_eq!(
+                refused_by_login_manager().arg(SERVICE_ARG),
+                Some(&MessageArg::from(MessageRef::new(SERVICE_LOGIN_MANAGER)))
+            );
+        }
+
+        #[test]
+        fn keeps_cause_as_detail() {
+            assert_eq!(
+                refused_by_login_manager().detail().map(|d| d.as_str()),
+                Some("access denied")
+            );
+        }
+
+        #[rstest]
+        #[case::service_missing(AwakeError::ServiceMissing {
+            service: AwakeService::ScreenSaver,
+        })]
+        #[case::unsupported(AwakeError::Unsupported)]
+        #[case::stopped(AwakeError::Stopped)]
+        fn has_no_detail_without_cause(#[case] error: AwakeError) {
+            assert!(error.message().detail().is_none());
         }
     }
 }

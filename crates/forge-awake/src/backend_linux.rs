@@ -336,14 +336,17 @@ mod tests {
     use std::io;
     use std::sync::Arc;
 
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn only_a_broken_transport_counts_as_a_lost_connection() {
-        let broken = zbus::Error::InputOutput(Arc::new(io::Error::from(io::ErrorKind::BrokenPipe)));
-        let answered = zbus::Error::Failure("the service said no".to_owned());
-
-        assert!(is_connection_lost(&broken));
-        assert!(!is_connection_lost(&answered));
+    #[rstest]
+    #[case::broken_pipe(
+        zbus::Error::InputOutput(Arc::new(io::Error::from(io::ErrorKind::BrokenPipe))),
+        true
+    )]
+    #[case::service_failure(zbus::Error::Failure("the service said no".to_owned()), false)]
+    fn connection_lost_only_for_broken_transport(#[case] error: zbus::Error, #[case] lost: bool) {
+        assert_eq!(is_connection_lost(&error), lost);
     }
 }

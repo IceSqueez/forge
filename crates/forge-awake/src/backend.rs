@@ -107,39 +107,43 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn never_acquired_never_opens() {
-        let opens = Arc::new(AtomicUsize::new(0));
-        let mut lazy = counting(&opens, &FakeBackend::default());
+    mod lazy_backend {
+        use super::*;
 
-        lazy.release(Aspect::Display).await;
+        #[tokio::test]
+        async fn never_opens_without_acquire() {
+            let opens = Arc::new(AtomicUsize::new(0));
+            let mut lazy = counting(&opens, &FakeBackend::default());
 
-        assert_eq!(opens.load(Ordering::SeqCst), 0);
-        assert!(!lazy.is_held(Aspect::Display));
-    }
+            lazy.release(Aspect::Display).await;
 
-    #[tokio::test]
-    async fn opens_once_on_first_acquire_and_reuses() {
-        let opens = Arc::new(AtomicUsize::new(0));
-        let fake = FakeBackend::default();
-        let mut lazy = counting(&opens, &fake);
+            assert_eq!(opens.load(Ordering::SeqCst), 0);
+            assert!(!lazy.is_held(Aspect::Display));
+        }
 
-        lazy.acquire(Aspect::Display).await.unwrap();
-        lazy.acquire(Aspect::System).await.unwrap();
+        #[tokio::test]
+        async fn reuses_backend_opened_on_first_acquire() {
+            let opens = Arc::new(AtomicUsize::new(0));
+            let fake = FakeBackend::default();
+            let mut lazy = counting(&opens, &fake);
 
-        assert_eq!(opens.load(Ordering::SeqCst), 1);
-        assert!(lazy.is_held(Aspect::Display) && lazy.is_held(Aspect::System));
-    }
+            lazy.acquire(Aspect::Display).await.unwrap();
+            lazy.acquire(Aspect::System).await.unwrap();
 
-    #[tokio::test]
-    async fn release_after_acquire_reaches_the_opened_backend() {
-        let opens = Arc::new(AtomicUsize::new(0));
-        let fake = FakeBackend::default();
-        let mut lazy = counting(&opens, &fake);
-        lazy.acquire(Aspect::Display).await.unwrap();
+            assert_eq!(opens.load(Ordering::SeqCst), 1);
+            assert!(lazy.is_held(Aspect::Display) && lazy.is_held(Aspect::System));
+        }
 
-        lazy.release(Aspect::Display).await;
+        #[tokio::test]
+        async fn release_reaches_opened_backend() {
+            let opens = Arc::new(AtomicUsize::new(0));
+            let fake = FakeBackend::default();
+            let mut lazy = counting(&opens, &fake);
+            lazy.acquire(Aspect::Display).await.unwrap();
 
-        assert!(!fake.holds(Aspect::Display));
+            lazy.release(Aspect::Display).await;
+
+            assert!(!fake.holds(Aspect::Display));
+        }
     }
 }

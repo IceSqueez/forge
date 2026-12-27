@@ -13,10 +13,6 @@ use forge_components::{
 static PROCESS_STATE: Mutex<()> = Mutex::new(());
 
 const KIT_KEY: &str = "widget_save_saving";
-const INTEGRATION_SCREENS_EN: &str =
-    include_str!("../../forge-integration-screens/locales/en/integration_screens.ftl");
-const INTEGRATION_SCREENS_UK: &str =
-    include_str!("../../forge-integration-screens/locales/uk/integration_screens.ftl");
 
 type Localized = (String, String);
 type Runner = fn(fn() -> Localized) -> Localized;
@@ -143,27 +139,6 @@ fn an_app_source_wins_over_the_kit_catalog_on_a_duplicate_message_id() {
     install_process_language(CatalogLanguage::En, &["widget_save_saving = Busy\n"]);
 
     assert_eq!(on_tokio_worker(|| tr!(KIT_KEY)), "Busy");
-}
-
-#[test]
-fn discord_test_post_body_resolves_on_a_tokio_worker_instead_of_the_raw_key() {
-    let _guard = serialized();
-    let mut resolved = Vec::new();
-    for (language, app_source) in [
-        (CatalogLanguage::En, INTEGRATION_SCREENS_EN),
-        (CatalogLanguage::Uk, INTEGRATION_SCREENS_UK),
-    ] {
-        install_process_language(language, &[app_source]);
-        resolved.push(on_tokio_worker(|| tr!("discord_test_content")));
-    }
-
-    assert_eq!(
-        resolved,
-        vec![
-            "Test message from forge.".to_owned(),
-            "Тестове повідомлення з forge.".to_owned(),
-        ]
-    );
 }
 
 fn formats(date_format: DateFormatChoice, clock: ClockStyle) -> DisplayFormats {

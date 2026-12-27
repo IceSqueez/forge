@@ -18,15 +18,6 @@ pub struct ActingSender {
     pub login: String,
 }
 
-impl ActingSender {
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn insert_into(&self, payload: &mut serde_json::Value) {
-        if let (Some(fields), Ok(sent_as)) = (payload.as_object_mut(), serde_json::to_value(self)) {
-            fields.insert(SENT_AS_FIELD.to_owned(), sent_as);
-        }
-    }
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatSendRequest {
     pub message: String,

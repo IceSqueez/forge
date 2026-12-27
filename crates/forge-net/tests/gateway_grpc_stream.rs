@@ -15,6 +15,7 @@ use forge_net::{
 };
 use forge_types::Secret;
 use http::Version;
+use rstest::rstest;
 use tokio_util::sync::CancellationToken;
 
 const PATH: &str = "/forge.test.Feed/Stream";
@@ -56,101 +57,111 @@ fn message(bytes: &[u8]) -> GrpcItem {
     GrpcItem::Message(bytes.to_vec())
 }
 
-#[tokio::test]
-async fn messages_arrive_in_order_then_one_end_then_none() {
-    let (_server, harness) = served(vec![
-        grpc_head(),
-        Step::Data(frame(b"alpha")),
-        Step::Data(frame(b"beta")),
-        ok_trailers(),
-    ])
-    .await;
-    let mut stream = open(&harness, call()).await;
+mod messages {
+    use super::*;
 
-    let items = drain(&mut stream).await;
+    #[tokio::test]
+    async fn arrive_in_order_then_single_end() {
+        let (_server, harness) = served(vec![
+            grpc_head(),
+            Step::Data(frame(b"alpha")),
+            Step::Data(frame(b"beta")),
+            ok_trailers(),
+        ])
+        .await;
+        let mut stream = open(&harness, call()).await;
 
-    assert_eq!(
-        items,
-        vec![message(b"alpha"), message(b"beta"), GrpcItem::End(Ok(()))]
-    );
-    assert_eq!(stream.next().await, None);
+        let items = drain(&mut stream).await;
+
+        assert_eq!(
+            items,
+            vec![message(b"alpha"), message(b"beta"), GrpcItem::End(Ok(()))]
+        );
+        assert_eq!(stream.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn split_out_of_packed_data_frame_in_order() {
+        let mut packed = frame(b"one");
+        packed.extend(frame(b""));
+        packed.extend(frame(b"three"));
+
+        let items = items_of(vec![grpc_head(), Step::Data(packed), ok_trailers()]).await;
+
+        assert_eq!(
+            items,
+            vec![
+                message(b"one"),
+                message(b""),
+                message(b"three"),
+                GrpcItem::End(Ok(()))
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn reassembled_across_data_frames() {
+        let whole = frame(b"split-message");
+
+        let items = items_of(vec![
+            grpc_head(),
+            Step::Data(whole[..3].to_vec()),
+            Step::Data(whole[3..9].to_vec()),
+            Step::Data(whole[9..].to_vec()),
+            ok_trailers(),
+        ])
+        .await;
+
+        assert_eq!(
+            items,
+            vec![message(b"split-message"), GrpcItem::End(Ok(()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn absent_when_trailers_only_ok() {
+        let items = items_of(vec![trailers_only(status_pairs(STATUS_OK))]).await;
+
+        assert_eq!(items, vec![GrpcItem::End(Ok(()))]);
+    }
+
+    #[tokio::test]
+    async fn delivered_exactly_at_cap() {
+        let at_cap = vec![b'x'; usize::try_from(CAP).unwrap()];
+
+        let items = items_of(vec![grpc_head(), Step::Data(frame(&at_cap)), ok_trailers()]).await;
+
+        assert_eq!(
+            items,
+            vec![GrpcItem::Message(at_cap), GrpcItem::End(Ok(()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn refused_before_payload_when_declared_one_over_cap() {
+        let mut prefix = vec![0_u8];
+        prefix.extend_from_slice(&u32::try_from(CAP + 1).unwrap().to_be_bytes());
+
+        let items = items_of(vec![grpc_head(), Step::Data(prefix), Step::Hold]).await;
+
+        assert_eq!(
+            items,
+            vec![GrpcItem::End(Err(GatewayFailure::ResponseTooLarge {
+                cap: CAP
+            }))]
+        );
+    }
 }
 
-#[tokio::test]
-async fn several_messages_in_one_data_frame_are_delivered_separately_in_order() {
-    let mut packed = frame(b"one");
-    packed.extend(frame(b""));
-    packed.extend(frame(b"three"));
+mod protocol_failure {
+    use super::*;
 
-    let items = items_of(vec![grpc_head(), Step::Data(packed), ok_trailers()]).await;
-
-    assert_eq!(
-        items,
-        vec![
-            message(b"one"),
-            message(b""),
-            message(b"three"),
-            GrpcItem::End(Ok(()))
-        ]
-    );
-}
-
-#[tokio::test]
-async fn a_message_split_across_data_frames_is_reassembled() {
-    let whole = frame(b"split-message");
-
-    let items = items_of(vec![
-        grpc_head(),
-        Step::Data(whole[..3].to_vec()),
-        Step::Data(whole[3..9].to_vec()),
-        Step::Data(whole[9..].to_vec()),
-        ok_trailers(),
-    ])
-    .await;
-
-    assert_eq!(
-        items,
-        vec![message(b"split-message"), GrpcItem::End(Ok(()))]
-    );
-}
-
-#[tokio::test]
-async fn trailers_only_ok_ends_the_stream_without_messages() {
-    let items = items_of(vec![trailers_only(status_pairs(STATUS_OK))]).await;
-
-    assert_eq!(items, vec![GrpcItem::End(Ok(()))]);
-}
-
-#[tokio::test]
-async fn message_exactly_at_the_cap_is_delivered() {
-    let at_cap = vec![b'x'; usize::try_from(CAP).unwrap()];
-
-    let items = items_of(vec![grpc_head(), Step::Data(frame(&at_cap)), ok_trailers()]).await;
-
-    assert_eq!(
-        items,
-        vec![GrpcItem::Message(at_cap), GrpcItem::End(Ok(()))]
-    );
-}
-
-#[tokio::test]
-async fn message_declared_one_over_the_cap_fails_before_its_payload_arrives() {
-    let mut prefix = vec![0_u8];
-    prefix.extend_from_slice(&u32::try_from(CAP + 1).unwrap().to_be_bytes());
-
-    let items = items_of(vec![grpc_head(), Step::Data(prefix), Step::Hold]).await;
-
-    assert_eq!(
-        items,
-        vec![GrpcItem::End(Err(GatewayFailure::ResponseTooLarge {
-            cap: CAP
-        }))]
-    );
-}
-
-#[tokio::test]
-async fn compressed_or_unknown_frame_flags_end_with_a_protocol_failure() {
-    for flag in [1_u8, 2, 0x80] {
+    #[rstest]
+    #[case::compressed(1)]
+    #[case::reserved(2)]
+    #[case::high_bit(0x80)]
+    #[tokio::test]
+    async fn ends_stream_on_frame_flag(#[case] flag: u8) {
         let items = items_of(vec![
             grpc_head(),
             Step::Data(frame_with_flag(flag, b"payload")),
@@ -158,196 +169,225 @@ async fn compressed_or_unknown_frame_flags_end_with_a_protocol_failure() {
         ])
         .await;
 
-        assert_eq!(items.len(), 1, "flag {flag}: {items:?}");
-        assert_eq!(
-            kind_of(&failure_of(&items)),
-            TransportKind::Protocol,
-            "flag {flag}"
-        );
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(kind_of(&failure_of(&items)), TransportKind::Protocol);
     }
-}
 
-#[tokio::test]
-async fn body_ending_inside_a_message_is_a_protocol_failure() {
-    let whole = frame(b"cut-short");
-    for closing in [Step::Finish, ok_trailers()] {
+    #[rstest]
+    #[case::finish(Step::Finish)]
+    #[case::ok_trailers(ok_trailers())]
+    #[tokio::test]
+    async fn ends_stream_when_body_stops_inside_message(#[case] closing: Step) {
+        let whole = frame(b"cut-short");
+
         let items = items_of(vec![grpc_head(), Step::Data(whole[..7].to_vec()), closing]).await;
 
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(kind_of(&failure_of(&items)), TransportKind::Protocol);
     }
-}
 
-#[tokio::test]
-async fn response_without_a_call_status_is_a_protocol_failure() {
-    for closing in [
-        Step::Finish,
-        Step::Trailers(vec![("x-trace", "1".to_owned())]),
-    ] {
+    #[rstest]
+    #[case::finish(Step::Finish)]
+    #[case::unrelated_trailers(Step::Trailers(vec![("x-trace", "1".to_owned())]))]
+    #[tokio::test]
+    async fn ends_stream_without_call_status(#[case] closing: Step) {
         let items = items_of(vec![grpc_head(), Step::Data(frame(b"kept")), closing]).await;
 
-        assert_eq!(items[0], message(b"kept"));
         assert_eq!(items.len(), 2, "{items:?}");
+        assert_eq!(items[0], message(b"kept"));
+        assert_eq!(kind_of(&failure_of(&items)), TransportKind::Protocol);
+    }
+
+    fn in_trailers(raw: &str) -> Vec<Step> {
+        vec![grpc_head(), Step::Trailers(status_pairs(raw))]
+    }
+
+    fn in_headers(raw: &str) -> Vec<Step> {
+        vec![trailers_only(status_pairs(raw))]
+    }
+
+    #[rstest]
+    #[case::letters("abc")]
+    #[case::negative("-1")]
+    #[case::empty("")]
+    #[case::u32_overflow("4294967296")]
+    #[case::decimal("1.0")]
+    #[tokio::test]
+    async fn ends_stream_on_malformed_call_status(
+        #[values(in_trailers, in_headers)] placement: fn(&str) -> Vec<Step>,
+        #[case] raw: &str,
+    ) {
+        let items = items_of(placement(raw)).await;
+
         assert_eq!(kind_of(&failure_of(&items)), TransportKind::Protocol);
     }
 }
 
-#[tokio::test]
-async fn malformed_call_status_is_a_protocol_failure_in_trailers_and_in_headers() {
-    for raw in ["abc", "-1", "", "4294967296", "1.0"] {
-        for steps in [
-            vec![grpc_head(), Step::Trailers(status_pairs(raw))],
-            vec![trailers_only(status_pairs(raw))],
-        ] {
-            let items = items_of(steps).await;
+mod read_idle {
+    use super::*;
 
-            assert_eq!(
-                kind_of(&failure_of(&items)),
-                TransportKind::Protocol,
-                "status {raw:?}"
-            );
-        }
+    #[tokio::test]
+    async fn times_out_stalled_response_head() {
+        let (_server, harness) = served(vec![Step::Hold]).await;
+
+        let failure = harness
+            .gateway
+            .open_grpc_stream(call().read_idle(SHORT_IDLE), CancellationToken::new())
+            .await
+            .unwrap_err();
+
+        assert_eq!(kind_of(&failure), TransportKind::Timeout);
+    }
+
+    #[tokio::test]
+    async fn times_out_stalled_body() {
+        let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
+        let mut budget = SHORT_IDLE;
+        let mut attempts = 0;
+        let mut stream = loop {
+            attempts += 1;
+            match harness
+                .gateway
+                .open_grpc_stream(call().read_idle(budget), CancellationToken::new())
+                .await
+            {
+                Ok(stream) => break stream,
+                Err(failure) if attempts < MAX_IDLE_ATTEMPTS => {
+                    assert_eq!(kind_of(&failure), TransportKind::Timeout);
+                    budget *= 2;
+                }
+                Err(failure) => panic!("the response head never arrived: {failure:?}"),
+            }
+        };
+
+        let items = drain(&mut stream).await;
+
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(kind_of(&failure_of(&items)), TransportKind::Timeout);
     }
 }
 
-#[tokio::test]
-async fn response_head_stalled_past_read_idle_times_out() {
-    let (_server, harness) = served(vec![Step::Hold]).await;
+mod cancel {
+    use super::*;
 
-    let failure = harness
-        .gateway
-        .open_grpc_stream(call().read_idle(SHORT_IDLE), CancellationToken::new())
-        .await
-        .unwrap_err();
+    #[tokio::test]
+    async fn while_opening_yields_cancelled_unreported() {
+        let (server, harness) = served(vec![Step::Hold]).await;
+        let cancel = CancellationToken::new();
 
-    assert_eq!(kind_of(&failure), TransportKind::Timeout);
-}
-
-#[tokio::test]
-async fn body_stalled_past_read_idle_times_out() {
-    let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
-    let mut budget = SHORT_IDLE;
-    let mut attempts = 0;
-    let mut stream = loop {
-        attempts += 1;
-        match harness
-            .gateway
-            .open_grpc_stream(call().read_idle(budget), CancellationToken::new())
-            .await
-        {
-            Ok(stream) => break stream,
-            Err(failure) if attempts < MAX_IDLE_ATTEMPTS => {
-                assert_eq!(kind_of(&failure), TransportKind::Timeout);
-                budget *= 2;
+        let (opened, ()) = tokio::join!(
+            harness.gateway.open_grpc_stream(call(), cancel.clone()),
+            async {
+                server.request_arrived().await;
+                cancel.cancel();
             }
-            Err(failure) => panic!("the response head never arrived: {failure:?}"),
-        }
-    };
+        );
 
-    let items = drain(&mut stream).await;
+        assert_eq!(opened.unwrap_err(), GatewayFailure::Cancelled);
+        assert!(harness.observer.seen().is_empty());
+    }
 
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(kind_of(&failure_of(&items)), TransportKind::Timeout);
-}
+    #[tokio::test]
+    async fn while_reading_yields_cancelled_unreported() {
+        let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
+        let cancel = CancellationToken::new();
+        let mut stream = harness
+            .gateway
+            .open_grpc_stream(call(), cancel.clone())
+            .await
+            .unwrap();
 
-#[tokio::test]
-async fn cancel_while_opening_ends_with_cancelled_and_is_not_reported() {
-    let (server, harness) = served(vec![Step::Hold]).await;
-    let cancel = CancellationToken::new();
-
-    let (opened, ()) = tokio::join!(
-        harness.gateway.open_grpc_stream(call(), cancel.clone()),
-        async {
-            server.request_arrived().await;
+        let (item, ()) = tokio::join!(stream.next(), async {
+            tokio::task::yield_now().await;
             cancel.cancel();
-        }
-    );
+        });
 
-    assert_eq!(opened.unwrap_err(), GatewayFailure::Cancelled);
-    assert!(harness.observer.seen().is_empty());
+        assert_eq!(item, Some(GrpcItem::End(Err(GatewayFailure::Cancelled))));
+        assert!(harness.observer.seen().is_empty());
+    }
 }
 
-#[tokio::test]
-async fn cancel_while_reading_ends_with_cancelled_and_is_not_reported() {
-    let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
-    let cancel = CancellationToken::new();
-    let mut stream = harness
-        .gateway
-        .open_grpc_stream(call(), cancel.clone())
-        .await
-        .unwrap();
+mod observer {
+    use super::*;
 
-    let (item, ()) = tokio::join!(stream.next(), async {
-        tokio::task::yield_now().await;
-        cancel.cancel();
-    });
+    #[tokio::test]
+    async fn sees_failed_end_once_with_call_context() {
+        let (_server, harness) = served(ending_with(STATUS_INTERNAL)).await;
+        let mut stream = open(&harness, call().label(LABEL)).await;
 
-    assert_eq!(item, Some(GrpcItem::End(Err(GatewayFailure::Cancelled))));
-    assert!(harness.observer.seen().is_empty());
+        let items = drain(&mut stream).await;
+        assert_eq!(stream.next().await, None);
+
+        let seen = harness.observer.seen();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (failure, context) = &seen[0];
+        assert_eq!(*failure, failure_of(&items));
+        assert_eq!((context.method, context.label), (Method::Post, Some(LABEL)));
+    }
+
+    #[tokio::test]
+    async fn stays_silent_on_successful_call() {
+        let (_server, harness) =
+            served(vec![grpc_head(), Step::Data(frame(b"fine")), ok_trailers()]).await;
+
+        let items = drain(&mut open(&harness, call()).await).await;
+
+        assert_eq!(end_of(&items), Ok(()));
+        assert!(harness.observer.seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stays_silent_on_expected_refusal() {
+        let (_server, harness) = served(ending_with(STATUS_PERMISSION_DENIED)).await;
+        let request = call().expect_refusal(ExpectedRefusal::status(HTTP_FORBIDDEN));
+
+        let items = drain(&mut open(&harness, request).await).await;
+
+        assert!(matches!(
+            failure_of(&items),
+            GatewayFailure::Forbidden { .. }
+        ));
+        assert!(harness.observer.seen().is_empty());
+    }
 }
 
-#[tokio::test]
-async fn failed_end_is_reported_once_with_the_call_context() {
-    let (_server, harness) = served(ending_with(STATUS_INTERNAL)).await;
-    let mut stream = open(&harness, call().label(LABEL)).await;
+mod request_head {
+    use super::*;
 
-    let items = drain(&mut stream).await;
-    assert_eq!(stream.next().await, None);
+    async fn sent_head() -> crate::gateway_grpc_support::Seen {
+        let (server, harness) = served(ending_with(STATUS_OK)).await;
+        let request = call()
+            .bearer(Secret::new(TOKEN))
+            .metadata("x-goog-request-params", "chat=abc");
 
-    let seen = harness.observer.seen();
-    assert_eq!(seen.len(), 1, "{seen:?}");
-    let (failure, context) = &seen[0];
-    assert_eq!(*failure, failure_of(&items));
-    assert_eq!((context.method, context.label), (Method::Post, Some(LABEL)));
-}
+        drain(&mut open(&harness, request).await).await;
 
-#[tokio::test]
-async fn successful_call_is_not_reported() {
-    let (_server, harness) =
-        served(vec![grpc_head(), Step::Data(frame(b"fine")), ok_trailers()]).await;
+        let mut seen = server.seen();
+        assert_eq!(seen.len(), 1);
+        seen.remove(0)
+    }
 
-    let items = drain(&mut open(&harness, call()).await).await;
+    #[tokio::test]
+    async fn uses_http2_post_to_method_path() {
+        let head = sent_head().await;
 
-    assert_eq!(end_of(&items), Ok(()));
-    assert!(harness.observer.seen().is_empty());
-}
+        assert_eq!(
+            (head.version, head.method.clone(), head.path.as_str()),
+            (Version::HTTP_2, http::Method::POST, PATH)
+        );
+    }
 
-#[tokio::test]
-async fn expected_refusal_end_is_not_reported() {
-    let (_server, harness) = served(ending_with(STATUS_PERMISSION_DENIED)).await;
-    let request = call().expect_refusal(ExpectedRefusal::status(HTTP_FORBIDDEN));
+    #[rstest]
+    #[case::content_type("content-type", GRPC.to_owned())]
+    #[case::te("te", "trailers".to_owned())]
+    #[case::bearer("authorization", format!("Bearer {TOKEN}"))]
+    #[case::metadata("x-goog-request-params", "chat=abc".to_owned())]
+    #[tokio::test]
+    async fn carries_header(#[case] name: &str, #[case] expected: String) {
+        let head = sent_head().await;
 
-    let items = drain(&mut open(&harness, request).await).await;
-
-    assert!(matches!(
-        failure_of(&items),
-        GatewayFailure::Forbidden { .. }
-    ));
-    assert!(harness.observer.seen().is_empty());
-}
-
-#[tokio::test]
-async fn request_head_is_an_http2_post_with_grpc_content_type_trailers_and_bearer() {
-    let (server, harness) = served(ending_with(STATUS_OK)).await;
-    let request = call()
-        .bearer(Secret::new(TOKEN))
-        .metadata("x-goog-request-params", "chat=abc");
-
-    drain(&mut open(&harness, request).await).await;
-
-    let seen = server.seen();
-    assert_eq!(seen.len(), 1);
-    let head = &seen[0];
-    assert_eq!(head.version, Version::HTTP_2);
-    assert_eq!(head.method, http::Method::POST);
-    assert_eq!(head.path, PATH);
-    assert_eq!(head.header("content-type"), Some(GRPC));
-    assert_eq!(head.header("te"), Some("trailers"));
-    assert_eq!(
-        head.header("authorization"),
-        Some(format!("Bearer {TOKEN}").as_str())
-    );
-    assert_eq!(head.header("x-goog-request-params"), Some("chat=abc"));
+        assert_eq!(head.header(name), Some(expected.as_str()));
+    }
 }
 
 #[tokio::test]
@@ -397,36 +437,41 @@ async fn redirect_answer_is_not_followed() {
     assert_eq!(paths, vec![PATH.to_owned()]);
 }
 
-#[tokio::test]
-async fn one_limiter_acquire_per_call_regardless_of_message_count() {
-    let (_server, harness) = served(vec![
-        grpc_head(),
-        Step::Data(frame(b"1")),
-        Step::Data(frame(b"2")),
-        Step::Data(frame(b"3")),
-        ok_trailers(),
-    ])
-    .await;
+mod limiter {
+    use super::*;
 
-    let items = drain(&mut open(&harness, call()).await).await;
+    #[tokio::test]
+    async fn acquires_once_per_call_regardless_of_message_count() {
+        let (_server, harness) = served(vec![
+            grpc_head(),
+            Step::Data(frame(b"1")),
+            Step::Data(frame(b"2")),
+            Step::Data(frame(b"3")),
+            ok_trailers(),
+        ])
+        .await;
 
-    assert_eq!(items.len(), 4);
-    assert_eq!(harness.limiter.acquire_count(), 1);
-}
+        let items = drain(&mut open(&harness, call()).await).await;
 
-#[tokio::test]
-async fn denied_budget_fails_before_any_request_is_sent() {
-    let throttled = Duration::from_secs(3);
-    for (limiter, request, expected) in [
-        (RecordingRateLimiter::exhausted(), call(), None),
-        (
-            RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled {
-                wait_for: throttled,
-            })),
-            call().without_limiter_wait(),
-            Some(throttled),
-        ),
-    ] {
+        assert_eq!(items.len(), 4);
+        assert_eq!(harness.limiter.acquire_count(), 1);
+    }
+
+    const THROTTLED: Duration = Duration::from_secs(3);
+
+    #[rstest]
+    #[case::exhausted(RecordingRateLimiter::exhausted(), call(), None)]
+    #[case::no_wait_throttled(
+        RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled { wait_for: THROTTLED })),
+        call().without_limiter_wait(),
+        Some(THROTTLED)
+    )]
+    #[tokio::test]
+    async fn denied_budget_fails_before_request_is_sent(
+        #[case] limiter: RecordingRateLimiter,
+        #[case] request: GrpcRequest,
+        #[case] expected: Option<Duration>,
+    ) {
         let server = H2Server::serving(ending_with(STATUS_OK)).await;
         let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
 
@@ -446,25 +491,42 @@ async fn denied_budget_fails_before_any_request_is_sent() {
     }
 }
 
-#[tokio::test]
-async fn debug_output_never_shows_the_bearer_or_message_bytes() {
-    let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
-    let request = GrpcRequest::new(PATH, b"payload-SENSITIVE".to_vec(), CAP)
-        .bearer(Secret::new(TOKEN))
-        .read_idle(HANG_GUARD);
-    let request_debug = format!("{request:?}");
+mod debug_output {
+    use super::*;
 
-    let stream = open(&harness, request).await;
-    let stream_debug = format!("{stream:?}");
+    const PAYLOAD: &str = "payload-SENSITIVE";
 
-    for shown in [request_debug, stream_debug] {
-        assert!(!shown.contains(TOKEN), "{shown}");
-        assert!(!shown.contains("payload-SENSITIVE"), "{shown}");
+    fn sensitive_call() -> GrpcRequest {
+        GrpcRequest::new(PATH, PAYLOAD.as_bytes().to_vec(), CAP)
+            .bearer(Secret::new(TOKEN))
+            .read_idle(HANG_GUARD)
+    }
+
+    #[rstest]
+    #[case::bearer(TOKEN)]
+    #[case::message_bytes(PAYLOAD)]
+    fn request_omits_secret(#[case] secret: &str) {
+        let shown = format!("{:?}", sensitive_call());
+
+        assert!(!shown.contains(secret), "{shown}");
+    }
+
+    #[rstest]
+    #[case::bearer(TOKEN)]
+    #[case::message_bytes(PAYLOAD)]
+    #[tokio::test]
+    async fn stream_omits_secret(#[case] secret: &str) {
+        let (_server, harness) = served(vec![grpc_head(), Step::Hold]).await;
+
+        let stream = open(&harness, sensitive_call()).await;
+        let shown = format!("{stream:?}");
+
+        assert!(!shown.contains(secret), "{shown}");
     }
 }
 
 #[tokio::test]
-async fn plain_calls_stay_on_http1_after_a_grpc_call_on_the_same_gateway() {
+async fn plain_calls_stay_on_http1_after_grpc_call_on_same_gateway() {
     let server = StubServer::serving(sized_body(&[b"plain"])).await;
     let harness = Harness::new(&server.uri(), platform());
     let grpc = harness

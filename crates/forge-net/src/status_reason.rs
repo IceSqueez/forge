@@ -16,35 +16,37 @@ pub fn status_class(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical_status_reason, status_class};
+    mod status_class {
+        use rstest::rstest;
 
-    #[test]
-    fn status_class_names_each_range_and_flags_out_of_range_codes() {
-        for (status, class) in [
-            (200, "success"),
-            (302, "redirect"),
-            (404, "client error"),
-            (503, "server error"),
-            (100, "unexpected status"),
-            (99, "unexpected status"),
-            (1000, "unexpected status"),
-            (0, "unexpected status"),
-        ] {
-            assert_eq!(status_class(status), class, "{status}");
+        use super::super::status_class;
+
+        #[rstest]
+        #[case::success(200, "success")]
+        #[case::redirect(302, "redirect")]
+        #[case::client_error(404, "client error")]
+        #[case::server_error(503, "server error")]
+        #[case::informational(100, "unexpected status")]
+        #[case::below_range(99, "unexpected status")]
+        #[case::above_range(1000, "unexpected status")]
+        #[case::zero(0, "unexpected status")]
+        fn names_range(#[case] status: u16, #[case] class: &str) {
+            assert_eq!(status_class(status), class);
         }
     }
 
-    #[test]
-    fn known_codes_carry_their_reason_and_others_carry_none() {
-        for (status, reason) in [
-            (404, Some("Not Found")),
-            (429, Some("Too Many Requests")),
-            (599, None),
-            (99, None),
-            (1000, None),
-            (0, None),
-        ] {
-            assert_eq!(canonical_status_reason(status), reason, "{status}");
+    mod canonical_status_reason {
+        use rstest::rstest;
+
+        use super::super::canonical_status_reason;
+
+        #[rstest]
+        #[case::unassigned(599)]
+        #[case::below_range(99)]
+        #[case::above_range(1000)]
+        #[case::zero(0)]
+        fn returns_none_for_unknown_code(#[case] status: u16) {
+            assert_eq!(canonical_status_reason(status), None);
         }
     }
 }

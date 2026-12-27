@@ -84,45 +84,47 @@ impl RateLimiter for RecordingRateLimiter {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod recording_rate_limiter {
+        use super::super::*;
 
-    #[tokio::test]
-    async fn scripted_answers_are_served_in_order_before_the_standing_answer() {
-        let rl = RecordingRateLimiter::exhausted().with_script([
-            Ok(RateLimitOutcome::Granted),
-            Err(RateLimitError::Exhausted),
-        ]);
-        let mut answers = Vec::new();
-        for _ in 0..3 {
-            answers.push(rl.acquire(1).await);
-        }
-        assert_eq!(
-            answers,
-            vec![
+        #[tokio::test]
+        async fn serves_scripted_answers_before_standing_answer() {
+            let rl = RecordingRateLimiter::exhausted().with_script([
                 Ok(RateLimitOutcome::Granted),
                 Err(RateLimitError::Exhausted),
-                Ok(RateLimitOutcome::Exhausted),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn every_acquire_weight_is_recorded_in_call_order() {
-        let rl = RecordingRateLimiter::granting();
-        for weight in [3, 1, 2] {
-            rl.acquire(weight).await.unwrap();
+            ]);
+            let mut answers = Vec::new();
+            for _ in 0..3 {
+                answers.push(rl.acquire(1).await);
+            }
+            assert_eq!(
+                answers,
+                vec![
+                    Ok(RateLimitOutcome::Granted),
+                    Err(RateLimitError::Exhausted),
+                    Ok(RateLimitOutcome::Exhausted),
+                ]
+            );
         }
-        assert_eq!(rl.acquired_weights(), vec![3, 1, 2]);
-    }
 
-    #[tokio::test]
-    async fn every_remote_throttle_is_recorded_in_call_order() {
-        let rl = RecordingRateLimiter::granting();
-        rl.observe_remote_throttle(Duration::from_secs(8)).await;
-        rl.observe_remote_throttle(Duration::from_secs(1)).await;
-        assert_eq!(
-            rl.observed_throttles(),
-            vec![Duration::from_secs(8), Duration::from_secs(1)]
-        );
+        #[tokio::test]
+        async fn records_acquire_weights_in_call_order() {
+            let rl = RecordingRateLimiter::granting();
+            for weight in [3, 1, 2] {
+                rl.acquire(weight).await.unwrap();
+            }
+            assert_eq!(rl.acquired_weights(), vec![3, 1, 2]);
+        }
+
+        #[tokio::test]
+        async fn records_remote_throttles_in_call_order() {
+            let rl = RecordingRateLimiter::granting();
+            rl.observe_remote_throttle(Duration::from_secs(8)).await;
+            rl.observe_remote_throttle(Duration::from_secs(1)).await;
+            assert_eq!(
+                rl.observed_throttles(),
+                vec![Duration::from_secs(8), Duration::from_secs(1)]
+            );
+        }
     }
 }

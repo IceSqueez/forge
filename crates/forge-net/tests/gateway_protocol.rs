@@ -27,7 +27,7 @@ async fn client_alpn_offer(listener: TcpListener) -> Vec<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn tls_handshake_offers_only_http1_so_an_h2_capable_server_stays_on_http1() {
+async fn tls_handshake_offers_only_http1_alpn() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("https://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(client_alpn_offer(listener));

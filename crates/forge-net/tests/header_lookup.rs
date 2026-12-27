@@ -1,22 +1,26 @@
 use forge_net::HeaderLookup;
+use rstest::rstest;
 
-#[test]
-fn header_names_match_regardless_of_ascii_case() {
-    let headers = [("Retry-After", "5"), ("X-RateLimit-Scope", "global")];
-    for (query, expected) in [
-        ("retry-after", Some("5")),
-        ("RETRY-AFTER", Some("5")),
-        ("Retry-After", Some("5")),
-        ("x-ratelimit-scope", Some("global")),
-        ("x-ratelimit-global", None),
-        ("retry-afte", None),
-    ] {
-        assert_eq!(headers.header_value(query), expected, "query {query:?}");
-    }
+const HEADERS: [(&str, &str); 2] = [("Retry-After", "5"), ("X-RateLimit-Scope", "global")];
+
+#[rstest]
+#[case::lower("retry-after", "5")]
+#[case::upper("RETRY-AFTER", "5")]
+#[case::canonical("Retry-After", "5")]
+#[case::other_header("x-ratelimit-scope", "global")]
+fn matches_name_ignoring_ascii_case(#[case] query: &str, #[case] expected: &str) {
+    assert_eq!(HEADERS.header_value(query), Some(expected));
+}
+
+#[rstest]
+#[case::different_name("x-ratelimit-global")]
+#[case::prefix_only("retry-afte")]
+fn returns_none_for_unknown_name(#[case] query: &str) {
+    assert_eq!(HEADERS.header_value(query), None);
 }
 
 #[test]
-fn duplicate_header_names_resolve_to_the_first_value() {
+fn returns_first_value_for_duplicate_names() {
     let headers = [
         ("retry-after", "1"),
         ("Retry-After", "2"),

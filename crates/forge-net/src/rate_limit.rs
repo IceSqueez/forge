@@ -227,6 +227,8 @@ impl RateLimiter for TokenBucketRateLimiter {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::RecordingRateLimiter;
 
@@ -248,241 +250,250 @@ mod tests {
         }
     }
 
-    #[test]
-    fn weight_against_a_full_bucket_grants_up_to_capacity_only() {
-        let cases = [
-            (4, RateLimitOutcome::Granted),
-            (5, RateLimitOutcome::Granted),
-            (6, RateLimitOutcome::Exhausted),
-        ];
-        for (weight, expected) in cases {
+    mod token_bucket {
+        use super::*;
+
+        #[rstest]
+        #[case::below_capacity(4, RateLimitOutcome::Granted)]
+        #[case::at_capacity(5, RateLimitOutcome::Granted)]
+        #[case::over_capacity(6, RateLimitOutcome::Exhausted)]
+        fn grants_weight_up_to_capacity(#[case] weight: u32, #[case] expected: RateLimitOutcome) {
             let (rl, t0) = bucket(5, HOUR);
-            assert_eq!(rl.acquire_at(t0, weight), expected, "weight {weight}");
+            assert_eq!(rl.acquire_at(t0, weight), expected);
+        }
+
+        #[test]
+        fn debits_full_weight() {
+            let (rl, t0) = bucket(4, HOUR);
+            assert_eq!(rl.acquire_at(t0, 3), RateLimitOutcome::Granted);
+            assert!(matches!(
+                rl.acquire_at(t0, 2),
+                RateLimitOutcome::Throttled { .. }
+            ));
+            assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
+        }
+
+        #[test]
+        fn throttle_wait_equals_deficit_refill_time() {
+            let (rl, t0) = bucket(10, secs(10));
+            assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
+            assert_eq!(wait_of(rl.acquire_at(t0, 3)), secs(3));
+        }
+
+        #[test]
+        fn refills_at_configured_rate() {
+            let (rl, t0) = bucket(10, secs(10));
+            assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
+            assert_eq!(rl.acquire_at(t0 + secs(2), 2), RateLimitOutcome::Granted);
+            assert!(matches!(
+                rl.acquire_at(t0 + secs(2), 1),
+                RateLimitOutcome::Throttled { .. }
+            ));
+        }
+
+        #[test]
+        fn never_overfills_past_capacity() {
+            let (rl, t0) = bucket(3, secs(3));
+            assert_eq!(rl.acquire_at(t0 + HOUR, 3), RateLimitOutcome::Granted);
+            assert!(matches!(
+                rl.acquire_at(t0 + HOUR, 1),
+                RateLimitOutcome::Throttled { .. }
+            ));
+        }
+
+        #[test]
+        fn earlier_now_keeps_refill_clock() {
+            let (rl, t0) = bucket(2, secs(2));
+            assert_eq!(rl.acquire_at(t0, 2), RateLimitOutcome::Granted);
+            assert_eq!(rl.acquire_at(t0 + secs(1), 1), RateLimitOutcome::Granted);
+            assert!(matches!(
+                rl.acquire_at(t0, 1),
+                RateLimitOutcome::Throttled { .. }
+            ));
+            assert!(matches!(
+                rl.acquire_at(t0 + secs(1), 1),
+                RateLimitOutcome::Throttled { .. }
+            ));
+        }
+
+        #[test]
+        fn never_regenerates_when_refill_window_is_zero() {
+            let (rl, t0) = bucket(1, Duration::ZERO);
+            assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
+            assert_eq!(wait_of(rl.acquire_at(t0 + HOUR, 1)), Duration::ZERO);
+        }
+
+        #[test]
+        fn throttle_wait_saturates_when_refill_is_huge() {
+            let (rl, t0) = bucket(1, Duration::MAX);
+            assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
+            assert!(wait_of(rl.acquire_at(t0, 1)) >= Duration::from_secs(u64::MAX >> 1));
         }
     }
 
-    #[test]
-    fn weighted_acquire_debits_its_full_weight() {
-        let (rl, t0) = bucket(4, HOUR);
-        assert_eq!(rl.acquire_at(t0, 3), RateLimitOutcome::Granted);
-        assert!(matches!(
-            rl.acquire_at(t0, 2),
-            RateLimitOutcome::Throttled { .. }
-        ));
-        assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
-    }
+    mod remote_throttle {
+        use super::*;
 
-    #[test]
-    fn throttle_wait_is_the_time_to_refill_the_deficit() {
-        let (rl, t0) = bucket(10, secs(10));
-        assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
-        assert_eq!(wait_of(rl.acquire_at(t0, 3)), secs(3));
-    }
+        #[test]
+        fn gates_acquires_until_cooldown_ends() {
+            let (rl, t0) = bucket(10, secs(1));
+            let one_token = Duration::from_millis(100);
+            rl.observe_remote_throttle_at(t0, secs(8));
+            assert_eq!(wait_of(rl.acquire_at(t0 + secs(3), 1)), secs(5));
+            assert_eq!(wait_of(rl.acquire_at(t0 + secs(8), 1)), one_token);
+            assert_eq!(
+                rl.acquire_at(t0 + secs(8) + one_token, 1),
+                RateLimitOutcome::Granted
+            );
+        }
 
-    #[test]
-    fn drained_bucket_refills_at_the_configured_rate() {
-        let (rl, t0) = bucket(10, secs(10));
-        assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
-        assert_eq!(rl.acquire_at(t0 + secs(2), 2), RateLimitOutcome::Granted);
-        assert!(matches!(
-            rl.acquire_at(t0 + secs(2), 1),
-            RateLimitOutcome::Throttled { .. }
-        ));
-    }
-
-    #[test]
-    fn refill_never_overfills_past_capacity() {
-        let (rl, t0) = bucket(3, secs(3));
-        assert_eq!(rl.acquire_at(t0 + HOUR, 3), RateLimitOutcome::Granted);
-        assert!(matches!(
-            rl.acquire_at(t0 + HOUR, 1),
-            RateLimitOutcome::Throttled { .. }
-        ));
-    }
-
-    #[test]
-    fn earlier_now_never_moves_the_refill_clock_backwards() {
-        let (rl, t0) = bucket(2, secs(2));
-        assert_eq!(rl.acquire_at(t0, 2), RateLimitOutcome::Granted);
-        assert_eq!(rl.acquire_at(t0 + secs(1), 1), RateLimitOutcome::Granted);
-        assert!(matches!(
-            rl.acquire_at(t0, 1),
-            RateLimitOutcome::Throttled { .. }
-        ));
-        assert!(matches!(
-            rl.acquire_at(t0 + secs(1), 1),
-            RateLimitOutcome::Throttled { .. }
-        ));
-    }
-
-    #[test]
-    fn zero_refill_window_never_regenerates_tokens() {
-        let (rl, t0) = bucket(1, Duration::ZERO);
-        assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
-        assert_eq!(wait_of(rl.acquire_at(t0 + HOUR, 1)), Duration::ZERO);
-    }
-
-    #[test]
-    fn huge_refill_eta_saturates_without_panicking() {
-        let (rl, t0) = bucket(1, Duration::MAX);
-        assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
-        assert!(wait_of(rl.acquire_at(t0, 1)) >= Duration::from_secs(u64::MAX >> 1));
-        assert!(rl.usage_at(t0).resets_in.unwrap() >= Duration::from_secs(u64::MAX >> 1));
-    }
-
-    #[test]
-    fn remote_throttle_gates_acquires_until_the_cooldown_ends() {
-        let (rl, t0) = bucket(10, secs(1));
-        let one_token = Duration::from_millis(100);
-        rl.observe_remote_throttle_at(t0, secs(8));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(3), 1)), secs(5));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(8), 1)), one_token);
-        assert_eq!(
-            rl.acquire_at(t0 + secs(8) + one_token, 1),
-            RateLimitOutcome::Granted
-        );
-    }
-
-    #[test]
-    fn long_cooldown_on_a_fast_bucket_refills_from_the_deadline_without_a_burst() {
-        let one_token = Duration::from_millis(100);
-        for k in 0..=10u32 {
+        #[rstest]
+        fn refills_from_deadline_without_burst(
+            #[values(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)] refill_steps: u32,
+        ) {
+            let one_token = Duration::from_millis(100);
             let (rl, t0) = bucket(10, secs(1));
             rl.observe_remote_throttle_at(t0, secs(60));
-            let usage = rl.usage_at(t0 + secs(60) + one_token * k);
-            assert_eq!(
-                usage.used,
-                Some(10 - k),
-                "{k} refill steps past the deadline"
-            );
+            let usage = rl.usage_at(t0 + secs(60) + one_token * refill_steps);
+            assert_eq!(usage.used, Some(10 - refill_steps));
+        }
+
+        #[test]
+        fn full_weight_at_deadline_waits_whole_refill_window() {
+            let (rl, t0) = bucket(10, secs(1));
+            rl.observe_remote_throttle_at(t0, secs(60));
+            assert_eq!(wait_of(rl.acquire_at(t0 + secs(60), 10)), secs(1));
+        }
+
+        #[test]
+        fn shorter_later_hint_keeps_refill_clock() {
+            let (rl, t0) = bucket(10, secs(10));
+            rl.observe_remote_throttle_at(t0, secs(30));
+            rl.observe_remote_throttle_at(t0 + secs(10), secs(1));
+            assert_eq!(wait_of(rl.acquire_at(t0 + secs(30), 1)), secs(1));
+            assert_eq!(rl.usage_at(t0 + secs(33)).used, Some(7));
+        }
+
+        #[test]
+        fn clamps_hint_to_cooldown_ceiling() {
+            let (rl, t0) = bucket(10, secs(1));
+            rl.observe_remote_throttle_at(t0, Duration::MAX);
+            assert_eq!(wait_of(rl.acquire_at(t0, 1)), crate::MAX_REMOTE_COOLDOWN);
+        }
+
+        #[rstest]
+        #[case::shorter_hint_keeps_cooldown(secs(30), secs(10), secs(1), secs(20))]
+        #[case::longer_hint_extends_cooldown(secs(5), secs(1), secs(30), secs(30))]
+        fn later_hint_sets_remaining_wait(
+            #[case] first: Duration,
+            #[case] later_at: Duration,
+            #[case] later: Duration,
+            #[case] expected_wait: Duration,
+        ) {
+            let (rl, t0) = bucket(10, secs(1));
+            rl.observe_remote_throttle_at(t0, first);
+            rl.observe_remote_throttle_at(t0 + later_at, later);
+            assert_eq!(wait_of(rl.acquire_at(t0 + later_at, 1)), expected_wait);
+        }
+
+        #[test]
+        fn drains_bucket_when_hint_is_zero() {
+            let (rl, t0) = bucket(10, HOUR);
+            rl.observe_remote_throttle_at(t0, Duration::ZERO);
+            assert!(wait_of(rl.acquire_at(t0, 1)) > Duration::ZERO);
+        }
+
+        #[test]
+        fn non_extending_hint_still_drains_tokens() {
+            let (rl, t0) = bucket(10, secs(100));
+            rl.observe_remote_throttle_at(t0, secs(60));
+            rl.observe_remote_throttle_at(t0 + secs(59), secs(1));
+            assert!(matches!(
+                rl.acquire_at(t0 + secs(60), 1),
+                RateLimitOutcome::Throttled { .. }
+            ));
+        }
+
+        #[test]
+        fn earlier_now_keeps_refill_clock() {
+            let (rl, t0) = bucket(10, secs(10));
+            rl.observe_remote_throttle_at(t0 + secs(5), Duration::ZERO);
+            rl.observe_remote_throttle_at(t0, Duration::ZERO);
+            assert_eq!(wait_of(rl.acquire_at(t0 + secs(5), 1)), secs(1));
         }
     }
 
-    #[test]
-    fn full_weight_acquire_at_the_cooldown_deadline_waits_a_whole_refill_window() {
-        let (rl, t0) = bucket(10, secs(1));
-        rl.observe_remote_throttle_at(t0, secs(60));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(60), 10)), secs(1));
+    mod rate_limiter_trait {
+        use super::*;
+
+        #[tokio::test]
+        async fn remote_throttle_delays_acquire() {
+            let rl = TokenBucketRateLimiter::new(10, secs(1));
+            rl.observe_remote_throttle(secs(8)).await;
+            let wait = wait_of(rl.acquire(1).await.unwrap());
+            assert!(wait > Duration::ZERO && wait <= secs(8));
+        }
     }
 
-    #[test]
-    fn shorter_later_remote_throttle_never_moves_the_refill_clock_back() {
-        let (rl, t0) = bucket(10, secs(10));
-        rl.observe_remote_throttle_at(t0, secs(30));
-        rl.observe_remote_throttle_at(t0 + secs(10), secs(1));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(30), 1)), secs(1));
-        assert_eq!(rl.usage_at(t0 + secs(33)).used, Some(7));
-    }
+    mod usage {
+        use super::*;
 
-    #[test]
-    fn remote_throttle_hint_is_clamped_to_the_cooldown_ceiling() {
-        let (rl, t0) = bucket(10, secs(1));
-        rl.observe_remote_throttle_at(t0, Duration::MAX);
-        assert_eq!(wait_of(rl.acquire_at(t0, 1)), crate::MAX_REMOTE_COOLDOWN);
-    }
-
-    #[test]
-    fn shorter_later_remote_throttle_does_not_shorten_the_cooldown() {
-        let (rl, t0) = bucket(10, secs(1));
-        rl.observe_remote_throttle_at(t0, secs(30));
-        rl.observe_remote_throttle_at(t0 + secs(10), secs(1));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(10), 1)), secs(20));
-    }
-
-    #[test]
-    fn longer_later_remote_throttle_extends_the_cooldown() {
-        let (rl, t0) = bucket(10, secs(1));
-        rl.observe_remote_throttle_at(t0, secs(5));
-        rl.observe_remote_throttle_at(t0 + secs(1), secs(30));
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(1), 1)), secs(30));
-    }
-
-    #[test]
-    fn remote_throttle_drains_the_bucket_so_an_expired_cooldown_releases_no_burst() {
-        let (rl, t0) = bucket(10, HOUR);
-        rl.observe_remote_throttle_at(t0, Duration::ZERO);
-        assert!(wait_of(rl.acquire_at(t0, 1)) > Duration::ZERO);
-    }
-
-    #[test]
-    fn non_extending_remote_throttle_still_drains_tokens() {
-        let (rl, t0) = bucket(10, secs(100));
-        rl.observe_remote_throttle_at(t0, secs(60));
-        rl.observe_remote_throttle_at(t0 + secs(59), secs(1));
-        assert!(matches!(
-            rl.acquire_at(t0 + secs(60), 1),
-            RateLimitOutcome::Throttled { .. }
-        ));
-    }
-
-    #[test]
-    fn remote_throttle_at_an_earlier_now_keeps_the_refill_clock() {
-        let (rl, t0) = bucket(10, secs(10));
-        rl.observe_remote_throttle_at(t0 + secs(5), Duration::ZERO);
-        rl.observe_remote_throttle_at(t0, Duration::ZERO);
-        assert_eq!(wait_of(rl.acquire_at(t0 + secs(5), 1)), secs(1));
-    }
-
-    #[tokio::test]
-    async fn trait_path_feeds_the_remote_throttle_into_acquire() {
-        let rl = TokenBucketRateLimiter::new(10, secs(1));
-        rl.observe_remote_throttle(secs(8)).await;
-        let wait = wait_of(rl.acquire(1).await.unwrap());
-        assert!(wait > Duration::ZERO && wait <= secs(8));
-    }
-
-    #[test]
-    fn usage_tracks_consumed_tokens_and_the_refill_eta() {
-        let (rl, t0) = bucket(10, secs(10));
-        let cases = [(0, 0, Duration::ZERO), (3, 3, secs(3)), (7, 10, secs(10))];
-        for (weight, expected_used, expected_reset) in cases {
-            if weight > 0 {
-                assert_eq!(rl.acquire_at(t0, weight), RateLimitOutcome::Granted);
+        #[rstest]
+        #[case::fresh(0, Duration::ZERO)]
+        #[case::partial(3, secs(3))]
+        #[case::full(10, secs(10))]
+        fn reflects_debited_weight(#[case] debited: u32, #[case] expected_reset: Duration) {
+            let (rl, t0) = bucket(10, secs(10));
+            if debited > 0 {
+                assert_eq!(rl.acquire_at(t0, debited), RateLimitOutcome::Granted);
             }
             let usage = rl.usage_at(t0);
-            assert_eq!(usage.used, Some(expected_used), "after debiting {weight}");
+            assert_eq!(usage.used, Some(debited));
             assert_eq!(usage.capacity, Some(10));
-            assert_eq!(
-                usage.resets_in,
-                Some(expected_reset),
-                "after debiting {weight}"
-            );
+            assert_eq!(usage.resets_in, Some(expected_reset));
         }
-    }
 
-    #[test]
-    fn usage_reset_eta_adds_the_remaining_cooldown_to_the_refill_time() {
-        let cases = [
-            (0, 10, secs(40)),
-            (10, 10, secs(30)),
-            (29, 10, secs(11)),
-            (30, 10, secs(10)),
-            (35, 5, secs(5)),
-            (40, 0, Duration::ZERO),
-        ];
-        for (at, expected_used, expected_reset) in cases {
+        #[rstest]
+        #[case::at_throttle(0, 10, secs(40))]
+        #[case::mid_cooldown(10, 10, secs(30))]
+        #[case::last_second_of_cooldown(29, 10, secs(11))]
+        #[case::at_deadline(30, 10, secs(10))]
+        #[case::mid_refill(35, 5, secs(5))]
+        #[case::fully_refilled(40, 0, Duration::ZERO)]
+        fn reset_eta_includes_remaining_cooldown(
+            #[case] at: u64,
+            #[case] expected_used: u32,
+            #[case] expected_reset: Duration,
+        ) {
             let (rl, t0) = bucket(10, secs(10));
             rl.observe_remote_throttle_at(t0, secs(30));
             let usage = rl.usage_at(t0 + secs(at));
-            assert_eq!(usage.used, Some(expected_used), "at +{at}s");
-            assert_eq!(usage.resets_in, Some(expected_reset), "at +{at}s");
+            assert_eq!(usage.used, Some(expected_used));
+            assert_eq!(usage.resets_in, Some(expected_reset));
         }
-    }
 
-    #[test]
-    fn usage_reset_eta_saturates_when_cooldown_plus_refill_overflows() {
-        let (rl, t0) = bucket(1, Duration::MAX);
-        rl.observe_remote_throttle_at(t0, secs(60));
-        assert_eq!(rl.usage_at(t0).resets_in, Some(Duration::MAX));
-    }
+        #[test]
+        fn reset_eta_saturates_when_refill_is_huge() {
+            let (rl, t0) = bucket(1, Duration::MAX);
+            assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
+            assert!(rl.usage_at(t0).resets_in.unwrap() >= Duration::from_secs(u64::MAX >> 1));
+        }
 
-    #[test]
-    fn usage_reflects_refill_since_the_last_acquire() {
-        let (rl, t0) = bucket(10, secs(10));
-        assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
-        let usage = rl.usage_at(t0 + secs(4));
-        assert_eq!(usage.used, Some(6));
-        assert_eq!(usage.resets_in, Some(secs(6)));
+        #[test]
+        fn reset_eta_saturates_when_cooldown_plus_refill_overflows() {
+            let (rl, t0) = bucket(1, Duration::MAX);
+            rl.observe_remote_throttle_at(t0, secs(60));
+            assert_eq!(rl.usage_at(t0).resets_in, Some(Duration::MAX));
+        }
+
+        #[test]
+        fn reflects_refill_since_last_acquire() {
+            let (rl, t0) = bucket(10, secs(10));
+            assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
+            let usage = rl.usage_at(t0 + secs(4));
+            assert_eq!(usage.used, Some(6));
+            assert_eq!(usage.resets_in, Some(secs(6)));
+        }
     }
 
     fn throttled(secs: u64) -> Result<RateLimitOutcome, RateLimitError> {
@@ -491,102 +502,122 @@ mod tests {
         })
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_returns_at_once_when_granted() {
-        let rl = RecordingRateLimiter::granting();
-        let started = tokio::time::Instant::now();
-        assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
-        assert_eq!(started.elapsed(), Duration::ZERO);
+    mod acquire_or_wait {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn returns_immediately_when_granted() {
+            let rl = RecordingRateLimiter::granting();
+            let started = tokio::time::Instant::now();
+            assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn sleeps_throttle_wait_then_retries() {
+            let rl = RecordingRateLimiter::granting().with_script([throttled(2)]);
+            let started = tokio::time::Instant::now();
+            assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
+            assert_eq!(started.elapsed(), Duration::from_secs(2));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn retries_with_caller_weight() {
+            let rl = RecordingRateLimiter::granting().with_script([throttled(1)]);
+            acquire_or_wait(&rl, 7).await.unwrap();
+            assert_eq!(rl.acquired_weights(), vec![7, 7]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn clamps_single_sleep_to_wait_ceiling() {
+            let rl = RecordingRateLimiter::granting().with_script([throttled(600)]);
+            let started = tokio::time::Instant::now();
+            assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
+            assert_eq!(started.elapsed(), MAX_THROTTLE_WAIT);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn gives_up_after_attempt_cap() {
+            let rl = RecordingRateLimiter::answering(throttled(1));
+            assert_eq!(
+                acquire_or_wait(&rl, 1).await,
+                Err(RateLimitError::Exhausted)
+            );
+            assert_eq!(rl.acquire_count(), MAX_ACQUIRE_ATTEMPTS as usize);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn gives_up_when_wait_budget_is_spent() {
+            let rl = RecordingRateLimiter::granting().with_script([throttled(10), throttled(1)]);
+            assert_eq!(
+                acquire_or_wait(&rl, 1).await,
+                Err(RateLimitError::Exhausted)
+            );
+            assert_eq!(rl.acquire_count(), 2);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn keeps_retrying_just_under_wait_budget() {
+            let rl = RecordingRateLimiter::granting().with_script([throttled(9), throttled(1)]);
+            assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
+            assert_eq!(rl.acquire_count(), 3);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn fails_without_sleeping_when_exhausted() {
+            let rl = RecordingRateLimiter::exhausted();
+            let started = tokio::time::Instant::now();
+            assert_eq!(
+                acquire_or_wait(&rl, 1).await,
+                Err(RateLimitError::Exhausted)
+            );
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn propagates_limiter_error_without_retry() {
+            let rl = RecordingRateLimiter::failing();
+            assert_eq!(
+                acquire_or_wait(&rl, 1).await,
+                Err(RateLimitError::Exhausted)
+            );
+            assert_eq!(rl.acquire_count(), 1);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_sleeps_the_throttle_wait_then_retries() {
-        let rl = RecordingRateLimiter::granting().with_script([throttled(2)]);
-        let started = tokio::time::Instant::now();
-        assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
-        assert_eq!(started.elapsed(), Duration::from_secs(2));
-    }
+    mod acquire_without_wait {
+        use super::*;
 
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_retries_with_the_callers_weight() {
-        let rl = RecordingRateLimiter::granting().with_script([throttled(1)]);
-        acquire_or_wait(&rl, 7).await.unwrap();
-        assert_eq!(rl.acquired_weights(), vec![7, 7]);
-    }
+        const WAIT: Duration = Duration::from_millis(42_137);
 
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_clamps_a_single_throttle_sleep_to_the_wait_ceiling() {
-        let rl = RecordingRateLimiter::granting().with_script([throttled(600)]);
-        let started = tokio::time::Instant::now();
-        assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
-        assert_eq!(started.elapsed(), MAX_THROTTLE_WAIT);
-    }
+        #[rstest]
+        #[case::granted(Ok(RateLimitOutcome::Granted), Ok(()))]
+        #[case::throttled(Ok(RateLimitOutcome::Throttled { wait_for: WAIT }), Err(Some(WAIT)))]
+        #[case::exhausted(Ok(RateLimitOutcome::Exhausted), Err(None))]
+        #[case::limiter_error(Err(RateLimitError::Exhausted), Err(None))]
+        #[tokio::test(start_paused = true)]
+        async fn maps_outcome(
+            #[case] answer: Result<RateLimitOutcome, RateLimitError>,
+            #[case] expected: Result<(), Option<Duration>>,
+        ) {
+            let rl = RecordingRateLimiter::answering(answer);
+            assert_eq!(acquire_without_wait(&rl, 3).await, expected);
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_gives_up_after_the_attempt_cap() {
-        let rl = RecordingRateLimiter::answering(throttled(1));
-        assert_eq!(
-            acquire_or_wait(&rl, 1).await,
-            Err(RateLimitError::Exhausted)
-        );
-        assert_eq!(rl.acquire_count(), MAX_ACQUIRE_ATTEMPTS as usize);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_gives_up_once_the_wait_budget_is_spent() {
-        let rl = RecordingRateLimiter::granting().with_script([throttled(10), throttled(1)]);
-        assert_eq!(
-            acquire_or_wait(&rl, 1).await,
-            Err(RateLimitError::Exhausted)
-        );
-        assert_eq!(rl.acquire_count(), 2);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_keeps_retrying_just_under_the_wait_budget() {
-        let rl = RecordingRateLimiter::granting().with_script([throttled(9), throttled(1)]);
-        assert_eq!(acquire_or_wait(&rl, 1).await, Ok(()));
-        assert_eq!(rl.acquire_count(), 3);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_fails_without_sleeping_on_an_exhausted_outcome() {
-        let rl = RecordingRateLimiter::exhausted();
-        let started = tokio::time::Instant::now();
-        assert_eq!(
-            acquire_or_wait(&rl, 1).await,
-            Err(RateLimitError::Exhausted)
-        );
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn acquire_or_wait_propagates_a_limiter_error_without_retrying() {
-        let rl = RecordingRateLimiter::failing();
-        assert_eq!(
-            acquire_or_wait(&rl, 1).await,
-            Err(RateLimitError::Exhausted)
-        );
-        assert_eq!(rl.acquire_count(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn acquire_without_wait_answers_each_outcome_in_one_attempt_without_sleeping() {
-        let wait = Duration::from_millis(42_137);
-        for (answer, expected) in [
-            (Ok(RateLimitOutcome::Granted), Ok(())),
-            (
-                Ok(RateLimitOutcome::Throttled { wait_for: wait }),
-                Err(Some(wait)),
-            ),
-            (Ok(RateLimitOutcome::Exhausted), Err(None)),
-            (Err(RateLimitError::Exhausted), Err(None)),
-        ] {
+        #[rstest]
+        #[case::granted(Ok(RateLimitOutcome::Granted))]
+        #[case::throttled(Ok(RateLimitOutcome::Throttled { wait_for: WAIT }))]
+        #[case::exhausted(Ok(RateLimitOutcome::Exhausted))]
+        #[case::limiter_error(Err(RateLimitError::Exhausted))]
+        #[tokio::test(start_paused = true)]
+        async fn acquires_once_without_sleeping(
+            #[case] answer: Result<RateLimitOutcome, RateLimitError>,
+        ) {
             let rl = RecordingRateLimiter::answering(answer);
             let started = tokio::time::Instant::now();
-            assert_eq!(acquire_without_wait(&rl, 3).await, expected, "{answer:?}");
-            assert_eq!(started.elapsed(), Duration::ZERO, "{answer:?}");
-            assert_eq!(rl.acquired_weights(), vec![3], "{answer:?}");
+            let _outcome = acquire_without_wait(&rl, 3).await;
+            assert_eq!(started.elapsed(), Duration::ZERO);
+            assert_eq!(rl.acquired_weights(), vec![3]);
         }
     }
 }

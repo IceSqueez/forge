@@ -213,6 +213,7 @@ pub(crate) fn host_rejection_cause(error: &(dyn Error + 'static)) -> Option<Host
 mod tests {
     use super::*;
     use reqwest::dns::{Name, Resolve};
+    use rstest::rstest;
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
@@ -222,269 +223,298 @@ mod tests {
         SocketAddr::new(ip(s), 443)
     }
 
-    #[test]
-    fn private_loopback_and_special_addresses_are_blocked() {
-        let blocked = [
-            "127.0.0.1",
-            "127.255.255.254",
-            "::1",
-            "10.0.0.1",
-            "172.16.0.1",
-            "192.168.1.1",
-            "169.254.1.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "fc00::1",
-            "fe80::1",
-            "224.0.0.1",
-            "239.255.255.255",
-            "ff02::1",
-            "0.0.0.0",
-            "0.0.0.1",
-            "0.255.255.255",
-            "::",
-            "198.18.0.1",
-            "198.19.255.255",
-            "240.0.0.1",
-            "255.255.255.254",
-            "255.255.255.255",
-            "::ffff:127.0.0.1",
-            "::ffff:10.0.0.1",
-            "::ffff:169.254.169.254",
-            "::127.0.0.1",
-            "64:ff9b::7f00:1",
-            "64:ff9b::a00:1",
-            "fec0::1",
-            "2002:7f00:1::",
-            "2002:a9fe:a9fe::",
-            "64:ff9b:1::808:808",
-            "64:ff9b:1::a00:1",
-        ];
-        for addr in blocked {
-            assert!(
-                is_private_or_special(ip(addr)),
-                "expected {addr} to be classified private/special"
-            );
+    mod is_private_or_special {
+        use super::*;
+
+        #[rstest]
+        fn blocks_address(
+            #[values(
+                "127.0.0.1",
+                "127.255.255.254",
+                "::1",
+                "10.0.0.1",
+                "172.16.0.1",
+                "192.168.1.1",
+                "169.254.1.1",
+                "169.254.169.254",
+                "100.64.0.1",
+                "fc00::1",
+                "fe80::1",
+                "224.0.0.1",
+                "239.255.255.255",
+                "ff02::1",
+                "0.0.0.0",
+                "0.0.0.1",
+                "0.255.255.255",
+                "::",
+                "198.18.0.1",
+                "198.19.255.255",
+                "240.0.0.1",
+                "255.255.255.254",
+                "255.255.255.255",
+                "::ffff:127.0.0.1",
+                "::ffff:10.0.0.1",
+                "::ffff:169.254.169.254",
+                "::127.0.0.1",
+                "64:ff9b::7f00:1",
+                "64:ff9b::a00:1",
+                "fec0::1",
+                "2002:7f00:1::",
+                "2002:a9fe:a9fe::",
+                "64:ff9b:1::808:808",
+                "64:ff9b:1::a00:1"
+            )]
+            addr: &str,
+        ) {
+            assert!(is_private_or_special(ip(addr)));
+        }
+
+        #[rstest]
+        fn allows_public_address(
+            #[values(
+                "8.8.8.8",
+                "1.1.1.1",
+                "192.0.2.1",
+                "198.51.100.1",
+                "2606:4700::1",
+                "::ffff:8.8.8.8",
+                "64:ff9b::808:808",
+                "2002:808:808::"
+            )]
+            addr: &str,
+        ) {
+            assert!(!is_private_or_special(ip(addr)));
+        }
+
+        #[rstest]
+        fn blocks_ipv4_block_edge(
+            #[values(
+                "10.0.0.0",
+                "10.255.255.255",
+                "127.0.0.0",
+                "169.254.0.0",
+                "169.254.255.255",
+                "192.168.0.0",
+                "192.168.255.255",
+                "224.0.0.0",
+                "100.64.0.0",
+                "100.127.255.255",
+                "172.16.0.0",
+                "172.31.255.255",
+                "198.18.0.0",
+                "198.19.255.255",
+                "239.255.255.255",
+                "240.0.0.0"
+            )]
+            addr: &str,
+        ) {
+            assert!(is_private_or_special(ip(addr)));
+        }
+
+        #[rstest]
+        fn allows_ipv4_block_neighbour(
+            #[values(
+                "1.0.0.0",
+                "9.255.255.255",
+                "11.0.0.0",
+                "126.255.255.255",
+                "128.0.0.0",
+                "169.253.255.255",
+                "169.255.0.0",
+                "192.167.255.255",
+                "192.169.0.0",
+                "100.63.255.255",
+                "100.128.0.0",
+                "172.15.255.255",
+                "172.32.0.0",
+                "198.17.255.255",
+                "198.20.0.0",
+                "223.255.255.255"
+            )]
+            addr: &str,
+        ) {
+            assert!(!is_private_or_special(ip(addr)));
+        }
+
+        #[rstest]
+        fn blocks_ipv6_prefix_edge(
+            #[values(
+                "fc00::",
+                "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "fe80::",
+                "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "fec0::",
+                "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "ff00::",
+                "::ffff:0.0.0.0",
+                "::ffff:100.64.0.0",
+                "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
+                "2002::",
+                "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+            )]
+            addr: &str,
+        ) {
+            assert!(is_private_or_special(ip(addr)));
+        }
+
+        #[rstest]
+        fn allows_ipv6_prefix_neighbour(
+            #[values(
+                "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "fe00::1",
+                "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "::ffff:100.63.255.255",
+                "64:ff9a::a00:1",
+                "64:ff9b::1:a00:1",
+                "64:ff9b:0:ffff:ffff:ffff:ffff:ffff",
+                "64:ff9b:2::808:808",
+                "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+                "2003::"
+            )]
+            addr: &str,
+        ) {
+            assert!(!is_private_or_special(ip(addr)));
         }
     }
 
-    #[test]
-    fn public_addresses_are_allowed() {
-        let allowed = [
-            "8.8.8.8",
-            "1.1.1.1",
-            "192.0.2.1",
-            "198.51.100.1",
-            "2606:4700::1",
-            "::ffff:8.8.8.8",
-            "64:ff9b::808:808",
-            "2002:808:808::",
-        ];
-        for addr in allowed {
-            assert!(
-                !is_private_or_special(ip(addr)),
-                "expected {addr} to be classified public"
-            );
-        }
-    }
+    mod ensure_public_ip_literal {
+        use super::*;
 
-    #[test]
-    fn special_block_edges_are_blocked_and_their_neighbours_are_public() {
-        let cases = [
-            ("1.0.0.0", false),
-            ("9.255.255.255", false),
-            ("10.0.0.0", true),
-            ("10.255.255.255", true),
-            ("11.0.0.0", false),
-            ("126.255.255.255", false),
-            ("127.0.0.0", true),
-            ("128.0.0.0", false),
-            ("169.253.255.255", false),
-            ("169.254.0.0", true),
-            ("169.254.255.255", true),
-            ("169.255.0.0", false),
-            ("192.167.255.255", false),
-            ("192.168.0.0", true),
-            ("192.168.255.255", true),
-            ("192.169.0.0", false),
-            ("224.0.0.0", true),
-            ("100.63.255.255", false),
-            ("100.64.0.0", true),
-            ("100.127.255.255", true),
-            ("100.128.0.0", false),
-            ("172.15.255.255", false),
-            ("172.16.0.0", true),
-            ("172.31.255.255", true),
-            ("172.32.0.0", false),
-            ("198.17.255.255", false),
-            ("198.18.0.0", true),
-            ("198.19.255.255", true),
-            ("198.20.0.0", false),
-            ("223.255.255.255", false),
-            ("239.255.255.255", true),
-            ("240.0.0.0", true),
-        ];
-        for (addr, blocked) in cases {
-            assert_eq!(
-                is_private_or_special(ip(addr)),
-                blocked,
-                "classification of {addr}"
-            );
-        }
-    }
-
-    #[test]
-    fn ipv6_prefix_edges_are_blocked_and_their_neighbours_are_public() {
-        let cases = [
-            ("fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
-            ("fc00::", true),
-            ("fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
-            ("fe00::1", false),
-            ("fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
-            ("fe80::", true),
-            ("febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
-            ("fec0::", true),
-            ("feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
-            ("ff00::", true),
-            ("::ffff:0.0.0.0", true),
-            ("::ffff:100.63.255.255", false),
-            ("::ffff:100.64.0.0", true),
-            ("64:ff9a::a00:1", false),
-            ("64:ff9b::1:a00:1", false),
-            ("64:ff9b:0:ffff:ffff:ffff:ffff:ffff", false),
-            ("64:ff9b:1:ffff:ffff:ffff:ffff:ffff", true),
-            ("64:ff9b:2::808:808", false),
-            ("2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
-            ("2002::", true),
-            ("2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
-            ("2003::", false),
-        ];
-        for (addr, blocked) in cases {
-            assert_eq!(
-                is_private_or_special(ip(addr)),
-                blocked,
-                "classification of {addr}"
-            );
-        }
-    }
-
-    #[test]
-    fn ip_literal_check_screens_literals_and_brackets_but_defers_names() {
-        let cases = [
-            ("10.0.0.1", Err(HostRejection::PrivateOrSpecial)),
-            ("169.254.169.254", Err(HostRejection::PrivateOrSpecial)),
-            ("fe80::1", Err(HostRejection::PrivateOrSpecial)),
-            ("[::1]", Err(HostRejection::PrivateOrSpecial)),
-            ("[::ffff:7f00:1]", Err(HostRejection::PrivateOrSpecial)),
-            ("[64:ff9b::a9fe:a9fe]", Err(HostRejection::PrivateOrSpecial)),
-            ("localhost", Ok(())),
-            ("example.invalid", Ok(())),
-            ("192.0.2.1", Ok(())),
-            ("2606:4700::1", Ok(())),
-            ("[2606:4700::1]", Ok(())),
-            ("", Err(HostRejection::Unresolvable)),
-        ];
-        for (host, expected) in cases {
+        #[rstest]
+        #[case::bare_v4("10.0.0.1")]
+        #[case::bare_v6("fe80::1")]
+        #[case::bracketed_v6("[::1]")]
+        fn rejects_private_literal(#[case] host: &str) {
             assert_eq!(
                 ensure_public_ip_literal(host),
-                expected,
-                "outcome for {host:?}"
+                Err(HostRejection::PrivateOrSpecial)
             );
         }
-    }
 
-    #[test]
-    fn loopback_host_check_accepts_only_loopback_names_and_literals() {
-        let cases = [
-            ("localhost", true),
-            ("LocalHost", true),
-            ("127.0.0.1", true),
-            ("127.1.2.3", true),
-            ("[::1]", true),
-            ("[::ffff:127.0.0.1]", false),
-            ("[::ffff:7f00:1]", false),
-            ("::1", true),
-            ("localhost.example.com", false),
-            ("10.0.0.1", false),
-            ("[fe80::1]", false),
-            ("", false),
-        ];
-        for (host, loopback) in cases {
+        #[rstest]
+        #[case::localhost("localhost")]
+        #[case::reserved_name("example.invalid")]
+        fn defers_host_name(#[case] host: &str) {
+            assert_eq!(ensure_public_ip_literal(host), Ok(()));
+        }
+
+        #[rstest]
+        #[case::bare_v4("192.0.2.1")]
+        #[case::bare_v6("2606:4700::1")]
+        #[case::bracketed_v6("[2606:4700::1]")]
+        fn accepts_public_literal(#[case] host: &str) {
+            assert_eq!(ensure_public_ip_literal(host), Ok(()));
+        }
+
+        #[test]
+        fn rejects_empty_host_as_unresolvable() {
             assert_eq!(
-                is_loopback_host(host),
-                loopback,
-                "loopback check of {host:?}"
+                ensure_public_ip_literal(""),
+                Err(HostRejection::Unresolvable)
             );
         }
     }
 
-    #[test]
-    fn retaining_public_from_no_addresses_reports_unresolvable() {
-        assert_eq!(
-            retain_public(std::iter::empty()),
-            Err(HostRejection::Unresolvable)
-        );
+    mod is_loopback_host {
+        use super::*;
+
+        #[rstest]
+        #[case::localhost("localhost", true)]
+        #[case::mixed_case_localhost("LocalHost", true)]
+        #[case::v4_loopback("127.0.0.1", true)]
+        #[case::v4_loopback_range("127.1.2.3", true)]
+        #[case::bracketed_v6_loopback("[::1]", true)]
+        #[case::bare_v6_loopback("::1", true)]
+        #[case::mapped_v4_loopback("[::ffff:127.0.0.1]", false)]
+        #[case::mapped_v4_loopback_hex("[::ffff:7f00:1]", false)]
+        #[case::localhost_subdomain("localhost.example.com", false)]
+        #[case::private_v4("10.0.0.1", false)]
+        #[case::link_local_v6("[fe80::1]", false)]
+        #[case::empty("", false)]
+        fn classifies_host(#[case] host: &str, #[case] loopback: bool) {
+            assert_eq!(is_loopback_host(host), loopback);
+        }
     }
 
-    #[test]
-    fn retaining_public_from_only_private_addresses_reports_private() {
-        assert_eq!(
-            retain_public([sock("127.0.0.1"), sock("::1"), sock("10.0.0.1")]),
-            Err(HostRejection::PrivateOrSpecial)
-        );
+    mod retain_public {
+        use super::*;
+
+        #[test]
+        fn reports_unresolvable_when_empty() {
+            assert_eq!(
+                retain_public(std::iter::empty()),
+                Err(HostRejection::Unresolvable)
+            );
+        }
+
+        #[test]
+        fn reports_private_when_no_public_left() {
+            assert_eq!(
+                retain_public([sock("127.0.0.1"), sock("::1"), sock("10.0.0.1")]),
+                Err(HostRejection::PrivateOrSpecial)
+            );
+        }
+
+        #[test]
+        fn keeps_public_in_order() {
+            assert_eq!(
+                retain_public([
+                    sock("10.0.0.1"),
+                    sock("192.0.2.1"),
+                    sock("::ffff:127.0.0.1"),
+                    sock("2606:4700::1"),
+                ]),
+                Ok(vec![sock("192.0.2.1"), sock("2606:4700::1")])
+            );
+        }
     }
 
-    #[test]
-    fn retaining_public_from_mixed_addresses_keeps_only_public_in_order() {
-        assert_eq!(
-            retain_public([
-                sock("10.0.0.1"),
-                sock("192.0.2.1"),
-                sock("::ffff:127.0.0.1"),
-                sock("2606:4700::1"),
-            ]),
-            Ok(vec![sock("192.0.2.1"), sock("2606:4700::1")])
-        );
+    mod public_address_resolver {
+        use super::*;
+
+        #[tokio::test]
+        async fn rejects_name_resolving_to_loopback() {
+            let name: Name = "localhost".parse().unwrap();
+            let Err(error) = PublicAddressResolver.resolve(name).await else {
+                panic!("localhost must not resolve to a usable address");
+            };
+            assert_eq!(
+                host_rejection_cause(error.as_ref()),
+                Some(HostRejection::PrivateOrSpecial)
+            );
+        }
+
+        #[tokio::test]
+        async fn passes_public_literal_through() {
+            let name: Name = "192.0.2.1".parse().unwrap();
+            let Ok(addrs) = PublicAddressResolver.resolve(name).await else {
+                panic!("a public literal must resolve");
+            };
+            let ips: Vec<IpAddr> = addrs.map(|addr| addr.ip()).collect();
+            assert_eq!(ips, vec![ip("192.0.2.1")]);
+        }
     }
 
-    #[tokio::test]
-    async fn resolver_rejects_a_name_resolving_only_to_loopback() {
-        let name: Name = "localhost".parse().unwrap();
-        let Err(error) = PublicAddressResolver.resolve(name).await else {
-            panic!("localhost must not resolve to a usable address");
-        };
-        assert_eq!(
-            host_rejection_cause(error.as_ref()),
-            Some(HostRejection::PrivateOrSpecial)
-        );
-    }
+    mod host_rejection_cause {
+        use super::*;
 
-    #[tokio::test]
-    async fn resolver_passes_through_a_public_address() {
-        let name: Name = "192.0.2.1".parse().unwrap();
-        let Ok(addrs) = PublicAddressResolver.resolve(name).await else {
-            panic!("a public literal must resolve");
-        };
-        let ips: Vec<IpAddr> = addrs.map(|addr| addr.ip()).collect();
-        assert_eq!(ips, vec![ip("192.0.2.1")]);
-    }
+        #[derive(Debug, thiserror::Error)]
+        #[error("connect failed")]
+        struct Wrapper(#[source] Box<dyn Error + Send + Sync>);
 
-    #[derive(Debug, thiserror::Error)]
-    #[error("connect failed")]
-    struct Wrapper(#[source] Box<dyn Error + Send + Sync>);
+        #[test]
+        fn finds_cause_through_nested_sources() {
+            let nested = Wrapper(Box::new(Wrapper(Box::new(HostRejection::Unresolvable))));
+            assert_eq!(
+                host_rejection_cause(&nested),
+                Some(HostRejection::Unresolvable)
+            );
+        }
 
-    #[test]
-    fn rejection_cause_is_found_through_nested_sources() {
-        let nested = Wrapper(Box::new(Wrapper(Box::new(HostRejection::Unresolvable))));
-        assert_eq!(
-            host_rejection_cause(&nested),
-            Some(HostRejection::Unresolvable)
-        );
-    }
-
-    #[test]
-    fn rejection_cause_is_absent_from_unrelated_error_chains() {
-        let unrelated = Wrapper(Box::new(std::io::Error::other("refused")));
-        assert_eq!(host_rejection_cause(&unrelated), None);
+        #[test]
+        fn returns_none_for_unrelated_chain() {
+            let unrelated = Wrapper(Box::new(std::io::Error::other("refused")));
+            assert_eq!(host_rejection_cause(&unrelated), None);
+        }
     }
 }

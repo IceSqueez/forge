@@ -136,153 +136,181 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_owner_with_no_tasks_drains_without_waiting() {
-        let started = tokio::time::Instant::now();
+    mod shutdown {
+        use super::*;
 
-        let outcome = TaskOwner::new().shutdown(GRACE).await;
+        #[tokio::test(start_paused = true)]
+        async fn drains_immediately_when_no_tasks() {
+            let started = tokio::time::Instant::now();
 
-        assert_eq!(outcome, TaskShutdown::Drained);
-        assert_eq!(started.elapsed(), Duration::ZERO);
+            let outcome = TaskOwner::new().shutdown(GRACE).await;
+
+            assert_eq!(outcome, TaskShutdown::Drained);
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn waits_for_cooperative_task_exit_work() {
+            let owner = TaskOwner::new();
+            let (mark, dropped) = drop_mark();
+            let exit_work = Duration::from_secs(1);
+            owner.spawn({
+                let owner = owner.clone();
+                async move {
+                    owner.stopped().await;
+                    tokio::time::sleep(exit_work).await;
+                    drop(mark);
+                }
+            });
+            settle().await;
+            let started = tokio::time::Instant::now();
+
+            let outcome = owner.shutdown(GRACE).await;
+
+            assert_eq!(outcome, TaskShutdown::Drained);
+            assert!(dropped.load(Ordering::SeqCst));
+            assert_eq!(started.elapsed(), exit_work);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn aborts_task_ignoring_stop_when_grace_expires() {
+            let owner = TaskOwner::new();
+            let (mark, dropped) = drop_mark();
+            owner.spawn(async move {
+                let _mark = mark;
+                std::future::pending::<()>().await;
+            });
+            settle().await;
+            let started = tokio::time::Instant::now();
+
+            let outcome = owner.shutdown(GRACE).await;
+
+            assert_eq!(outcome, TaskShutdown::Aborted { tasks: 1 });
+            assert!(dropped.load(Ordering::SeqCst));
+            assert_eq!(started.elapsed(), GRACE);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn concurrent_calls_return_drained() {
+            let owner = TaskOwner::new();
+            let release = Arc::new(Notify::new());
+            owner.spawn({
+                let owner = owner.clone();
+                let release = Arc::clone(&release);
+                async move {
+                    owner.stopped().await;
+                    release.notified().await;
+                }
+            });
+            let first = tokio::spawn({
+                let owner = owner.clone();
+                async move { owner.shutdown(GRACE).await }
+            });
+            let second = tokio::spawn({
+                let owner = owner.clone();
+                async move { owner.shutdown(GRACE).await }
+            });
+            settle().await;
+
+            release.notify_one();
+
+            assert_eq!(first.await.unwrap(), TaskShutdown::Drained);
+            assert_eq!(second.await.unwrap(), TaskShutdown::Drained);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn repeated_call_returns_drained() {
+            let owner = TaskOwner::new();
+            owner.spawn({
+                let owner = owner.clone();
+                async move { owner.stopped().await }
+            });
+            settle().await;
+            owner.shutdown(GRACE).await;
+
+            assert_eq!(owner.shutdown(GRACE).await, TaskShutdown::Drained);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_cooperative_task_finishes_its_exit_work_before_shutdown_returns() {
-        let owner = TaskOwner::new();
-        let (mark, dropped) = drop_mark();
-        let exit_work = Duration::from_secs(1);
-        owner.spawn({
-            let owner = owner.clone();
-            async move {
-                owner.stopped().await;
-                tokio::time::sleep(exit_work).await;
-                drop(mark);
-            }
-        });
-        settle().await;
-        let started = tokio::time::Instant::now();
+    mod request_stop {
+        use super::*;
 
-        let outcome = owner.shutdown(GRACE).await;
+        #[tokio::test(start_paused = true)]
+        async fn drops_only_until_stopped_tasks() {
+            let owner = TaskOwner::new();
+            let (until_stopped, until_stopped_gone) = drop_mark();
+            let (ordinary, ordinary_gone) = drop_mark();
+            owner.spawn_until_stopped(async move {
+                let _mark = until_stopped;
+                std::future::pending::<()>().await;
+            });
+            owner.spawn(async move {
+                let _mark = ordinary;
+                std::future::pending::<()>().await;
+            });
+            settle().await;
 
-        assert_eq!(outcome, TaskShutdown::Drained);
-        assert!(dropped.load(Ordering::SeqCst));
-        assert_eq!(started.elapsed(), exit_work);
+            owner.request_stop();
+            settle().await;
+
+            assert!(until_stopped_gone.load(Ordering::SeqCst));
+            assert!(!ordinary_gone.load(Ordering::SeqCst));
+            assert_eq!(
+                owner.shutdown(GRACE).await,
+                TaskShutdown::Aborted { tasks: 1 }
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn is_heard_by_late_listener() {
+            let owner = TaskOwner::new();
+            owner.request_stop();
+
+            let heard = tokio::time::timeout(GRACE, owner.stopped()).await;
+
+            assert!(heard.is_ok());
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_task_that_ignores_the_stop_is_dropped_when_the_grace_runs_out() {
-        let owner = TaskOwner::new();
-        let (mark, dropped) = drop_mark();
-        owner.spawn(async move {
-            let _mark = mark;
-            std::future::pending::<()>().await;
-        });
-        settle().await;
-        let started = tokio::time::Instant::now();
+    mod spawn {
+        use super::*;
 
-        let outcome = owner.shutdown(GRACE).await;
+        #[tokio::test(start_paused = true)]
+        async fn never_runs_after_expired_shutdown() {
+            let owner = TaskOwner::new();
+            owner.spawn(std::future::pending::<()>());
+            settle().await;
+            owner.shutdown(Duration::ZERO).await;
+            let ran = Arc::new(AtomicBool::new(false));
 
-        assert_eq!(outcome, TaskShutdown::Aborted { tasks: 1 });
-        assert!(dropped.load(Ordering::SeqCst));
-        assert_eq!(started.elapsed(), GRACE);
+            owner.spawn({
+                let ran = Arc::clone(&ran);
+                async move { ran.store(true, Ordering::SeqCst) }
+            });
+            let outcome = owner.shutdown(GRACE).await;
+
+            assert_eq!(outcome, TaskShutdown::Drained);
+            assert!(!ran.load(Ordering::SeqCst));
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_stop_request_drops_only_the_tasks_spawned_until_stopped() {
-        let owner = TaskOwner::new();
-        let (until_stopped, until_stopped_gone) = drop_mark();
-        let (ordinary, ordinary_gone) = drop_mark();
-        owner.spawn_until_stopped(async move {
-            let _mark = until_stopped;
-            std::future::pending::<()>().await;
-        });
-        owner.spawn(async move {
-            let _mark = ordinary;
-            std::future::pending::<()>().await;
-        });
-        settle().await;
+    mod spawn_until_stopped_on {
+        use super::*;
 
-        owner.request_stop();
-        settle().await;
+        #[tokio::test(start_paused = true)]
+        async fn drops_task_on_shutdown() {
+            let owner = TaskOwner::new();
+            let (mark, dropped) = drop_mark();
+            owner.spawn_until_stopped_on(&Handle::current(), async move {
+                let _mark = mark;
+                std::future::pending::<()>().await;
+            });
+            settle().await;
 
-        assert!(until_stopped_gone.load(Ordering::SeqCst));
-        assert!(!ordinary_gone.load(Ordering::SeqCst));
-        assert_eq!(
-            owner.shutdown(GRACE).await,
-            TaskShutdown::Aborted { tasks: 1 }
-        );
-    }
+            let outcome = owner.shutdown(GRACE).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn a_stop_requested_before_anyone_listens_is_not_lost() {
-        let owner = TaskOwner::new();
-        owner.request_stop();
-
-        let heard = tokio::time::timeout(GRACE, owner.stopped()).await;
-
-        assert!(heard.is_ok());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn concurrent_and_repeated_shutdowns_all_return_drained() {
-        let owner = TaskOwner::new();
-        let release = Arc::new(Notify::new());
-        owner.spawn({
-            let owner = owner.clone();
-            let release = Arc::clone(&release);
-            async move {
-                owner.stopped().await;
-                release.notified().await;
-            }
-        });
-        let first = tokio::spawn({
-            let owner = owner.clone();
-            async move { owner.shutdown(GRACE).await }
-        });
-        let second = tokio::spawn({
-            let owner = owner.clone();
-            async move { owner.shutdown(GRACE).await }
-        });
-        settle().await;
-
-        release.notify_one();
-
-        assert_eq!(first.await.unwrap(), TaskShutdown::Drained);
-        assert_eq!(second.await.unwrap(), TaskShutdown::Drained);
-        assert_eq!(owner.shutdown(GRACE).await, TaskShutdown::Drained);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_task_spawned_after_an_expired_shutdown_never_runs() {
-        let owner = TaskOwner::new();
-        owner.spawn(std::future::pending::<()>());
-        settle().await;
-        owner.shutdown(Duration::ZERO).await;
-        let ran = Arc::new(AtomicBool::new(false));
-
-        owner.spawn({
-            let ran = Arc::clone(&ran);
-            async move { ran.store(true, Ordering::SeqCst) }
-        });
-        let outcome = owner.shutdown(GRACE).await;
-
-        assert_eq!(outcome, TaskShutdown::Drained);
-        assert!(!ran.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_task_spawned_on_a_handle_is_owned_like_any_other() {
-        let owner = TaskOwner::new();
-        let (mark, dropped) = drop_mark();
-        owner.spawn_until_stopped_on(&Handle::current(), async move {
-            let _mark = mark;
-            std::future::pending::<()>().await;
-        });
-        settle().await;
-
-        let outcome = owner.shutdown(GRACE).await;
-
-        assert_eq!(outcome, TaskShutdown::Drained);
-        assert!(dropped.load(Ordering::SeqCst));
+            assert_eq!(outcome, TaskShutdown::Drained);
+            assert!(dropped.load(Ordering::SeqCst));
+        }
     }
 }

@@ -6,6 +6,7 @@ use forge_net::{FormBody, GatewayRequest, MultipartBody, RequestBody, RequestEnc
 
 use crate::gateway_support::{Harness, platform, received};
 use forge_types::Secret;
+use rstest::rstest;
 use serde_json::json;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -30,7 +31,7 @@ fn content_types(request: &wiremock::Request) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn json_body_is_sent_with_the_json_content_type() {
+async fn json_body_carries_json_content_type() {
     let request =
         sent(GatewayRequest::post("items").body(RequestBody::json(&json!({"name": "a"})).unwrap()))
             .await;
@@ -39,7 +40,7 @@ async fn json_body_is_sent_with_the_json_content_type() {
 }
 
 #[tokio::test]
-async fn explicit_content_type_replaces_the_body_default_instead_of_duplicating_it() {
+async fn explicit_content_type_replaces_body_default() {
     let request = sent(
         GatewayRequest::patch("items/1")
             .header("Content-Type", "application/merge-patch+json")
@@ -53,7 +54,7 @@ async fn explicit_content_type_replaces_the_body_default_instead_of_duplicating_
 }
 
 #[test]
-fn json_body_that_cannot_be_encoded_is_an_encode_error() {
+fn json_body_rejects_unencodable_value() {
     let unencodable: BTreeMap<(u8, u8), u8> = BTreeMap::from([((1, 2), 3)]);
     assert_eq!(
         RequestBody::json(&unencodable).unwrap_err(),
@@ -62,7 +63,7 @@ fn json_body_that_cannot_be_encoded_is_an_encode_error() {
 }
 
 #[tokio::test]
-async fn raw_body_is_sent_verbatim_with_its_content_type() {
+async fn raw_body_is_sent_verbatim_with_content_type() {
     let request = sent(GatewayRequest::post("ssml").body(RequestBody::raw(
         "application/ssml+xml",
         b"<speak/>".to_vec(),
@@ -73,7 +74,7 @@ async fn raw_body_is_sent_verbatim_with_its_content_type() {
 }
 
 #[tokio::test]
-async fn form_body_sends_plain_and_secret_fields_url_encoded() {
+async fn form_body_url_encodes_plain_secret_fields() {
     let request = sent(
         GatewayRequest::post("oauth/token").body(
             FormBody::new()
@@ -93,7 +94,7 @@ async fn form_body_sends_plain_and_secret_fields_url_encoded() {
 }
 
 #[tokio::test]
-async fn multipart_body_reaches_the_server_with_text_and_file_parts() {
+async fn multipart_body_carries_text_file_parts() {
     let request = sent(
         GatewayRequest::post("webhooks/1/t").body(
             MultipartBody::new()
@@ -123,26 +124,20 @@ async fn multipart_body_reaches_the_server_with_text_and_file_parts() {
     }
 }
 
+#[rstest]
+#[case::bearer(GatewayRequest::get("me").bearer(Secret::new("tok-1")), "authorization", "Bearer tok-1")]
+#[case::scheme(
+    GatewayRequest::get("me").authorization("OAuth", Secret::new("tok-2")),
+    "authorization",
+    "OAuth tok-2"
+)]
+#[case::api_key(GatewayRequest::get("me").api_key("Client-Id", Secret::new("cid-1")), "client-id", "cid-1")]
 #[tokio::test]
-async fn credentials_reach_the_server_in_their_headers() {
-    for (request, name, value) in [
-        (
-            GatewayRequest::get("me").bearer(Secret::new("tok-1")),
-            "authorization",
-            "Bearer tok-1",
-        ),
-        (
-            GatewayRequest::get("me").authorization("OAuth", Secret::new("tok-2")),
-            "authorization",
-            "OAuth tok-2",
-        ),
-        (
-            GatewayRequest::get("me").api_key("Client-Id", Secret::new("cid-1")),
-            "client-id",
-            "cid-1",
-        ),
-    ] {
-        let request = sent(request).await;
-        assert_eq!(request.headers.get(name).unwrap().to_str().unwrap(), value);
-    }
+async fn credential_reaches_server_in_its_header(
+    #[case] request: GatewayRequest,
+    #[case] name: &str,
+    #[case] value: &str,
+) {
+    let request = sent(request).await;
+    assert_eq!(request.headers.get(name).unwrap().to_str().unwrap(), value);
 }

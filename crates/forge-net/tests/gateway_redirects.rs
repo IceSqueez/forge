@@ -4,6 +4,7 @@ use forge_net::{GatewayFailure, GatewayRequest, RequestBody, TransportKind};
 
 use crate::gateway_support::{Harness, platform, received};
 use forge_types::Secret;
+use rstest::rstest;
 use serde_json::json;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -46,9 +47,24 @@ fn header<'a>(request: &'a wiremock::Request, name: &str) -> Option<&'a str> {
         .and_then(|value| value.to_str().ok())
 }
 
-#[tokio::test]
-async fn see_other_family_redirects_become_a_bodyless_get() {
-    for status in [301, 302, 303] {
+async fn chained(hops: usize) -> MockServer {
+    let server = MockServer::start().await;
+    for hop in 0..hops {
+        redirect(&server, &format!("/h{hop}"), 302, &format!("/h{}", hop + 1)).await;
+    }
+    land(&server, &format!("/h{hops}")).await;
+    server
+}
+
+mod method {
+    use super::*;
+
+    #[rstest]
+    #[case::moved_permanently(301)]
+    #[case::found(302)]
+    #[case::see_other(303)]
+    #[tokio::test]
+    async fn rewrites_to_bodyless_get(#[case] status: u16) {
         let server = MockServer::start().await;
         redirect(&server, "/start", status, "/landing").await;
         land(&server, "/landing").await;
@@ -58,14 +74,15 @@ async fn see_other_family_redirects_become_a_bodyless_get() {
             .await;
         assert_eq!(response.body(), b"landed");
         let landing = request_to(&server, "/landing").await;
-        assert_eq!(landing.method.as_str(), "GET", "status {status}");
-        assert!(landing.body.is_empty(), "status {status}");
+        assert_eq!(landing.method.as_str(), "GET");
+        assert!(landing.body.is_empty());
     }
-}
 
-#[tokio::test]
-async fn temporary_and_permanent_redirects_keep_the_method_and_body() {
-    for status in [307, 308] {
+    #[rstest]
+    #[case::temporary(307)]
+    #[case::permanent(308)]
+    #[tokio::test]
+    async fn keeps_original_method_with_body(#[case] status: u16) {
         let server = MockServer::start().await;
         redirect(&server, "/start", status, "/landing").await;
         land(&server, "/landing").await;
@@ -74,79 +91,91 @@ async fn temporary_and_permanent_redirects_keep_the_method_and_body() {
             .ok(GatewayRequest::put("start").body(RequestBody::json(&json!({"a": 1})).unwrap()))
             .await;
         let landing = request_to(&server, "/landing").await;
-        assert_eq!(landing.method.as_str(), "PUT", "status {status}");
-        assert_eq!(landing.body, br#"{"a":1}"#, "status {status}");
+        assert_eq!(landing.method.as_str(), "PUT");
+        assert_eq!(landing.body, br#"{"a":1}"#);
     }
 }
 
-#[tokio::test]
-async fn ten_redirect_hops_are_followed_and_the_eleventh_is_refused() {
-    for (hops, refused) in [(MAX_REDIRECT_HOPS, false), (MAX_REDIRECT_HOPS + 1, true)] {
-        let server = MockServer::start().await;
-        for hop in 0..hops {
-            redirect(&server, &format!("/h{hop}"), 302, &format!("/h{}", hop + 1)).await;
-        }
-        land(&server, &format!("/h{hops}")).await;
+mod hop_limit {
+    use super::*;
+
+    #[tokio::test]
+    async fn follows_ten_hops() {
+        let server = chained(MAX_REDIRECT_HOPS).await;
         let harness = Harness::new(&server.uri(), platform());
-        let outcome = harness.gateway.send(GatewayRequest::get("h0")).await;
-        if refused {
-            assert_eq!(
-                transport_kind(&outcome.unwrap_err()),
-                TransportKind::Redirect
-            );
-        } else {
-            assert_eq!(outcome.unwrap().body(), b"landed");
-        }
+        let response = harness.ok(GatewayRequest::get("h0")).await;
+        assert_eq!(response.body(), b"landed");
+    }
+
+    #[tokio::test]
+    async fn refuses_eleventh_hop() {
+        let server = chained(MAX_REDIRECT_HOPS + 1).await;
+        let harness = Harness::new(&server.uri(), platform());
+        let failure = harness.fail(GatewayRequest::get("h0")).await;
+        assert_eq!(transport_kind(&failure), TransportKind::Redirect);
     }
 }
 
-#[tokio::test]
-async fn query_pairs_are_sent_on_the_first_hop_only() {
-    let server = MockServer::start().await;
-    redirect(&server, "/start", 302, "/next").await;
-    land(&server, "/next").await;
-    let harness = Harness::new(&server.uri(), platform());
-    harness
-        .ok(GatewayRequest::get("start")
-            .query("page", "2")
-            .secret_query("token", Secret::new("q-secret")))
-        .await;
-    assert_eq!(
-        request_to(&server, "/start").await.url.query(),
-        Some("page=2&token=q-secret")
-    );
-    assert_eq!(request_to(&server, "/next").await.url.query(), None);
+mod query_pairs {
+    use super::*;
+
+    #[tokio::test]
+    async fn reach_first_hop_only() {
+        let server = MockServer::start().await;
+        redirect(&server, "/start", 302, "/next").await;
+        land(&server, "/next").await;
+        let harness = Harness::new(&server.uri(), platform());
+        harness
+            .ok(GatewayRequest::get("start")
+                .query("page", "2")
+                .secret_query("token", Secret::new("q-secret")))
+            .await;
+        assert_eq!(
+            request_to(&server, "/start").await.url.query(),
+            Some("page=2&token=q-secret")
+        );
+        assert_eq!(request_to(&server, "/next").await.url.query(), None);
+    }
 }
 
-#[tokio::test]
-async fn same_origin_hop_keeps_request_headers_and_the_credential() {
-    let server = MockServer::start().await;
-    redirect(&server, "/start", 302, "/next").await;
-    land(&server, "/next").await;
-    let harness = Harness::new(&server.uri(), platform());
-    harness
-        .ok(GatewayRequest::get("start")
-            .header("x-trace", "trace-1")
-            .bearer(Secret::new("same-origin-token")))
-        .await;
-    let next = request_to(&server, "/next").await;
-    assert_eq!(header(&next, "x-trace"), Some("trace-1"));
-    assert_eq!(
-        header(&next, "authorization"),
-        Some("Bearer same-origin-token")
-    );
+mod same_origin_hop {
+    use super::*;
+
+    #[rstest]
+    #[case::plain_header("x-trace", "trace-1")]
+    #[case::bearer_credential("authorization", "Bearer same-origin-token")]
+    #[tokio::test]
+    async fn keeps_request_header(#[case] name: &str, #[case] value: &str) {
+        let server = MockServer::start().await;
+        redirect(&server, "/start", 302, "/next").await;
+        land(&server, "/next").await;
+        let harness = Harness::new(&server.uri(), platform());
+        harness
+            .ok(GatewayRequest::get("start")
+                .header("x-trace", "trace-1")
+                .bearer(Secret::new("same-origin-token")))
+            .await;
+        let next = request_to(&server, "/next").await;
+        assert_eq!(header(&next, name), Some(value));
+    }
 }
 
-#[tokio::test]
-async fn cross_origin_hop_strips_headers_and_credential_for_the_rest_of_the_chain() {
-    for request in [
+mod cross_origin_hop {
+    use super::*;
+
+    #[rstest]
+    #[case::bearer(
         GatewayRequest::get("start")
             .header("x-trace", "trace-1")
-            .bearer(Secret::new("bearer-token")),
+            .bearer(Secret::new("bearer-token"))
+    )]
+    #[case::api_key(
         GatewayRequest::get("start")
             .header("x-trace", "trace-1")
-            .api_key("x-api-key", Secret::new("api-key-value")),
-    ] {
+            .api_key("x-api-key", Secret::new("api-key-value"))
+    )]
+    #[tokio::test]
+    async fn strips_headers_for_rest_of_chain(#[case] request: GatewayRequest) {
         let origin = MockServer::start().await;
         let other = MockServer::start().await;
         redirect(&origin, "/start", 302, &format!("{}/hop", other.uri())).await;
@@ -167,30 +196,36 @@ async fn cross_origin_hop_strips_headers_and_credential_for_the_rest_of_the_chai
     }
 }
 
-#[tokio::test]
-async fn platform_redirect_off_https_or_onto_userinfo_is_refused_without_following() {
-    for location in [
-        "http://192.0.2.1/plain-http".to_owned(),
-        "ftp://192.0.2.1/file".to_owned(),
-        "https://user:pw@192.0.2.1/".to_owned(),
-        "http://[::1".to_owned(),
-    ] {
+mod platform_location {
+    use super::*;
+
+    #[rstest]
+    #[case::plain_http("http://192.0.2.1/plain-http")]
+    #[case::ftp_scheme("ftp://192.0.2.1/file")]
+    #[case::userinfo("https://user:pw@192.0.2.1/")]
+    #[case::malformed("http://[::1")]
+    #[tokio::test]
+    async fn refused_without_following(#[case] location: &str) {
         let server = MockServer::start().await;
-        redirect(&server, "/start", 302, &location).await;
+        redirect(&server, "/start", 302, location).await;
         let harness = Harness::new(&server.uri(), platform());
         let failure = harness.fail(GatewayRequest::get("start")).await;
-        assert_eq!(
-            transport_kind(&failure),
-            TransportKind::Redirect,
-            "{location}"
-        );
+        assert_eq!(transport_kind(&failure), TransportKind::Redirect);
         assert_eq!(received(&server).await.len(), 1);
     }
 }
 
-#[tokio::test]
-async fn a_redirect_is_returned_unfollowed_as_an_unexpected_status_when_following_is_off() {
-    for status in [301, 302, 303, 307, 308] {
+mod following_off {
+    use super::*;
+
+    #[rstest]
+    #[case::moved_permanently(301)]
+    #[case::found(302)]
+    #[case::see_other(303)]
+    #[case::temporary(307)]
+    #[case::permanent(308)]
+    #[tokio::test]
+    async fn returns_redirect_as_unexpected_status(#[case] status: u16) {
         let server = MockServer::start().await;
         redirect(&server, "/start", status, "/landing").await;
         land(&server, "/landing").await;
@@ -202,13 +237,13 @@ async fn a_redirect_is_returned_unfollowed_as_an_unexpected_status_when_followin
 
         assert!(
             matches!(failure, GatewayFailure::UnexpectedStatus { status: got, .. } if got == status),
-            "status {status}: {failure:?}"
+            "{failure:?}"
         );
         let paths: Vec<String> = received(&server)
             .await
             .iter()
             .map(|request| request.url.path().to_owned())
             .collect();
-        assert_eq!(paths, vec!["/start".to_owned()], "status {status}");
+        assert_eq!(paths, vec!["/start".to_owned()]);
     }
 }

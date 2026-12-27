@@ -210,6 +210,7 @@ fn read_duration(bytes: &[u8]) -> Result<Option<Duration>, Malformed> {
 mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
+    use rstest::rstest;
 
     fn varint(mut value: u64) -> Vec<u8> {
         let mut out = Vec::new();
@@ -273,38 +274,6 @@ mod tests {
         decode_status_details(STANDARD.encode(status).as_bytes())
     }
 
-    #[test]
-    fn message_reason_and_retry_delay_are_read_from_a_full_status() {
-        let details = decoded(&status(
-            "slow down",
-            &[error_info("rateLimitExceeded"), retry_info(3, 250_000_000)],
-        ));
-
-        assert_eq!(
-            details,
-            StatusDetails {
-                message: Some("slow down".to_owned()),
-                reason: Some("rateLimitExceeded".to_owned()),
-                retry_delay: Some(Duration::from_millis(3_250)),
-            }
-        );
-    }
-
-    #[test]
-    fn unknown_detail_types_and_fixed_width_fields_are_skipped() {
-        let mut bytes = status("busy", &[any("google.rpc.Help", b"\x0a\x01x")]);
-        bytes.extend(varint((9 << FIELD_NUMBER_SHIFT) | WIRE_FIXED64));
-        bytes.extend([0_u8; FIXED64_BYTES]);
-        bytes.extend(varint((10 << FIELD_NUMBER_SHIFT) | WIRE_FIXED32));
-        bytes.extend([0_u8; FIXED32_BYTES]);
-        bytes.extend(bytes_field(
-            STATUS_DETAILS_FIELD,
-            &error_info("quotaExceeded"),
-        ));
-
-        assert_eq!(decoded(&bytes).reason.as_deref(), Some("quotaExceeded"));
-    }
-
     fn status_of_raw_len(raw_len: usize) -> Vec<u8> {
         let details = [error_info("quotaExceeded")];
         let mut filler = raw_len;
@@ -318,103 +287,149 @@ mod tests {
         }
     }
 
-    #[test]
-    fn encoded_details_exactly_at_the_size_cap_are_read() {
-        let encoded = STANDARD.encode(status_of_raw_len(MAX_ENCODED_DETAILS_BYTES / 4 * 3));
-        assert_eq!(encoded.len(), MAX_ENCODED_DETAILS_BYTES);
+    mod decode_status_details {
+        use super::*;
 
-        let read = decode_status_details(encoded.as_bytes());
+        #[test]
+        fn reads_every_field_of_full_status() {
+            let details = decoded(&status(
+                "slow down",
+                &[error_info("rateLimitExceeded"), retry_info(3, 250_000_000)],
+            ));
 
-        assert_eq!(read.reason.as_deref(), Some("quotaExceeded"));
-    }
-
-    #[test]
-    fn encoded_details_one_base64_group_over_the_size_cap_are_refused() {
-        let encoded = STANDARD.encode(status_of_raw_len(MAX_ENCODED_DETAILS_BYTES / 4 * 3 + 3));
-        assert_eq!(encoded.len(), MAX_ENCODED_DETAILS_BYTES + 4);
-
-        assert_eq!(
-            decode_status_details(encoded.as_bytes()),
-            StatusDetails::default()
-        );
-    }
-
-    #[test]
-    fn every_truncation_of_a_status_yields_no_reason() {
-        let whole = status("cut", &[error_info("quotaExceeded")]);
-        assert_eq!(decoded(&whole).reason.as_deref(), Some("quotaExceeded"));
-
-        for cut in 0..whole.len() {
-            assert_eq!(decoded(&whole[..cut]).reason, None, "cut at {cut}");
-        }
-    }
-
-    #[test]
-    fn malformed_wire_input_decodes_to_empty_details() {
-        let overlong_varint = [VARINT_CONTINUES; MAX_VARINT_BYTES + 1];
-        let mut length_past_end =
-            varint((STATUS_MESSAGE_FIELD << FIELD_NUMBER_SHIFT) | WIRE_LENGTH_DELIMITED);
-        length_past_end.extend(varint(u64::MAX));
-        let mut group_wire_type = status("kept", &[]);
-        group_wire_type.push(0x0b);
-        for (label, encoded) in [
-            ("bad base64", b"%%not-base64%%".to_vec()),
-            (
-                "overlong varint",
-                STANDARD.encode(overlong_varint).into_bytes(),
-            ),
-            (
-                "length past end",
-                STANDARD.encode(&length_past_end).into_bytes(),
-            ),
-            (
-                "group wire type",
-                STANDARD.encode(&group_wire_type).into_bytes(),
-            ),
-        ] {
             assert_eq!(
-                decode_status_details(&encoded),
-                StatusDetails::default(),
-                "{label}"
+                details,
+                StatusDetails {
+                    message: Some("slow down".to_owned()),
+                    reason: Some("rateLimitExceeded".to_owned()),
+                    retry_delay: Some(Duration::from_millis(3_250)),
+                }
             );
         }
-    }
 
-    #[test]
-    fn reason_must_be_a_bounded_identifier() {
-        let longest = "a".repeat(MAX_REASON_CHARS);
-        let too_long = "a".repeat(MAX_REASON_CHARS + 1);
-        for (reason, kept) in [
-            ("quota_exceeded.v2-x", true),
-            (longest.as_str(), true),
-            (too_long.as_str(), false),
-            ("", false),
-            ("quota exceeded", false),
-            ("quota\nExceeded", false),
-            ("quotaExceeded\u{00e9}", false),
-        ] {
-            let read = decoded(&status("", &[error_info(reason)])).reason;
+        #[test]
+        fn skips_unknown_detail_types() {
+            let mut bytes = status("busy", &[any("google.rpc.Help", b"\x0a\x01x")]);
+            bytes.extend(bytes_field(
+                STATUS_DETAILS_FIELD,
+                &error_info("quotaExceeded"),
+            ));
 
-            assert_eq!(read.is_some(), kept, "{reason:?}");
+            assert_eq!(decoded(&bytes).reason.as_deref(), Some("quotaExceeded"));
         }
-    }
 
-    #[test]
-    fn retry_delay_out_of_range_is_dropped() {
-        for (seconds, nanos) in [(u64::MAX, 0), (0, u64::from(u32::MAX) + 1)] {
+        #[rstest]
+        #[case::fixed64(WIRE_FIXED64, FIXED64_BYTES)]
+        #[case::fixed32(WIRE_FIXED32, FIXED32_BYTES)]
+        fn skips_fixed_width_field(#[case] wire_type: u64, #[case] width: usize) {
+            let mut bytes = status("busy", &[]);
+            bytes.extend(varint((9 << FIELD_NUMBER_SHIFT) | wire_type));
+            bytes.extend(vec![0_u8; width]);
+            bytes.extend(bytes_field(
+                STATUS_DETAILS_FIELD,
+                &error_info("quotaExceeded"),
+            ));
+
+            assert_eq!(decoded(&bytes).reason.as_deref(), Some("quotaExceeded"));
+        }
+
+        #[test]
+        fn reads_details_at_size_cap() {
+            let encoded = STANDARD.encode(status_of_raw_len(MAX_ENCODED_DETAILS_BYTES / 4 * 3));
+            assert_eq!(encoded.len(), MAX_ENCODED_DETAILS_BYTES);
+
+            let read = decode_status_details(encoded.as_bytes());
+
+            assert_eq!(read.reason.as_deref(), Some("quotaExceeded"));
+        }
+
+        #[test]
+        fn refuses_details_one_base64_group_over_size_cap() {
+            let encoded = STANDARD.encode(status_of_raw_len(MAX_ENCODED_DETAILS_BYTES / 4 * 3 + 3));
+            assert_eq!(encoded.len(), MAX_ENCODED_DETAILS_BYTES + 4);
+
+            assert_eq!(
+                decode_status_details(encoded.as_bytes()),
+                StatusDetails::default()
+            );
+        }
+
+        #[test]
+        fn yields_no_reason_for_any_truncation() {
+            let whole = status("cut", &[error_info("quotaExceeded")]);
+            assert_eq!(decoded(&whole).reason.as_deref(), Some("quotaExceeded"));
+
+            for cut in 0..whole.len() {
+                assert_eq!(decoded(&whole[..cut]).reason, None, "cut at {cut}");
+            }
+        }
+
+        fn overlong_varint() -> Vec<u8> {
+            STANDARD
+                .encode([VARINT_CONTINUES; MAX_VARINT_BYTES + 1])
+                .into_bytes()
+        }
+
+        fn length_past_end() -> Vec<u8> {
+            let mut bytes =
+                varint((STATUS_MESSAGE_FIELD << FIELD_NUMBER_SHIFT) | WIRE_LENGTH_DELIMITED);
+            bytes.extend(varint(u64::MAX));
+            STANDARD.encode(&bytes).into_bytes()
+        }
+
+        fn group_wire_type() -> Vec<u8> {
+            let mut bytes = status("kept", &[]);
+            bytes.push(0x0b);
+            STANDARD.encode(&bytes).into_bytes()
+        }
+
+        #[rstest]
+        #[case::bad_base64(b"%%not-base64%%".to_vec())]
+        #[case::overlong_varint(overlong_varint())]
+        #[case::length_past_end(length_past_end())]
+        #[case::group_wire_type(group_wire_type())]
+        fn returns_empty_details_for_malformed_input(#[case] encoded: Vec<u8>) {
+            assert_eq!(decode_status_details(&encoded), StatusDetails::default());
+        }
+
+        #[rstest]
+        #[case::punctuated("quota_exceeded.v2-x".to_owned())]
+        #[case::max_length("a".repeat(MAX_REASON_CHARS))]
+        fn keeps_identifier_reason(#[case] reason: String) {
+            let read = decoded(&status("", &[error_info(&reason)])).reason;
+
+            assert_eq!(read, Some(reason));
+        }
+
+        #[rstest]
+        #[case::too_long("a".repeat(MAX_REASON_CHARS + 1))]
+        #[case::empty(String::new())]
+        #[case::space("quota exceeded".to_owned())]
+        #[case::newline("quota\nExceeded".to_owned())]
+        #[case::non_ascii("quotaExceeded\u{00e9}".to_owned())]
+        fn drops_invalid_reason(#[case] reason: String) {
+            let read = decoded(&status("", &[error_info(&reason)])).reason;
+
+            assert_eq!(read, None);
+        }
+
+        #[rstest]
+        #[case::seconds_overflow(u64::MAX, 0)]
+        #[case::nanos_overflow(0, u64::from(u32::MAX) + 1)]
+        fn drops_out_of_range_retry_delay(#[case] seconds: u64, #[case] nanos: u64) {
             let read = decoded(&status("", &[retry_info(seconds, nanos)])).retry_delay;
 
-            assert_eq!(read, None, "{seconds}s {nanos}ns");
+            assert_eq!(read, None);
         }
-    }
 
-    #[test]
-    fn first_error_info_reason_wins_over_later_ones() {
-        let read = decoded(&status(
-            "",
-            &[error_info("quotaExceeded"), error_info("rateLimitExceeded")],
-        ));
+        #[test]
+        fn keeps_first_error_info_reason() {
+            let read = decoded(&status(
+                "",
+                &[error_info("quotaExceeded"), error_info("rateLimitExceeded")],
+            ));
 
-        assert_eq!(read.reason.as_deref(), Some("quotaExceeded"));
+            assert_eq!(read.reason.as_deref(), Some("quotaExceeded"));
+        }
     }
 }

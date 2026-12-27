@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use forge_net::{Cooldown, MAX_REMOTE_COOLDOWN};
+use rstest::rstest;
 
 fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -24,127 +25,122 @@ fn latest_reachable_instant() -> Instant {
     instant
 }
 
-#[test]
-fn untouched_cooldown_has_nothing_remaining() {
-    assert_eq!(
-        Cooldown::default().remaining(Instant::now()),
-        Duration::ZERO
-    );
-}
+mod extend {
+    use super::*;
 
-#[test]
-fn later_hints_extend_but_never_shorten_the_deadline() {
-    let t0 = Instant::now();
-    let cases = [
-        (
-            "shorter hint at same instant",
-            secs(30),
-            secs(0),
-            secs(5),
-            secs(30),
-        ),
-        ("shorter hint later", secs(30), secs(10), secs(5), secs(20)),
-        (
-            "equal deadline later",
-            secs(30),
-            secs(10),
-            secs(20),
-            secs(20),
-        ),
-        (
-            "longer hint at same instant",
-            secs(5),
-            secs(0),
-            secs(30),
-            secs(30),
-        ),
-        (
-            "longer deadline later",
-            secs(30),
-            secs(10),
-            secs(25),
-            secs(25),
-        ),
-        (
-            "zero hint after a cooldown",
-            secs(30),
-            secs(1),
-            secs(0),
-            secs(29),
-        ),
-    ];
-    for (label, first, offset, second, expected_left) in cases {
+    fn remaining_after_second_hint(
+        first: Duration,
+        offset: Duration,
+        second: Duration,
+    ) -> Duration {
+        let t0 = Instant::now();
         let mut cooldown = cooled(t0, first);
         let later = t0 + offset;
         cooldown.extend(later, second);
-        assert_eq!(cooldown.remaining(later), expected_left, "{label}");
+        cooldown.remaining(later)
     }
-}
 
-#[test]
-fn hint_is_clamped_to_the_remote_cooldown_ceiling() {
-    let t0 = Instant::now();
-    let cases = [
-        MAX_REMOTE_COOLDOWN - secs(1),
-        MAX_REMOTE_COOLDOWN,
-        MAX_REMOTE_COOLDOWN + secs(1),
-        Duration::MAX,
-    ];
-    for hint in cases {
+    #[rstest]
+    #[case::shorter_hint_same_instant(secs(30), secs(0), secs(5), secs(30))]
+    #[case::shorter_hint_later(secs(30), secs(10), secs(5), secs(20))]
+    #[case::equal_deadline_later(secs(30), secs(10), secs(20), secs(20))]
+    #[case::zero_hint_after_cooldown(secs(30), secs(1), secs(0), secs(29))]
+    fn keeps_later_existing_deadline(
+        #[case] first: Duration,
+        #[case] offset: Duration,
+        #[case] second: Duration,
+        #[case] expected_left: Duration,
+    ) {
+        assert_eq!(
+            remaining_after_second_hint(first, offset, second),
+            expected_left
+        );
+    }
+
+    #[rstest]
+    #[case::longer_hint_same_instant(secs(5), secs(0), secs(30), secs(30))]
+    #[case::longer_deadline_later(secs(30), secs(10), secs(25), secs(25))]
+    fn moves_to_longer_deadline(
+        #[case] first: Duration,
+        #[case] offset: Duration,
+        #[case] second: Duration,
+        #[case] expected_left: Duration,
+    ) {
+        assert_eq!(
+            remaining_after_second_hint(first, offset, second),
+            expected_left
+        );
+    }
+
+    #[rstest]
+    #[case::below_ceiling(MAX_REMOTE_COOLDOWN - secs(1))]
+    #[case::at_ceiling(MAX_REMOTE_COOLDOWN)]
+    #[case::above_ceiling(MAX_REMOTE_COOLDOWN + secs(1))]
+    #[case::duration_max(Duration::MAX)]
+    fn clamps_hint_to_ceiling(#[case] hint: Duration) {
+        let t0 = Instant::now();
         assert_eq!(
             cooled(t0, hint).remaining(t0),
-            hint.min(MAX_REMOTE_COOLDOWN),
-            "hint {hint:?}"
+            hint.min(MAX_REMOTE_COOLDOWN)
         );
+    }
+
+    #[test]
+    fn clamped_hint_keeps_longer_existing_deadline() {
+        let t0 = Instant::now();
+        let mut cooldown = cooled(t0, MAX_REMOTE_COOLDOWN);
+        let later = t0 + secs(600);
+        cooldown.extend(later, Duration::MAX);
+        assert_eq!(cooldown.remaining(later), MAX_REMOTE_COOLDOWN);
+    }
+
+    #[test]
+    fn ignores_overflowing_deadline_when_fresh() {
+        let edge = latest_reachable_instant();
+        assert_eq!(
+            cooled(edge, MAX_REMOTE_COOLDOWN).remaining(edge),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn keeps_existing_deadline_when_new_one_overflows() {
+        let edge = latest_reachable_instant();
+        let before = edge
+            .checked_sub(secs(60))
+            .expect("an instant past now has room one minute back");
+        let mut cooldown = cooled(before, secs(30));
+        cooldown.extend(edge, MAX_REMOTE_COOLDOWN);
+        assert_eq!(cooldown.remaining(before), secs(30));
     }
 }
 
-#[test]
-fn clamped_hint_does_not_shorten_a_longer_existing_deadline() {
-    let t0 = Instant::now();
-    let mut cooldown = cooled(t0, MAX_REMOTE_COOLDOWN);
-    let later = t0 + secs(600);
-    cooldown.extend(later, Duration::MAX);
-    assert_eq!(cooldown.remaining(later), MAX_REMOTE_COOLDOWN);
-}
+mod remaining {
+    use super::*;
 
-#[test]
-fn overflowing_deadline_is_ignored_on_a_fresh_cooldown() {
-    let edge = latest_reachable_instant();
-    assert_eq!(
-        cooled(edge, MAX_REMOTE_COOLDOWN).remaining(edge),
-        Duration::ZERO
-    );
-}
-
-#[test]
-fn overflowing_deadline_keeps_the_existing_cooldown() {
-    let edge = latest_reachable_instant();
-    let before = edge
-        .checked_sub(secs(60))
-        .expect("an instant past now has room one minute back");
-    let mut cooldown = cooled(before, secs(30));
-    cooldown.extend(edge, MAX_REMOTE_COOLDOWN);
-    assert_eq!(cooldown.remaining(before), secs(30));
-}
-
-#[test]
-fn remaining_counts_down_and_saturates_at_zero() {
-    let t0 = Instant::now();
-    let cooldown = cooled(t0, secs(5));
-    let cases = [
-        (Duration::ZERO, secs(5)),
-        (secs(4), secs(1)),
-        (secs(5) - Duration::from_millis(1), Duration::from_millis(1)),
-        (secs(5), Duration::ZERO),
-        (secs(6), Duration::ZERO),
-        (secs(86_400), Duration::ZERO),
-    ];
-    for (elapsed, expected) in cases {
+    #[test]
+    fn is_zero_when_untouched() {
         assert_eq!(
-            cooldown.remaining(t0 + elapsed),
-            expected,
-            "after {elapsed:?}"
+            Cooldown::default().remaining(Instant::now()),
+            Duration::ZERO
         );
+    }
+
+    #[rstest]
+    #[case::start(Duration::ZERO, secs(5))]
+    #[case::mid(secs(4), secs(1))]
+    #[case::last_millisecond(secs(5) - Duration::from_millis(1), Duration::from_millis(1))]
+    fn counts_down(#[case] elapsed: Duration, #[case] expected: Duration) {
+        let t0 = Instant::now();
+        assert_eq!(cooled(t0, secs(5)).remaining(t0 + elapsed), expected);
+    }
+
+    #[rstest]
+    #[case::at_deadline(secs(5))]
+    #[case::past_deadline(secs(6))]
+    #[case::day_later(secs(86_400))]
+    fn saturates_at_zero(#[case] elapsed: Duration) {
+        let t0 = Instant::now();
+        assert_eq!(cooled(t0, secs(5)).remaining(t0 + elapsed), Duration::ZERO);
     }
 }

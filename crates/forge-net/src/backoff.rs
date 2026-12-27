@@ -55,110 +55,130 @@ impl Default for Backoff {
 mod tests {
     use super::*;
 
-    #[test]
-    fn next_delay_stays_within_doubling_ceiling_up_to_and_past_crossover() {
-        let ceilings_ms = [
-            100, 200, 400, 800, 1600, 3200, 3200, 3200, 3200, 3200, 3200, 3200,
-        ];
-        for _ in 0..64 {
-            let mut backoff = Backoff::new(Duration::from_millis(100), Duration::from_millis(3200));
-            for (attempt, ceiling) in ceilings_ms.into_iter().enumerate() {
-                let delay_ms = backoff.next_delay().as_millis() as u64;
+    mod next_delay {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn stays_within_doubling_ceiling() {
+            let ceilings_ms = [
+                100, 200, 400, 800, 1600, 3200, 3200, 3200, 3200, 3200, 3200, 3200,
+            ];
+            for _ in 0..64 {
+                let mut backoff =
+                    Backoff::new(Duration::from_millis(100), Duration::from_millis(3200));
+                for (attempt, ceiling) in ceilings_ms.into_iter().enumerate() {
+                    let delay_ms = backoff.next_delay().as_millis() as u64;
+                    assert!(
+                        delay_ms <= ceiling,
+                        "attempt {attempt}: {delay_ms}ms exceeded ceiling {ceiling}ms"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn ceiling_grows_past_base_on_later_attempts() {
+            let mut backoff = Backoff::new(Duration::from_millis(100), Duration::from_secs(3_600));
+            for _ in 0..10 {
+                backoff.next_delay();
+            }
+            let grew = (0..64).any(|_| backoff.next_delay() > Duration::from_millis(100));
+            assert!(grew, "ceiling never rose above the 100ms base");
+        }
+
+        #[rstest]
+        #[case::base_above_cap(Duration::from_secs(5), Duration::from_millis(100), 16)]
+        #[case::shift_overflow(
+            Duration::from_millis(5_000_000_000),
+            Duration::from_millis(60_000),
+            40
+        )]
+        fn never_exceeds_cap(#[case] base: Duration, #[case] cap: Duration, #[case] attempts: u32) {
+            let mut backoff = Backoff::new(base, cap);
+            for attempt in 0..attempts {
+                let delay = backoff.next_delay();
                 assert!(
-                    delay_ms <= ceiling,
-                    "attempt {attempt}: {delay_ms}ms exceeded ceiling {ceiling}ms"
+                    delay <= cap,
+                    "attempt {attempt}: {delay:?} exceeded {cap:?}"
                 );
+            }
+        }
+
+        #[test]
+        fn is_zero_when_base_is_zero() {
+            let mut backoff = Backoff::new(Duration::ZERO, Duration::from_secs(60));
+            for _ in 0..40 {
+                assert_eq!(backoff.next_delay(), Duration::ZERO);
             }
         }
     }
 
-    #[test]
-    fn next_delay_ceiling_grows_past_base_on_later_attempts() {
-        let mut backoff = Backoff::new(Duration::from_millis(100), Duration::from_secs(3_600));
-        for _ in 0..10 {
-            backoff.next_delay();
-        }
-        let grew = (0..64).any(|_| backoff.next_delay() > Duration::from_millis(100));
-        assert!(grew, "ceiling never rose above the 100ms base");
-    }
+    mod reset {
+        use super::*;
 
-    #[test]
-    fn next_delay_never_exceeds_a_cap_set_below_base() {
-        let mut backoff = Backoff::new(Duration::from_secs(5), Duration::from_millis(100));
-        for attempt in 0..16u32 {
-            let delay = backoff.next_delay();
-            assert!(
-                delay <= Duration::from_millis(100),
-                "attempt {attempt}: {delay:?} exceeded the 100ms cap"
-            );
-        }
-    }
-
-    #[test]
-    fn zero_base_always_yields_zero_delay() {
-        let mut backoff = Backoff::new(Duration::ZERO, Duration::from_secs(60));
-        for _ in 0..40 {
-            assert_eq!(backoff.next_delay(), Duration::ZERO);
-        }
-    }
-
-    #[test]
-    fn next_delay_saturates_at_cap_past_shift_limit_without_overflow() {
-        let base = Duration::from_millis(5_000_000_000);
-        let cap = Duration::from_millis(60_000);
-        let mut backoff = Backoff::new(base, cap);
-        for attempt in 0..40u32 {
-            let delay_ms = backoff.next_delay().as_millis() as u64;
-            assert!(
-                delay_ms <= 60_000,
-                "attempt {attempt}: {delay_ms}ms exceeded cap 60000ms"
-            );
-        }
-    }
-
-    #[test]
-    fn reset_returns_ceiling_from_cap_back_to_base() {
-        let base = Duration::from_millis(100);
-        let cap = Duration::from_millis(60_000);
-        let mut backoff = Backoff::new(base, cap);
-        for _ in 0..12 {
-            backoff.next_delay();
-        }
-        for _ in 0..256 {
-            backoff.reset();
-            let delay_ms = backoff.next_delay().as_millis() as u64;
-            assert!(
-                delay_ms <= 100,
-                "after reset delay {delay_ms}ms exceeded base ceiling 100ms"
-            );
-        }
-    }
-
-    #[test]
-    fn attempt_counter_increments_per_delay_and_zeroes_on_reset() {
-        let mut backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(100));
-        assert_eq!(backoff.attempt(), 0);
-        for expected in 1..=5u32 {
-            backoff.next_delay();
-            assert_eq!(backoff.attempt(), expected);
-        }
-        backoff.reset();
-        assert_eq!(backoff.attempt(), 0);
-    }
-
-    #[test]
-    fn default_curve_starts_at_250ms_base_and_never_exceeds_60s_cap() {
-        for _ in 0..64 {
-            let mut backoff = Backoff::default();
-            assert!(
-                backoff.next_delay().as_millis() as u64 <= 250,
-                "default first delay exceeded 250ms base"
-            );
-            for _ in 0..39 {
+        #[test]
+        fn returns_ceiling_from_cap_to_base() {
+            let base = Duration::from_millis(100);
+            let cap = Duration::from_millis(60_000);
+            let mut backoff = Backoff::new(base, cap);
+            for _ in 0..12 {
+                backoff.next_delay();
+            }
+            for _ in 0..256 {
+                backoff.reset();
+                let delay_ms = backoff.next_delay().as_millis() as u64;
                 assert!(
-                    backoff.next_delay().as_millis() as u64 <= 60_000,
-                    "default delay exceeded 60s cap"
+                    delay_ms <= 100,
+                    "after reset delay {delay_ms}ms exceeded base ceiling 100ms"
                 );
+            }
+        }
+
+        #[test]
+        fn zeroes_attempt_counter() {
+            let mut backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(100));
+            for _ in 0..5 {
+                backoff.next_delay();
+            }
+            backoff.reset();
+            assert_eq!(backoff.attempt(), 0);
+        }
+    }
+
+    mod attempt {
+        use super::*;
+
+        #[test]
+        fn increments_per_delay() {
+            let mut backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(100));
+            assert_eq!(backoff.attempt(), 0);
+            for expected in 1..=5u32 {
+                backoff.next_delay();
+                assert_eq!(backoff.attempt(), expected);
+            }
+        }
+    }
+
+    mod default_curve {
+        use super::*;
+
+        #[test]
+        fn first_delay_stays_within_base() {
+            for _ in 0..64 {
+                let mut backoff = Backoff::default();
+                assert!(backoff.next_delay().as_millis() as u64 <= 250);
+            }
+        }
+
+        #[test]
+        fn never_exceeds_cap() {
+            for _ in 0..64 {
+                let mut backoff = Backoff::default();
+                for _ in 0..40 {
+                    assert!(backoff.next_delay().as_millis() as u64 <= 60_000);
+                }
             }
         }
     }

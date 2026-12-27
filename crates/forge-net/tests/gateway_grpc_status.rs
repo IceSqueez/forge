@@ -17,6 +17,7 @@ use forge_net::{
     TransportKind,
 };
 use forge_types::Secret;
+use rstest::rstest;
 use tokio_util::sync::CancellationToken;
 
 const PATH: &str = "/forge.test.Feed/Stream";
@@ -105,88 +106,101 @@ fn steps_for(seen: &Seen) -> Vec<Step> {
     }
 }
 
-#[tokio::test]
-async fn every_call_status_code_maps_to_its_gateway_outcome_in_trailers_and_trailers_only() {
-    let server = H2Server::scripted(steps_for).await;
+async fn open_failure(steps: Vec<Step>) -> GatewayFailure {
+    let server = H2Server::serving(steps).await;
     let harness = Harness::new(&server.uri(), platform());
-    let exhausted = Outcome::Failed(GatewayFailure::RateLimited {
+    harness
+        .gateway
+        .open_grpc_stream(call().bearer(Secret::new(TOKEN)), CancellationToken::new())
+        .await
+        .unwrap_err()
+}
+
+fn exhausted_outcome() -> Outcome {
+    Outcome::Failed(GatewayFailure::RateLimited {
         status: 429,
         retry_after: PLATFORM_NO_HINT_WAIT,
         scope: ThrottleScope::Bucket,
         excerpt: BodyExcerpt::default(),
-    });
-    let unimplemented = Outcome::Failed(GatewayFailure::ProtocolNotOffered {
+    })
+}
+
+fn unimplemented_outcome() -> Outcome {
+    Outcome::Failed(GatewayFailure::ProtocolNotOffered {
         excerpt: BodyExcerpt::default(),
-    });
-    let table = [
-        (0, Outcome::Clean),
-        (1, Outcome::Transport(TransportKind::Other)),
-        (2, plain(500)),
-        (3, plain(400)),
-        (4, Outcome::Transport(TransportKind::Timeout)),
-        (5, plain(404)),
-        (6, plain(409)),
-        (7, plain(403)),
-        (8, exhausted),
-        (9, plain(400)),
-        (10, plain(409)),
-        (11, plain(400)),
-        (12, unimplemented),
-        (13, plain(500)),
-        (14, Outcome::Transport(TransportKind::Other)),
-        (15, plain(500)),
-        (16, plain(401)),
-        (17, plain(500)),
-        (99, plain(500)),
-    ];
-    for placement in [TRAILERS, HEADERS] {
-        for (code, expected) in &table {
-            let request = GrpcRequest::new(format!("/codes/{placement}/{code}"), Vec::new(), CAP)
-                .read_idle(HANG_GUARD);
-            let mut stream = harness
-                .gateway
-                .open_grpc_stream(request, CancellationToken::new())
-                .await
-                .unwrap();
-
-            let items = drain(&mut stream).await;
-
-            assert_eq!(items.len(), 1, "{placement} {code}: {items:?}");
-            assert_eq!(
-                outcome_of(end_of(&items)),
-                *expected,
-                "{placement} code {code}"
-            );
-        }
-    }
+    })
 }
 
+#[rstest]
+#[case::ok(0, Outcome::Clean)]
+#[case::cancelled(1, Outcome::Transport(TransportKind::Other))]
+#[case::unknown(2, plain(500))]
+#[case::invalid_argument(3, plain(400))]
+#[case::deadline_exceeded(4, Outcome::Transport(TransportKind::Timeout))]
+#[case::not_found(5, plain(404))]
+#[case::already_exists(6, plain(409))]
+#[case::permission_denied(7, plain(403))]
+#[case::resource_exhausted(8, exhausted_outcome())]
+#[case::failed_precondition(9, plain(400))]
+#[case::aborted(10, plain(409))]
+#[case::out_of_range(11, plain(400))]
+#[case::unimplemented(12, unimplemented_outcome())]
+#[case::internal(13, plain(500))]
+#[case::unavailable(14, Outcome::Transport(TransportKind::Other))]
+#[case::data_loss(15, plain(500))]
+#[case::unauthenticated(16, plain(401))]
+#[case::undefined_17(17, plain(500))]
+#[case::undefined_99(99, plain(500))]
 #[tokio::test]
-async fn grpc_message_is_percent_decoded_before_the_bearer_is_masked() {
-    let request = call().bearer(Secret::new(TOKEN));
-    let mut trailers = status_pairs(PERMISSION_DENIED);
-    trailers.push((
-        GRPC_MESSAGE,
-        "token%20tok%2Dgrpc%2D7f3a%20refused%20%E2%9C%93".to_owned(),
-    ));
+async fn maps_call_status(
+    #[values(TRAILERS, HEADERS)] placement: &str,
+    #[case] code: u32,
+    #[case] expected: Outcome,
+) {
+    let server = H2Server::scripted(steps_for).await;
+    let harness = Harness::new(&server.uri(), platform());
+    let request = GrpcRequest::new(format!("/codes/{placement}/{code}"), Vec::new(), CAP)
+        .read_idle(HANG_GUARD);
+    let mut stream = harness
+        .gateway
+        .open_grpc_stream(request, CancellationToken::new())
+        .await
+        .unwrap();
 
-    let failure = failure_with(request, trailers).await;
+    let items = drain(&mut stream).await;
 
-    assert_eq!(
-        failure.excerpt().unwrap().as_str(),
-        "token *** refused \u{2713}"
-    );
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(outcome_of(end_of(&items)), expected);
 }
 
-#[tokio::test]
-async fn excerpt_prefers_grpc_message_and_falls_back_to_the_details_message() {
-    let details = details_bin(&status_proto(Some("from details"), &[]));
-    for (message, expected) in [
-        (Some("from%20header"), "from header"),
-        (None, "from details"),
-    ] {
+mod excerpt {
+    use super::*;
+
+    #[tokio::test]
+    async fn percent_decodes_message_before_masking() {
+        let request = call().bearer(Secret::new(TOKEN));
         let mut trailers = status_pairs(PERMISSION_DENIED);
-        trailers.push((GRPC_DETAILS, details.clone()));
+        trailers.push((
+            GRPC_MESSAGE,
+            "token%20tok%2Dgrpc%2D7f3a%20refused%20%E2%9C%93".to_owned(),
+        ));
+
+        let failure = failure_with(request, trailers).await;
+
+        assert_eq!(
+            failure.excerpt().unwrap().as_str(),
+            "token *** refused \u{2713}"
+        );
+    }
+
+    #[rstest]
+    #[case::grpc_message_preferred(Some("from%20header"), "from header")]
+    #[case::details_message_fallback(None, "from details")]
+    #[tokio::test]
+    async fn reads_message_source(#[case] message: Option<&str>, #[case] expected: &str) {
+        let details = details_bin(&status_proto(Some("from details"), &[]));
+        let mut trailers = status_pairs(PERMISSION_DENIED);
+        trailers.push((GRPC_DETAILS, details));
         if let Some(message) = message {
             trailers.push((GRPC_MESSAGE, message.to_owned()));
         }
@@ -195,113 +209,112 @@ async fn excerpt_prefers_grpc_message_and_falls_back_to_the_details_message() {
 
         assert_eq!(failure.excerpt().unwrap().as_str(), expected);
     }
-}
 
-#[tokio::test]
-async fn details_message_carrying_the_bearer_is_masked() {
-    let details = details_bin(&status_proto(Some("bad token tok-grpc-7f3a"), &[]));
-    let mut trailers = status_pairs(PERMISSION_DENIED);
-    trailers.push((GRPC_DETAILS, details));
+    #[tokio::test]
+    async fn masks_bearer_in_details_message() {
+        let details = details_bin(&status_proto(Some("bad token tok-grpc-7f3a"), &[]));
+        let mut trailers = status_pairs(PERMISSION_DENIED);
+        trailers.push((GRPC_DETAILS, details));
 
-    let failure = failure_with(call().bearer(Secret::new(TOKEN)), trailers).await;
+        let failure = failure_with(call().bearer(Secret::new(TOKEN)), trailers).await;
 
-    assert_eq!(failure.excerpt().unwrap().as_str(), "bad token ***");
-}
+        assert_eq!(failure.excerpt().unwrap().as_str(), "bad token ***");
+    }
 
-#[tokio::test]
-async fn quota_reasons_reach_the_excerpt_with_and_without_base64_padding() {
-    for reason in ["quotaExceeded", "rateLimitExceeded"] {
+    #[rstest]
+    fn padded_fixture_carries_base64_padding(
+        #[values("quotaExceeded", "rateLimitExceeded")] reason: &str,
+    ) {
+        let padded = padded_details_bin(&status_proto(Some("quota"), &[error_info(reason)]));
+        assert!(padded.ends_with('='), "{padded}");
+    }
+
+    #[rstest]
+    #[tokio::test]
+    async fn carries_quota_reason(
+        #[values("quotaExceeded", "rateLimitExceeded")] reason: &str,
+        #[values(padded_details_bin, details_bin)] encode: fn(&[u8]) -> String,
+    ) {
         let status = status_proto(Some("quota"), &[error_info(reason)]);
-        let padded = padded_details_bin(&status);
-        assert!(
-            padded.ends_with('='),
-            "fixture must carry padding: {padded}"
-        );
-        for encoded in [padded, details_bin(&status)] {
-            let failure = failure_with(
-                call(),
-                exhausted_with(vec![(GRPC_DETAILS, encoded.clone())]),
-            )
-            .await;
 
-            assert_eq!(
-                rate_limited(&failure).1.as_deref(),
-                Some(reason),
-                "{encoded}"
-            );
-        }
+        let failure = failure_with(
+            call(),
+            exhausted_with(vec![(GRPC_DETAILS, encode(&status))]),
+        )
+        .await;
+
+        assert_eq!(rate_limited(&failure).1.as_deref(), Some(reason));
+    }
+
+    #[rstest]
+    #[case::invalid_characters("quota exceeded")]
+    #[case::carries_secret("quota.tokgrpc7f3a")]
+    #[tokio::test]
+    async fn drops_unusable_reason(#[case] reason: &str) {
+        let details = details_bin(&status_proto(None, &[error_info(reason)]));
+        let request = call().bearer(Secret::new("tokgrpc7f3a"));
+
+        let failure = failure_with(request, exhausted_with(vec![(GRPC_DETAILS, details)])).await;
+
+        assert_eq!(rate_limited(&failure).1, None);
     }
 }
 
-#[tokio::test]
-async fn retry_hint_prefers_retry_info_then_retry_after_then_the_profile_default() {
-    let retry_details = details_bin(&status_proto(None, &[retry_info(7, 500_000_000)]));
-    for (extra, expected) in [
-        (
-            vec![
-                (GRPC_DETAILS, retry_details.clone()),
-                (RETRY_AFTER, "30".to_owned()),
-            ],
-            Duration::from_millis(7_500),
-        ),
-        (
-            vec![(RETRY_AFTER, "30".to_owned())],
-            Duration::from_secs(30),
-        ),
-        (Vec::new(), PLATFORM_NO_HINT_WAIT),
-    ] {
+mod retry_hint {
+    use super::*;
+
+    fn retry_details() -> String {
+        details_bin(&status_proto(None, &[retry_info(7, 500_000_000)]))
+    }
+
+    #[rstest]
+    #[case::retry_info_first(
+        vec![(GRPC_DETAILS, retry_details()), (RETRY_AFTER, "30".to_owned())],
+        Duration::from_millis(7_500)
+    )]
+    #[case::retry_after_second(vec![(RETRY_AFTER, "30".to_owned())], Duration::from_secs(30))]
+    #[case::profile_default_last(Vec::new(), PLATFORM_NO_HINT_WAIT)]
+    #[tokio::test]
+    async fn follows_precedence(#[case] extra: Pairs, #[case] expected: Duration) {
         let failure = failure_with(call(), exhausted_with(extra)).await;
 
         assert_eq!(rate_limited(&failure).0, expected);
     }
-}
 
-#[tokio::test]
-async fn retry_info_beyond_the_remote_cooldown_ceiling_is_capped() {
-    let details = details_bin(&status_proto(None, &[retry_info(10_000_000, 0)]));
+    #[tokio::test]
+    async fn caps_retry_info_at_cooldown_ceiling() {
+        let details = details_bin(&status_proto(None, &[retry_info(10_000_000, 0)]));
 
-    let failure = failure_with(call(), exhausted_with(vec![(GRPC_DETAILS, details)])).await;
+        let failure = failure_with(call(), exhausted_with(vec![(GRPC_DETAILS, details)])).await;
 
-    assert_eq!(rate_limited(&failure).0, MAX_REMOTE_COOLDOWN);
-}
+        assert_eq!(rate_limited(&failure).0, MAX_REMOTE_COOLDOWN);
+    }
 
-#[tokio::test]
-async fn unreadable_details_leave_the_failure_classified_by_code_alone() {
-    let whole = status_proto(None, &[error_info("quotaExceeded"), retry_info(9, 0)]);
-    for encoded in [
-        "%%not-base64%%".to_owned(),
-        details_bin(&whole[..whole.len() - 3]),
-        details_bin(&[0x0b, 0x01]),
-    ] {
-        let mut extra = vec![(GRPC_DETAILS, encoded.clone())];
-        extra.push((GRPC_MESSAGE, "slow down".to_owned()));
+    fn truncated_status() -> String {
+        let whole = status_proto(None, &[error_info("quotaExceeded"), retry_info(9, 0)]);
+        details_bin(&whole[..whole.len() - 3])
+    }
+
+    #[rstest]
+    #[case::not_base64("%%not-base64%%".to_owned())]
+    #[case::truncated_status(truncated_status())]
+    #[case::group_wire_type(details_bin(&[0x0b, 0x01]))]
+    #[tokio::test]
+    async fn ignores_unreadable_details(#[case] encoded: String) {
+        let extra = vec![
+            (GRPC_DETAILS, encoded),
+            (GRPC_MESSAGE, "slow down".to_owned()),
+        ];
 
         let failure = failure_with(call(), exhausted_with(extra)).await;
 
-        assert_eq!(
-            rate_limited(&failure),
-            (PLATFORM_NO_HINT_WAIT, None),
-            "{encoded}"
-        );
+        assert_eq!(rate_limited(&failure), (PLATFORM_NO_HINT_WAIT, None));
         assert_eq!(failure.excerpt().unwrap().as_str(), "slow down");
     }
 }
 
 #[tokio::test]
-async fn reason_with_invalid_characters_or_carrying_the_secret_is_dropped() {
-    let secret = "tokgrpc7f3a";
-    for reason in ["quota exceeded", "quota.tokgrpc7f3a"] {
-        let details = details_bin(&status_proto(None, &[error_info(reason)]));
-        let request = call().bearer(Secret::new(secret));
-
-        let failure = failure_with(request, exhausted_with(vec![(GRPC_DETAILS, details)])).await;
-
-        assert_eq!(rate_limited(&failure).1, None, "{reason}");
-    }
-}
-
-#[tokio::test]
-async fn resource_exhausted_end_leaves_the_shared_limiter_to_the_caller() {
+async fn resource_exhausted_leaves_limiter_to_caller() {
     let details = details_bin(&status_proto(None, &[retry_info(12, 0)]));
     let (harness, items) = end_with(
         call(),
@@ -316,25 +329,17 @@ async fn resource_exhausted_end_leaves_the_shared_limiter_to_the_caller() {
     assert_eq!(harness.limiter.observed_throttles(), Vec::<Duration>::new());
 }
 
-async fn open_failure(steps: Vec<Step>) -> GatewayFailure {
-    let server = H2Server::serving(steps).await;
-    let harness = Harness::new(&server.uri(), platform());
-    harness
-        .gateway
-        .open_grpc_stream(call().bearer(Secret::new(TOKEN)), CancellationToken::new())
-        .await
-        .unwrap_err()
-}
+mod protocol_not_offered {
+    use super::*;
 
-#[tokio::test]
-async fn answers_without_a_grpc_content_type_or_with_404_are_protocol_not_offered() {
-    for (status, content_type) in [
-        (200, "text/html"),
-        (200, "application/grpc-web"),
-        (200, "application/grpcx"),
-        (404, "text/plain"),
-        (404, GRPC),
-    ] {
+    #[rstest]
+    #[case::html(200, "text/html")]
+    #[case::grpc_web(200, "application/grpc-web")]
+    #[case::grpcx(200, "application/grpcx")]
+    #[case::not_found_plain(404, "text/plain")]
+    #[case::not_found_grpc(404, GRPC)]
+    #[tokio::test]
+    async fn detected_from_answer(#[case] status: u16, #[case] content_type: &str) {
         let failure = open_failure(vec![
             head_with(status, content_type, Vec::new(), false),
             Step::Data(b"<html>not here</html>".to_vec()),
@@ -344,72 +349,81 @@ async fn answers_without_a_grpc_content_type_or_with_404_are_protocol_not_offere
 
         assert!(
             matches!(failure, GatewayFailure::ProtocolNotOffered { .. }),
-            "{status} {content_type}: {failure:?}"
+            "{failure:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn excerpt_masks_bearer() {
+        let failure = open_failure(vec![
+            head_with(200, "text/html", Vec::new(), false),
+            Step::Data(format!("<p>sign in {TOKEN}</p>").into_bytes()),
+            Step::Finish,
+        ])
+        .await;
+
+        assert_eq!(failure.excerpt().unwrap().as_str(), "<p>sign in ***</p>");
+    }
+}
+
+#[rstest]
+#[case::proto_suffix("application/grpc+proto")]
+#[case::charset_param("application/grpc;charset=utf-8")]
+#[case::mixed_case("Application/GRPC")]
+#[tokio::test]
+async fn accepts_content_type_variant(#[case] content_type: &str) {
+    let (_harness, items) = end_with(
+        call(),
+        vec![
+            head_with(200, content_type, Vec::new(), false),
+            Step::Trailers(status_pairs("0")),
+        ],
+    )
+    .await;
+
+    assert_eq!(end_of(&items), Ok(()));
+}
+
+mod non_grpc_refusal {
+    use super::*;
+
+    #[rstest]
+    #[case::unauthorized(401)]
+    #[case::forbidden(403)]
+    #[case::unavailable(503)]
+    #[tokio::test]
+    async fn maps_like_plain_http(#[case] status: u16) {
+        let failure = open_failure(vec![head_with(status, "text/plain", Vec::new(), true)]).await;
+
+        assert_eq!(Outcome::Failed(failure), plain(status));
+    }
+
+    #[tokio::test]
+    async fn throttle_maps_to_rate_limited() {
+        let throttled = open_failure(vec![head_with(
+            429,
+            "text/plain",
+            vec![(RETRY_AFTER, "4".to_owned())],
+            true,
+        )])
+        .await;
+
+        assert!(
+            matches!(
+                throttled,
+                GatewayFailure::RateLimited {
+                    status: 429,
+                    retry_after,
+                    ..
+                } if retry_after == Duration::from_secs(4)
+            ),
+            "{throttled:?}"
         );
     }
 }
 
 #[tokio::test]
-async fn protocol_not_offered_excerpt_masks_the_bearer() {
-    let failure = open_failure(vec![
-        head_with(200, "text/html", Vec::new(), false),
-        Step::Data(format!("<p>sign in {TOKEN}</p>").into_bytes()),
-        Step::Finish,
-    ])
-    .await;
-
-    assert_eq!(failure.excerpt().unwrap().as_str(), "<p>sign in ***</p>");
-}
-
-#[tokio::test]
-async fn grpc_content_type_variants_are_accepted() {
-    for content_type in [
-        "application/grpc+proto",
-        "application/grpc;charset=utf-8",
-        "Application/GRPC",
-    ] {
-        let (_harness, items) = end_with(
-            call(),
-            vec![
-                head_with(200, content_type, Vec::new(), false),
-                Step::Trailers(status_pairs("0")),
-            ],
-        )
-        .await;
-
-        assert_eq!(end_of(&items), Ok(()), "{content_type}");
-    }
-}
-
-#[tokio::test]
-async fn refusals_without_grpc_keep_the_rest_classification() {
-    for (status, expected) in [(401, plain(401)), (403, plain(403)), (503, plain(503))] {
-        let failure = open_failure(vec![head_with(status, "text/plain", Vec::new(), true)]).await;
-
-        assert_eq!(Outcome::Failed(failure), expected, "{status}");
-    }
-    let throttled = open_failure(vec![head_with(
-        429,
-        "text/plain",
-        vec![(RETRY_AFTER, "4".to_owned())],
-        true,
-    )])
-    .await;
-    assert!(
-        matches!(
-            throttled,
-            GatewayFailure::RateLimited {
-                status: 429,
-                retry_after,
-                ..
-            } if retry_after == Duration::from_secs(4)
-        ),
-        "{throttled:?}"
-    );
-}
-
-#[tokio::test]
-async fn non_ok_http_status_with_a_grpc_status_is_read_as_a_call_status() {
+async fn reads_grpc_status_on_non_ok_http() {
     let (_harness, items) = end_with(
         call(),
         vec![head_with(503, GRPC, status_pairs(UNAVAILABLE), true)],

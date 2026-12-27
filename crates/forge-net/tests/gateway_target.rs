@@ -8,6 +8,7 @@ use forge_net::{
     HostRejection, InvalidRequest, Method, MultipartBody, RateLimitOutcome, RequestBody,
 };
 use forge_types::Secret;
+use rstest::rstest;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -29,129 +30,106 @@ fn build(raw: &str, profile: GatewayProfile) -> Result<Gateway, GatewayBuildErro
     )
 }
 
-#[test]
-fn base_url_rules_reject_each_unsafe_shape_with_its_own_error() {
-    let guarded = GatewayProfile::user_directed(false);
-    for (raw, profile, expected) in [
-        ("not a url", platform(), GatewayBuildError::MalformedBase),
-        (
-            "/relative/path",
-            platform(),
-            GatewayBuildError::MalformedBase,
-        ),
-        (
-            "mailto:ops@example.com",
-            platform(),
-            GatewayBuildError::MalformedBase,
-        ),
-        (
-            "http://api.example.com",
-            platform(),
-            GatewayBuildError::InsecureBase,
-        ),
-        (
-            "http://192.0.2.10",
-            platform(),
-            GatewayBuildError::InsecureBase,
-        ),
-        (
-            "ftp://127.0.0.1",
-            platform(),
-            GatewayBuildError::InsecureBase,
-        ),
-        (
-            "ws://localhost",
-            platform(),
-            GatewayBuildError::InsecureBase,
-        ),
-        (
-            "https://user:pw@api.example.com",
-            platform(),
-            GatewayBuildError::EmbeddedCredentials,
-        ),
-        (
-            "https://user@api.example.com",
-            platform(),
-            GatewayBuildError::EmbeddedCredentials,
-        ),
-        (
-            "https://api.example.com/v1?key=1",
-            platform(),
-            GatewayBuildError::QueryOrFragment,
-        ),
-        (
-            "https://api.example.com/v1#top",
-            platform(),
-            GatewayBuildError::QueryOrFragment,
-        ),
-        (
-            "https://10.0.0.1",
-            guarded,
-            GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial),
-        ),
-        (
-            "http://127.0.0.1:8080",
-            guarded,
-            GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial),
-        ),
-        (
-            "https://[fd00::1]",
-            guarded,
-            GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial),
-        ),
-    ] {
-        assert_eq!(build(raw, profile).unwrap_err(), expected, "base {raw:?}");
+fn guarded() -> GatewayProfile {
+    GatewayProfile::user_directed(false)
+}
+
+mod base_url {
+    use super::*;
+
+    #[rstest]
+    #[case::malformed_text("not a url", platform(), GatewayBuildError::MalformedBase)]
+    #[case::relative("/relative/path", platform(), GatewayBuildError::MalformedBase)]
+    #[case::mailto("mailto:ops@example.com", platform(), GatewayBuildError::MalformedBase)]
+    #[case::http_remote("http://api.example.com", platform(), GatewayBuildError::InsecureBase)]
+    #[case::http_literal("http://192.0.2.10", platform(), GatewayBuildError::InsecureBase)]
+    #[case::ftp_loopback("ftp://127.0.0.1", platform(), GatewayBuildError::InsecureBase)]
+    #[case::ws_loopback("ws://localhost", platform(), GatewayBuildError::InsecureBase)]
+    #[case::user_password(
+        "https://user:pw@api.example.com",
+        platform(),
+        GatewayBuildError::EmbeddedCredentials
+    )]
+    #[case::user_only(
+        "https://user@api.example.com",
+        platform(),
+        GatewayBuildError::EmbeddedCredentials
+    )]
+    #[case::query(
+        "https://api.example.com/v1?key=1",
+        platform(),
+        GatewayBuildError::QueryOrFragment
+    )]
+    #[case::fragment(
+        "https://api.example.com/v1#top",
+        platform(),
+        GatewayBuildError::QueryOrFragment
+    )]
+    #[case::guarded_private_v4(
+        "https://10.0.0.1",
+        guarded(),
+        GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial)
+    )]
+    #[case::guarded_loopback(
+        "http://127.0.0.1:8080",
+        guarded(),
+        GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial)
+    )]
+    #[case::guarded_ula(
+        "https://[fd00::1]",
+        guarded(),
+        GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial)
+    )]
+    fn rejects_unsafe_shape(
+        #[case] raw: &str,
+        #[case] profile: GatewayProfile,
+        #[case] expected: GatewayBuildError,
+    ) {
+        assert_eq!(build(raw, profile).unwrap_err(), expected);
+    }
+
+    #[rstest]
+    #[case::https("https://api.example.com/v1", platform())]
+    #[case::loopback_v4("http://127.0.0.1:9000", platform())]
+    #[case::loopback_v4_range("http://127.8.0.1", platform())]
+    #[case::localhost("http://localhost:9000/api", platform())]
+    #[case::localhost_upper("http://LOCALHOST", platform())]
+    #[case::loopback_v6("http://[::1]:9000", platform())]
+    #[case::https_private_platform("https://10.0.0.1", platform())]
+    #[case::https_private_allow_local("https://10.0.0.1", GatewayProfile::user_directed(true))]
+    #[case::https_guarded("https://api.example.com", guarded())]
+    fn accepts_safe_base(#[case] raw: &str, #[case] profile: GatewayProfile) {
+        assert!(build(raw, profile).is_ok());
     }
 }
 
-#[test]
-fn base_url_accepts_https_and_plain_http_only_on_loopback_hosts() {
-    for (raw, profile) in [
-        ("https://api.example.com/v1", platform()),
-        ("http://127.0.0.1:9000", platform()),
-        ("http://127.8.0.1", platform()),
-        ("http://localhost:9000/api", platform()),
-        ("http://LOCALHOST", platform()),
-        ("http://[::1]:9000", platform()),
-        ("https://10.0.0.1", platform()),
-        ("https://10.0.0.1", GatewayProfile::user_directed(true)),
-        (
-            "https://api.example.com",
-            GatewayProfile::user_directed(false),
-        ),
-    ] {
-        assert!(
-            build(raw, profile).is_ok(),
-            "base {raw:?} should be accepted"
-        );
-    }
-}
+mod request_path {
+    use super::*;
 
-#[tokio::test]
-async fn request_path_is_appended_to_the_base_path_whatever_the_slashes() {
-    for (base_path, path, expected) in [
-        ("/v1", "users", "/v1/users"),
-        ("/v1", "/users", "/v1/users"),
-        ("/v1/", "users", "/v1/users"),
-        ("/v1/", "//users", "/v1/users"),
-        ("", "users/42", "/users/42"),
-        ("/api/v2", "webhooks/1/abc", "/api/v2/webhooks/1/abc"),
-    ] {
+    #[rstest]
+    #[case::plain_join("/v1", "users", "/v1/users")]
+    #[case::leading_slash("/v1", "/users", "/v1/users")]
+    #[case::trailing_base_slash("/v1/", "users", "/v1/users")]
+    #[case::doubled_slash("/v1/", "//users", "/v1/users")]
+    #[case::root_base("", "users/42", "/users/42")]
+    #[case::nested_base("/api/v2", "webhooks/1/abc", "/api/v2/webhooks/1/abc")]
+    #[tokio::test]
+    async fn appends_to_base_path(
+        #[case] base_path: &str,
+        #[case] path: &str,
+        #[case] expected: &str,
+    ) {
         let server = ok_server().await;
         let harness = Harness::new(&format!("{}{base_path}", server.uri()), platform());
         harness.ok(GatewayRequest::get(path)).await;
         let seen = received(&server).await;
         assert_eq!(seen.len(), 1);
-        assert_eq!(
-            seen[0].url.path(),
-            expected,
-            "base {base_path:?} + {path:?}"
-        );
+        assert_eq!(seen[0].url.path(), expected);
     }
 }
 
 #[tokio::test]
-async fn query_pairs_are_encoded_onto_the_request() {
+async fn encodes_query_pairs() {
     let server = ok_server().await;
     let harness = Harness::new(&server.uri(), platform());
     harness
@@ -174,173 +152,173 @@ async fn query_pairs_are_encoded_onto_the_request() {
     );
 }
 
-#[tokio::test]
-async fn invalid_requests_fail_before_the_limiter_or_the_network() {
-    let server = ok_server().await;
-    let uri = server.uri();
-    for (request, expected) in [
-        (
-            GatewayRequest::get("users?id=1"),
-            InvalidRequest::QueryInPath,
-        ),
-        (
-            GatewayRequest::get("users#frag"),
-            InvalidRequest::QueryInPath,
-        ),
-        (
-            GatewayRequest::absolute(Method::Get, format!("{uri}/users")),
-            InvalidRequest::AbsoluteUrlNotAllowed,
-        ),
-        (
-            GatewayRequest::get("users").header("bad name", "v"),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").header("x-trace", "line\nbreak"),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").api_key("bad header", Secret::new("k")),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").bearer(Secret::new("tok\nen")),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").authorization("", Secret::new("tok")),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").authorization("O Auth", Secret::new("tok")),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::get("users").authorization("OAuth", Secret::new("tok\nen")),
-            InvalidRequest::InvalidHeader,
-        ),
-        (
-            GatewayRequest::post("users").body(RequestBody::raw("text/plain\nx", b"x".to_vec())),
-            InvalidRequest::InvalidContentType,
-        ),
-        (
-            GatewayRequest::post("users").body(MultipartBody::new().file(
-                "file",
-                "a.bin",
-                "not a mime",
-                b"x".to_vec(),
-            )),
-            InvalidRequest::InvalidContentType,
-        ),
-    ] {
-        let harness = Harness::new(&uri, platform());
+mod invalid_request {
+    use super::*;
+
+    #[rstest]
+    #[case::query_in_path(GatewayRequest::get("users?id=1"), InvalidRequest::QueryInPath)]
+    #[case::fragment_in_path(GatewayRequest::get("users#frag"), InvalidRequest::QueryInPath)]
+    #[case::absolute_url(
+        GatewayRequest::absolute(Method::Get, "http://127.0.0.1:9/users"),
+        InvalidRequest::AbsoluteUrlNotAllowed
+    )]
+    #[case::bad_header_name(
+        GatewayRequest::get("users").header("bad name", "v"),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::header_newline(
+        GatewayRequest::get("users").header("x-trace", "line\nbreak"),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::api_key_bad_name(
+        GatewayRequest::get("users").api_key("bad header", Secret::new("k")),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::bearer_newline(
+        GatewayRequest::get("users").bearer(Secret::new("tok\nen")),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::empty_scheme(
+        GatewayRequest::get("users").authorization("", Secret::new("tok")),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::scheme_space(
+        GatewayRequest::get("users").authorization("O Auth", Secret::new("tok")),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::scheme_token_newline(
+        GatewayRequest::get("users").authorization("OAuth", Secret::new("tok\nen")),
+        InvalidRequest::InvalidHeader
+    )]
+    #[case::raw_content_type(
+        GatewayRequest::post("users").body(RequestBody::raw("text/plain\nx", b"x".to_vec())),
+        InvalidRequest::InvalidContentType
+    )]
+    #[case::multipart_mime(
+        GatewayRequest::post("users").body(MultipartBody::new().file(
+            "file",
+            "a.bin",
+            "not a mime",
+            b"x".to_vec(),
+        )),
+        InvalidRequest::InvalidContentType
+    )]
+    #[tokio::test]
+    async fn fails_before_limiter(
+        #[case] request: GatewayRequest,
+        #[case] expected: InvalidRequest,
+    ) {
+        let server = ok_server().await;
+        let harness = Harness::new(&server.uri(), platform());
         let failure = harness.fail(request).await;
         assert_eq!(failure, GatewayFailure::InvalidRequest(expected));
-        assert_eq!(harness.limiter.acquire_count(), 0, "{expected:?}");
+        assert_eq!(harness.limiter.acquire_count(), 0);
+        assert!(received(&server).await.is_empty());
     }
-    assert!(received(&server).await.is_empty());
 }
 
-#[tokio::test]
-async fn credential_headers_are_refused_as_plain_or_api_key_headers_in_any_case() {
-    let server = ok_server().await;
-    let plain = [
-        "Authorization",
-        "authorization",
-        "Proxy-Authorization",
-        "proxy-authorization",
-        "Cookie",
-        "COOKIE",
-    ]
-    .map(|name| (name, GatewayRequest::get("users").header(name, "secret")));
-    let api_key = [
-        "Authorization",
-        "AUTHORIZATION",
-        "authorization",
-        "Proxy-Authorization",
-        "PROXY-AUTHORIZATION",
-        "proxy-authorization",
-    ]
-    .map(|name| {
-        (
-            name,
-            GatewayRequest::get("users").api_key(name, Secret::new("secret")),
-        )
-    });
-    for (name, request) in plain.into_iter().chain(api_key) {
+mod sensitive_header {
+    use super::*;
+
+    async fn assert_refused_before_limiter(request: GatewayRequest) {
+        let server = ok_server().await;
         let harness = Harness::new(&server.uri(), platform());
         let failure = harness.fail(request).await;
         assert_eq!(
             failure,
-            GatewayFailure::InvalidRequest(InvalidRequest::SensitiveHeader),
-            "{name}"
+            GatewayFailure::InvalidRequest(InvalidRequest::SensitiveHeader)
         );
-        assert_eq!(harness.limiter.acquire_count(), 0, "{name}");
+        assert_eq!(harness.limiter.acquire_count(), 0);
+        assert!(received(&server).await.is_empty());
     }
-    assert!(received(&server).await.is_empty());
+
+    #[rstest]
+    #[case::authorization("Authorization")]
+    #[case::authorization_lower("authorization")]
+    #[case::proxy_authorization("Proxy-Authorization")]
+    #[case::proxy_authorization_lower("proxy-authorization")]
+    #[case::cookie("Cookie")]
+    #[case::cookie_upper("COOKIE")]
+    #[tokio::test]
+    async fn refuses_plain_header(#[case] name: &str) {
+        assert_refused_before_limiter(GatewayRequest::get("users").header(name, "secret")).await;
+    }
+
+    #[rstest]
+    #[case::authorization("Authorization")]
+    #[case::authorization_upper("AUTHORIZATION")]
+    #[case::authorization_lower("authorization")]
+    #[case::proxy_authorization("Proxy-Authorization")]
+    #[case::proxy_authorization_upper("PROXY-AUTHORIZATION")]
+    #[case::proxy_authorization_lower("proxy-authorization")]
+    #[tokio::test]
+    async fn refuses_api_key_header(#[case] name: &str) {
+        assert_refused_before_limiter(
+            GatewayRequest::get("users").api_key(name, Secret::new("secret")),
+        )
+        .await;
+    }
 }
 
-#[tokio::test]
-async fn request_weight_reaches_the_limiter_and_defaults_to_one() {
-    let server = ok_server().await;
-    for (request, expected) in [
-        (GatewayRequest::get("a"), vec![1]),
-        (GatewayRequest::get("a").weight(7), vec![7]),
-    ] {
+mod limiter {
+    use super::*;
+
+    #[rstest]
+    #[case::default_weight(GatewayRequest::get("a"), vec![1])]
+    #[case::explicit_weight(GatewayRequest::get("a").weight(7), vec![7])]
+    #[tokio::test]
+    async fn receives_request_weight(#[case] request: GatewayRequest, #[case] expected: Vec<u32>) {
+        let server = ok_server().await;
         let harness = Harness::new(&server.uri(), platform());
         harness.ok(request).await;
         assert_eq!(harness.limiter.acquired_weights(), expected);
     }
-}
 
-#[tokio::test]
-async fn exhausted_limiter_fails_with_budget_exhausted_and_sends_nothing() {
-    let server = ok_server().await;
-    for limiter in [
-        RecordingRateLimiter::exhausted(),
-        RecordingRateLimiter::failing(),
-    ] {
+    #[rstest]
+    #[case::exhausted(RecordingRateLimiter::exhausted())]
+    #[case::failing(RecordingRateLimiter::failing())]
+    #[tokio::test]
+    async fn refusal_fails_with_budget_exhausted(#[case] limiter: RecordingRateLimiter) {
+        let server = ok_server().await;
         let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
         let failure = harness.fail(GatewayRequest::get("a")).await;
         assert_eq!(
             failure,
             GatewayFailure::BudgetExhausted { retry_after: None }
         );
+        assert!(received(&server).await.is_empty());
     }
-    assert!(received(&server).await.is_empty());
-}
 
-#[tokio::test]
-async fn a_no_wait_request_reports_the_exact_throttle_wait_at_once_and_sends_nothing() {
-    let server = ok_server().await;
-    let wait = Duration::from_millis(42_137);
-    let limiter =
-        RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled { wait_for: wait }));
-    let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
-    let started = tokio::time::Instant::now();
+    #[tokio::test]
+    async fn no_wait_reports_exact_throttle_wait() {
+        let server = ok_server().await;
+        let wait = Duration::from_millis(42_137);
+        let limiter =
+            RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled { wait_for: wait }));
+        let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
+        let started = tokio::time::Instant::now();
 
-    let failure = harness
-        .fail(GatewayRequest::get("a").without_limiter_wait())
-        .await;
+        let failure = harness
+            .fail(GatewayRequest::get("a").without_limiter_wait())
+            .await;
 
-    assert_eq!(
-        failure,
-        GatewayFailure::BudgetExhausted {
-            retry_after: Some(wait)
-        }
-    );
-    assert!(started.elapsed() < wait);
-    assert_eq!(harness.limiter.acquire_count(), 1);
-    assert!(received(&server).await.is_empty());
-}
+        assert_eq!(
+            failure,
+            GatewayFailure::BudgetExhausted {
+                retry_after: Some(wait)
+            }
+        );
+        assert!(started.elapsed() < wait);
+        assert_eq!(harness.limiter.acquire_count(), 1);
+        assert!(received(&server).await.is_empty());
+    }
 
-#[tokio::test]
-async fn a_no_wait_request_reports_no_wait_when_the_limiter_is_exhausted_or_fails() {
-    let server = ok_server().await;
-    for limiter in [
-        RecordingRateLimiter::exhausted(),
-        RecordingRateLimiter::failing(),
-    ] {
+    #[rstest]
+    #[case::exhausted(RecordingRateLimiter::exhausted())]
+    #[case::failing(RecordingRateLimiter::failing())]
+    #[tokio::test]
+    async fn no_wait_reports_no_hint(#[case] limiter: RecordingRateLimiter) {
+        let server = ok_server().await;
         let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
         let failure = harness
             .fail(GatewayRequest::get("a").without_limiter_wait())
@@ -349,215 +327,197 @@ async fn a_no_wait_request_reports_no_wait_when_the_limiter_is_exhausted_or_fail
             failure,
             GatewayFailure::BudgetExhausted { retry_after: None }
         );
+        assert!(received(&server).await.is_empty());
     }
-    assert!(received(&server).await.is_empty());
+
+    #[tokio::test]
+    async fn no_wait_sends_once_granted_again() {
+        let server = ok_server().await;
+        let limiter =
+            RecordingRateLimiter::granting().with_script([Ok(RateLimitOutcome::Throttled {
+                wait_for: Duration::from_secs(60),
+            })]);
+        let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
+
+        let throttled = harness
+            .gateway
+            .send(GatewayRequest::get("a").without_limiter_wait())
+            .await;
+        let granted = harness
+            .gateway
+            .send(GatewayRequest::get("a").without_limiter_wait())
+            .await;
+
+        assert!(
+            matches!(
+                throttled,
+                Err(GatewayFailure::BudgetExhausted {
+                    retry_after: Some(_)
+                })
+            ),
+            "{throttled:?}"
+        );
+        assert!(granted.is_ok(), "{granted:?}");
+        assert_eq!(received(&server).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn waiting_request_sends_after_throttle() {
+        let server = ok_server().await;
+        let wait = Duration::from_millis(20);
+        let limiter = RecordingRateLimiter::granting()
+            .with_script([Ok(RateLimitOutcome::Throttled { wait_for: wait })]);
+        let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
+        let started = tokio::time::Instant::now();
+
+        harness.ok(GatewayRequest::get("a")).await;
+
+        assert!(started.elapsed() >= wait);
+        assert_eq!(harness.limiter.acquire_count(), 2);
+        assert_eq!(received(&server).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn waiting_request_fails_without_hint_when_throttle_persists() {
+        let server = ok_server().await;
+        let limiter = RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled {
+            wait_for: Duration::from_secs(1),
+        }));
+        let profile = platform().with_timings(GatewayTimings {
+            max_throttle_wait: Duration::from_millis(5),
+            ..GatewayTimings::DEFAULT
+        });
+        let harness = Harness::with_limiter(&server.uri(), profile, limiter);
+
+        let failure = harness.fail(GatewayRequest::get("a")).await;
+
+        assert_eq!(
+            failure,
+            GatewayFailure::BudgetExhausted { retry_after: None }
+        );
+        assert!(harness.limiter.acquire_count() > 1);
+        assert!(received(&server).await.is_empty());
+    }
 }
 
-#[tokio::test]
-async fn a_no_wait_request_goes_through_once_the_limiter_grants_again() {
-    let server = ok_server().await;
-    let limiter = RecordingRateLimiter::granting().with_script([Ok(RateLimitOutcome::Throttled {
-        wait_for: Duration::from_secs(60),
-    })]);
-    let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
+mod user_directed {
+    use super::*;
 
-    let throttled = harness
-        .gateway
-        .send(GatewayRequest::get("a").without_limiter_wait())
-        .await;
-    let granted = harness
-        .gateway
-        .send(GatewayRequest::get("a").without_limiter_wait())
-        .await;
+    #[tokio::test]
+    async fn absolute_url_drops_fragment() {
+        let server = ok_server().await;
+        let harness = Harness::new(&server.uri(), GatewayProfile::user_directed(true));
+        let response = harness
+            .ok(GatewayRequest::absolute(
+                Method::Get,
+                format!("{}/hook/path#section", server.uri()),
+            ))
+            .await;
+        assert_eq!(response.status(), 200);
+        let seen = received(&server).await;
+        assert_eq!(seen[0].url.path(), "/hook/path");
+    }
 
-    assert!(
-        matches!(
-            throttled,
-            Err(GatewayFailure::BudgetExhausted {
-                retry_after: Some(_)
-            })
-        ),
-        "{throttled:?}"
-    );
-    assert!(granted.is_ok(), "{granted:?}");
-    assert_eq!(received(&server).await.len(), 1);
-}
-
-#[tokio::test]
-async fn a_waiting_request_sleeps_through_a_throttle_and_then_sends() {
-    let server = ok_server().await;
-    let wait = Duration::from_millis(20);
-    let limiter = RecordingRateLimiter::granting()
-        .with_script([Ok(RateLimitOutcome::Throttled { wait_for: wait })]);
-    let harness = Harness::with_limiter(&server.uri(), platform(), limiter);
-    let started = tokio::time::Instant::now();
-
-    harness.ok(GatewayRequest::get("a")).await;
-
-    assert!(started.elapsed() >= wait);
-    assert_eq!(harness.limiter.acquire_count(), 2);
-    assert_eq!(received(&server).await.len(), 1);
-}
-
-#[tokio::test]
-async fn a_waiting_request_that_stays_throttled_fails_without_a_wait_hint() {
-    let server = ok_server().await;
-    let limiter = RecordingRateLimiter::answering(Ok(RateLimitOutcome::Throttled {
-        wait_for: Duration::from_secs(1),
-    }));
-    let profile = platform().with_timings(GatewayTimings {
-        max_throttle_wait: Duration::from_millis(5),
-        ..GatewayTimings::DEFAULT
-    });
-    let harness = Harness::with_limiter(&server.uri(), profile, limiter);
-
-    let failure = harness.fail(GatewayRequest::get("a")).await;
-
-    assert_eq!(
-        failure,
-        GatewayFailure::BudgetExhausted { retry_after: None }
-    );
-    assert!(harness.limiter.acquire_count() > 1);
-    assert!(received(&server).await.is_empty());
-}
-
-#[tokio::test]
-async fn user_directed_absolute_url_reaches_its_target_without_the_fragment() {
-    let server = ok_server().await;
-    let harness = Harness::new(&server.uri(), GatewayProfile::user_directed(true));
-    let response = harness
-        .ok(GatewayRequest::absolute(
-            Method::Get,
-            format!("{}/hook/path#section", server.uri()),
-        ))
-        .await;
-    assert_eq!(response.status(), 200);
-    let seen = received(&server).await;
-    assert_eq!(seen[0].url.path(), "/hook/path");
-}
-
-#[tokio::test]
-async fn user_directed_absolute_url_rejects_bad_scheme_userinfo_and_garbage() {
-    let server = ok_server().await;
-    let authority = server.address().to_string();
-    for (raw, expected) in [
-        (
-            format!("ftp://{authority}/x"),
-            InvalidRequest::UnsupportedScheme,
-        ),
-        (
-            "file:///etc/passwd".to_owned(),
-            InvalidRequest::MalformedUrl,
-        ),
-        (
-            format!("http://user:pw@{authority}/x"),
-            InvalidRequest::EmbeddedCredentials,
-        ),
-        (
-            format!("http://user@{authority}/x"),
-            InvalidRequest::EmbeddedCredentials,
-        ),
-        ("not a url".to_owned(), InvalidRequest::MalformedUrl),
-    ] {
+    #[rstest]
+    #[case::ftp_scheme(|authority: &str| format!("ftp://{authority}/x"), InvalidRequest::UnsupportedScheme)]
+    #[case::file_scheme(|_: &str| "file:///etc/passwd".to_owned(), InvalidRequest::MalformedUrl)]
+    #[case::user_password(
+        |authority: &str| format!("http://user:pw@{authority}/x"),
+        InvalidRequest::EmbeddedCredentials
+    )]
+    #[case::user_only(
+        |authority: &str| format!("http://user@{authority}/x"),
+        InvalidRequest::EmbeddedCredentials
+    )]
+    #[case::garbage(|_: &str| "not a url".to_owned(), InvalidRequest::MalformedUrl)]
+    #[tokio::test]
+    async fn absolute_url_refused_before_limiter(
+        #[case] raw: fn(&str) -> String,
+        #[case] expected: InvalidRequest,
+    ) {
+        let server = ok_server().await;
         let harness = Harness::new(&server.uri(), GatewayProfile::user_directed(true));
         let failure = harness
-            .fail(GatewayRequest::absolute(Method::Get, raw.clone()))
+            .fail(GatewayRequest::absolute(
+                Method::Get,
+                raw(&server.address().to_string()),
+            ))
             .await;
-        assert_eq!(failure, GatewayFailure::InvalidRequest(expected), "{raw}");
+        assert_eq!(failure, GatewayFailure::InvalidRequest(expected));
         assert_eq!(harness.limiter.acquire_count(), 0);
+        assert!(received(&server).await.is_empty());
     }
-    assert!(received(&server).await.is_empty());
-}
 
-#[tokio::test]
-async fn guarded_user_directed_refuses_private_literals_before_the_limiter() {
-    for raw in [
-        "http://10.0.0.1/x",
-        "https://192.168.1.1/x",
-        "http://[::1]:80/x",
-    ] {
-        let harness = Harness::new(
-            "https://example.invalid",
-            GatewayProfile::user_directed(false),
-        );
+    #[rstest]
+    #[case::private_v4("http://10.0.0.1/x")]
+    #[case::private_https("https://192.168.1.1/x")]
+    #[case::loopback_v6("http://[::1]:80/x")]
+    #[tokio::test]
+    async fn guarded_refuses_private_literal_before_limiter(#[case] raw: &str) {
+        let harness = Harness::new("https://example.invalid", guarded());
         let failure = harness
             .fail(GatewayRequest::absolute(Method::Get, raw))
             .await;
         assert_eq!(
             failure,
-            GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial),
-            "{raw}"
+            GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial)
         );
         assert_eq!(harness.limiter.acquire_count(), 0);
     }
 }
 
-#[test]
-fn resolve_path_reports_the_host_header_and_path_a_request_would_carry() {
-    for (base, path, host, resolved) in [
-        (
-            "https://api.example.com",
-            "v1/x",
-            "api.example.com",
-            "/v1/x",
-        ),
-        (
-            "https://api.example.com:443",
-            "/v1/x",
-            "api.example.com",
-            "/v1/x",
-        ),
-        (
-            "https://API.Example.com",
-            "/v1/x",
-            "api.example.com",
-            "/v1/x",
-        ),
-        (
-            "https://api.example.com:8443/base/",
-            "/v1/x",
-            "api.example.com:8443",
-            "/base/v1/x",
-        ),
-        ("http://127.0.0.1:80", "v1", "127.0.0.1", "/v1"),
-        ("http://127.0.0.1:9000", "v1", "127.0.0.1:9000", "/v1"),
-        ("http://[::1]:9000", "v1", "[::1]:9000", "/v1"),
-        (
-            "https://api.example.com/a b",
-            "c d",
-            "api.example.com",
-            "/a%20b/c%20d",
-        ),
-        ("https://api.example.com", "", "api.example.com", "/"),
-    ] {
-        let target = build(base, platform()).unwrap().resolve_path(path).unwrap();
-        assert_eq!(
-            (target.host_header(), target.path()),
-            (host, resolved),
-            "{base} + {path}"
-        );
-    }
-}
+mod resolve_path {
+    use super::*;
 
-#[test]
-fn resolve_path_refuses_a_path_carrying_a_query_or_fragment() {
-    let gateway = build("https://api.example.com", platform()).unwrap();
-    for path in ["v1?x=1", "v1#top", "?", "#"] {
+    #[rstest]
+    #[case::plain("https://api.example.com", "v1/x", "api.example.com", "/v1/x")]
+    #[case::default_port("https://api.example.com:443", "/v1/x", "api.example.com", "/v1/x")]
+    #[case::upper_host("https://API.Example.com", "/v1/x", "api.example.com", "/v1/x")]
+    #[case::custom_port_base_path(
+        "https://api.example.com:8443/base/",
+        "/v1/x",
+        "api.example.com:8443",
+        "/base/v1/x"
+    )]
+    #[case::http_default_port("http://127.0.0.1:80", "v1", "127.0.0.1", "/v1")]
+    #[case::http_custom_port("http://127.0.0.1:9000", "v1", "127.0.0.1:9000", "/v1")]
+    #[case::ipv6("http://[::1]:9000", "v1", "[::1]:9000", "/v1")]
+    #[case::spaces(
+        "https://api.example.com/a b",
+        "c d",
+        "api.example.com",
+        "/a%20b/c%20d"
+    )]
+    #[case::empty_path("https://api.example.com", "", "api.example.com", "/")]
+    fn reports_host_header_with_path(
+        #[case] base: &str,
+        #[case] path: &str,
+        #[case] host: &str,
+        #[case] resolved: &str,
+    ) {
+        let target = build(base, platform()).unwrap().resolve_path(path).unwrap();
+        assert_eq!((target.host_header(), target.path()), (host, resolved));
+    }
+
+    #[rstest]
+    #[case::query("v1?x=1")]
+    #[case::fragment("v1#top")]
+    #[case::bare_query("?")]
+    #[case::bare_fragment("#")]
+    fn refuses_query_or_fragment(#[case] path: &str) {
+        let gateway = build("https://api.example.com", platform()).unwrap();
         assert_eq!(
             gateway.resolve_path(path),
-            Err(GatewayFailure::InvalidRequest(InvalidRequest::QueryInPath)),
-            "{path}"
+            Err(GatewayFailure::InvalidRequest(InvalidRequest::QueryInPath))
         );
     }
-}
 
-#[tokio::test]
-async fn resolved_host_and_path_equal_what_the_request_puts_on_the_wire() {
-    for (base_path, path) in [
-        ("", "v1/voices"),
-        ("/prefix", "/v1/voices"),
-        ("/a b", "c d"),
-    ] {
+    #[rstest]
+    #[case::root_base("", "v1/voices")]
+    #[case::prefixed_base("/prefix", "/v1/voices")]
+    #[case::spaces("/a b", "c d")]
+    #[tokio::test]
+    async fn matches_wire_request(#[case] base_path: &str, #[case] path: &str) {
         let server = ok_server().await;
         let base = format!("{}{base_path}", server.uri());
         let harness = Harness::new(&base, platform());
@@ -575,8 +535,7 @@ async fn resolved_host_and_path_equal_what_the_request_puts_on_the_wire() {
             .and_then(|value| value.to_str().ok());
         assert_eq!(
             (host, seen[0].url.path()),
-            (Some(target.host_header()), target.path()),
-            "{base_path:?} + {path:?}"
+            (Some(target.host_header()), target.path())
         );
     }
 }

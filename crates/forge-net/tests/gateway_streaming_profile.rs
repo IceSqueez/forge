@@ -13,6 +13,7 @@ use forge_net::{
     GatewayRequest, InvalidRequest, Method, ThrottleHintFamily, TransportKind,
 };
 use forge_types::Secret;
+use rstest::rstest;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -65,47 +66,89 @@ async fn ok_server() -> MockServer {
     server
 }
 
-#[tokio::test]
-async fn trusted_absolute_sends_https_to_a_non_loopback_host() {
-    let trusted = base_less(trusted());
-
-    let streamed = stream(
-        &trusted.gateway,
-        GatewayRequest::absolute(Method::Get, refusing_off_loopback("https")),
-        UNLIMITED,
-    )
-    .await;
-
-    let failure = streamed.failure();
-    assert!(
-        matches!(failure, GatewayFailure::Transport(_)),
-        "{failure:?}"
-    );
-    assert_eq!(trusted.limiter.acquire_count(), 1);
+#[derive(Clone, Copy)]
+enum SendPath {
+    Buffered,
+    Streamed,
 }
 
-#[tokio::test]
-async fn trusted_absolute_accepts_plain_http_only_on_a_loopback_host() {
-    let server = ok_server().await;
-    let port = server.address().port();
-    for target in [
-        format!("http://127.0.0.1:{port}/asset"),
-        format!("http://localhost:{port}/asset"),
-    ] {
-        let trusted = base_less(trusted());
-        let streamed = stream(
-            &trusted.gateway,
-            GatewayRequest::absolute(Method::Get, target.clone()),
-            UNLIMITED,
-        )
-        .await;
-        assert_eq!(streamed.sink.bytes(), b"asset", "{target}");
+async fn failure_on(gateway: &Gateway, path: SendPath, request: GatewayRequest) -> GatewayFailure {
+    match path {
+        SendPath::Buffered => gateway.send(request).await.unwrap_err(),
+        SendPath::Streamed => stream(gateway, request, UNLIMITED).await.failure(),
     }
 }
 
-#[tokio::test]
-async fn trusted_absolute_refuses_plain_http_or_other_schemes_off_loopback_before_the_limiter() {
-    for target in [UNROUTABLE_HTTP, "ftp://192.0.2.1/asset.bin"] {
+#[derive(Clone, Copy)]
+enum Credential {
+    Bearer,
+    ApiKey,
+    Authorization,
+}
+
+fn with_credential(request: GatewayRequest, credential: Credential) -> GatewayRequest {
+    match credential {
+        Credential::Bearer => request.bearer(Secret::new("t")),
+        Credential::ApiKey => request.api_key("x-api-key", Secret::new("k")),
+        Credential::Authorization => request.authorization("token", Secret::new("t")),
+    }
+}
+
+async fn redirected_from_start(location: &str) -> crate::gateway_streaming_support::Streamed {
+    let start = StubServer::serving(redirect_to(location)).await;
+    let trusted = base_less(trusted());
+    stream(
+        &trusted.gateway,
+        GatewayRequest::absolute(Method::Get, format!("{}/latest", start.uri())),
+        UNLIMITED,
+    )
+    .await
+}
+
+mod trusted_absolute {
+    use super::*;
+
+    #[tokio::test]
+    async fn sends_https_to_non_loopback_host() {
+        let trusted = base_less(trusted());
+
+        let streamed = stream(
+            &trusted.gateway,
+            GatewayRequest::absolute(Method::Get, refusing_off_loopback("https")),
+            UNLIMITED,
+        )
+        .await;
+
+        let failure = streamed.failure();
+        assert!(
+            matches!(failure, GatewayFailure::Transport(_)),
+            "{failure:?}"
+        );
+        assert_eq!(trusted.limiter.acquire_count(), 1);
+    }
+
+    #[rstest]
+    #[case::ip_literal("127.0.0.1")]
+    #[case::localhost_name("localhost")]
+    #[tokio::test]
+    async fn accepts_plain_http_on_loopback_host(#[case] host: &str) {
+        let server = ok_server().await;
+        let port = server.address().port();
+        let trusted = base_less(trusted());
+        let streamed = stream(
+            &trusted.gateway,
+            GatewayRequest::absolute(Method::Get, format!("http://{host}:{port}/asset")),
+            UNLIMITED,
+        )
+        .await;
+        assert_eq!(streamed.sink.bytes(), b"asset");
+    }
+
+    #[rstest]
+    #[case::plain_http(UNROUTABLE_HTTP)]
+    #[case::ftp_scheme("ftp://192.0.2.1/asset.bin")]
+    #[tokio::test]
+    async fn refuses_scheme_off_loopback_before_limiter(#[case] target: &str) {
         let trusted = base_less(trusted());
         let streamed = stream(
             &trusted.gateway,
@@ -115,173 +158,151 @@ async fn trusted_absolute_refuses_plain_http_or_other_schemes_off_loopback_befor
         .await;
         assert_eq!(
             streamed.failure(),
-            GatewayFailure::InvalidRequest(InvalidRequest::UnsupportedScheme),
-            "{target}"
+            GatewayFailure::InvalidRequest(InvalidRequest::UnsupportedScheme)
         );
-        assert_eq!(trusted.limiter.acquire_count(), 0, "{target}");
+        assert_eq!(trusted.limiter.acquire_count(), 0);
     }
-}
 
-#[derive(Debug, PartialEq, Eq)]
-enum HopOutcome {
-    Landed,
-    Refused,
-    FollowedOffHost,
-}
-
-#[tokio::test]
-async fn trusted_absolute_redirects_follow_the_same_scheme_rule_as_the_first_hop() {
-    let landing = StubServer::serving(sized_body(&[b"asset"])).await;
-    for (location, expected) in [
-        (UNROUTABLE_HTTP.to_owned(), HopOutcome::Refused),
-        (refusing_off_loopback("https"), HopOutcome::FollowedOffHost),
-        (format!("{}/asset", landing.uri()), HopOutcome::Landed),
-    ] {
-        let start = StubServer::serving(redirect_to(&location)).await;
-        let trusted = base_less(trusted());
-
-        let streamed = stream(
-            &trusted.gateway,
-            GatewayRequest::absolute(Method::Get, format!("{}/latest", start.uri())),
-            UNLIMITED,
-        )
-        .await;
-
-        let outcome = match &streamed.outcome {
-            Ok(_) if streamed.sink.bytes() == b"asset" => HopOutcome::Landed,
-            Ok(_) => panic!("{location}: unexpected body {:?}", streamed.sink.bytes()),
-            Err(_) if transport_kind(&streamed.failure()) == TransportKind::Redirect => {
-                HopOutcome::Refused
-            }
-            Err(_) => HopOutcome::FollowedOffHost,
-        };
-        assert_eq!(outcome, expected, "{location}");
+    #[tokio::test]
+    async fn refuses_redirect_to_plain_http_off_loopback() {
+        let streamed = redirected_from_start(UNROUTABLE_HTTP).await;
+        assert_eq!(transport_kind(&streamed.failure()), TransportKind::Redirect);
     }
-}
 
-#[tokio::test]
-async fn non_platform_profiles_refuse_any_credential_before_the_limiter_on_both_send_paths() {
-    let server = ok_server().await;
-    let target = format!("{}/asset", server.uri());
-    for (profile, streaming) in [
-        (trusted(), false),
-        (trusted(), true),
-        (GatewayProfile::user_directed(true), false),
-        (GatewayProfile::user_directed(true), true),
-    ] {
-        for request in [
-            GatewayRequest::absolute(Method::Get, target.clone()).bearer(Secret::new("t")),
-            GatewayRequest::absolute(Method::Get, target.clone())
-                .api_key("x-api-key", Secret::new("k")),
-            GatewayRequest::absolute(Method::Get, target.clone())
-                .authorization("token", Secret::new("t")),
-        ] {
-            let gateway = base_less(profile);
-            let failure = if streaming {
-                stream(&gateway.gateway, request, UNLIMITED).await.failure()
-            } else {
-                gateway.gateway.send(request).await.unwrap_err()
-            };
-            assert_eq!(
-                failure,
-                GatewayFailure::InvalidRequest(InvalidRequest::CredentialNotAllowed),
-                "{profile:?} streaming={streaming}"
-            );
-            assert_eq!(gateway.limiter.acquire_count(), 0);
-            assert_eq!(gateway.observer.seen().len(), 1);
-        }
+    #[tokio::test]
+    async fn follows_redirect_to_https_off_loopback() {
+        let streamed = redirected_from_start(&refusing_off_loopback("https")).await;
+        assert_ne!(transport_kind(&streamed.failure()), TransportKind::Redirect);
     }
-    assert!(received(&server).await.is_empty());
-}
 
-#[test]
-fn a_base_less_gateway_needs_a_profile_that_accepts_absolute_urls() {
-    for (profile, allowed) in [
-        (platform(), false),
-        (GatewayProfile::user_directed(false), true),
-        (GatewayProfile::user_directed(true), true),
-        (trusted(), true),
-    ] {
-        let built =
-            Gateway::without_base(Arc::new(RecordingRateLimiter::granting()), profile, None);
-        match built {
-            Ok(_) => assert!(allowed, "{profile:?}"),
-            Err(error) => {
-                assert!(!allowed, "{profile:?}");
-                assert_eq!(error, GatewayBuildError::BaseRequired);
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_base_less_gateway_refuses_path_targets_before_the_limiter() {
-    for profile in [trusted(), GatewayProfile::user_directed(true)] {
-        let gateway = base_less(profile);
-        let buffered = gateway
-            .gateway
-            .send(GatewayRequest::get("asset"))
-            .await
-            .unwrap_err();
-        let streamed = stream(&gateway.gateway, GatewayRequest::get("asset"), UNLIMITED)
-            .await
-            .failure();
-        let expected = GatewayFailure::InvalidRequest(InvalidRequest::PathWithoutBase);
-        assert_eq!((buffered, streamed), (expected.clone(), expected));
-        assert_eq!(gateway.limiter.acquire_count(), 0);
-    }
-}
-
-#[test]
-fn resolve_path_on_a_base_less_gateway_is_path_without_base() {
-    let gateway = base_less(trusted());
-    assert_eq!(
-        gateway.gateway.resolve_path("asset").unwrap_err(),
-        GatewayFailure::InvalidRequest(InvalidRequest::PathWithoutBase)
-    );
-}
-
-#[tokio::test]
-async fn a_trusted_absolute_gateway_with_a_base_serves_path_and_absolute_targets() {
-    let server = ok_server().await;
-    let gateway = Gateway::new(
-        &server.uri(),
-        Arc::new(RecordingRateLimiter::granting()),
-        trusted(),
-        None,
-    )
-    .unwrap();
-    for request in [
-        GatewayRequest::get("by-path"),
-        GatewayRequest::absolute(Method::Get, format!("{}/by-url", server.uri())),
-    ] {
-        let streamed = stream(&gateway, request, UNLIMITED).await;
+    #[tokio::test]
+    async fn follows_redirect_to_plain_http_on_loopback() {
+        let landing = StubServer::serving(sized_body(&[b"asset"])).await;
+        let streamed = redirected_from_start(&format!("{}/asset", landing.uri())).await;
         assert_eq!(streamed.sink.bytes(), b"asset");
     }
-    let paths: Vec<String> = received(&server)
-        .await
-        .iter()
-        .map(|request| request.url.path().to_owned())
-        .collect();
-    assert_eq!(paths, vec!["/by-path".to_owned(), "/by-url".to_owned()]);
+
+    #[rstest]
+    #[case::path_target(|_: &str| GatewayRequest::get("by-path"), "/by-path")]
+    #[case::absolute_target(
+        |uri: &str| GatewayRequest::absolute(Method::Get, format!("{uri}/by-url")),
+        "/by-url"
+    )]
+    #[tokio::test]
+    async fn with_base_serves_target(
+        #[case] request: fn(&str) -> GatewayRequest,
+        #[case] expected_path: &str,
+    ) {
+        let server = ok_server().await;
+        let gateway = Gateway::new(
+            &server.uri(),
+            Arc::new(RecordingRateLimiter::granting()),
+            trusted(),
+            None,
+        )
+        .unwrap();
+        let streamed = stream(&gateway, request(&server.uri()), UNLIMITED).await;
+        assert_eq!(streamed.sink.bytes(), b"asset");
+        let paths: Vec<String> = received(&server)
+            .await
+            .iter()
+            .map(|request| request.url.path().to_owned())
+            .collect();
+        assert_eq!(paths, vec![expected_path.to_owned()]);
+    }
 }
 
-#[tokio::test]
-async fn user_directed_still_sends_plain_http_to_a_non_loopback_host() {
-    let directed = base_less(GatewayProfile::user_directed(true));
+mod non_platform_profile {
+    use super::*;
 
-    let failure = directed
-        .gateway
-        .send(GatewayRequest::absolute(
-            Method::Post,
-            refusing_off_loopback("http"),
-        ))
-        .await
-        .unwrap_err();
+    #[rstest]
+    #[tokio::test]
+    async fn refuses_credential_before_limiter(
+        #[values(trusted(), GatewayProfile::user_directed(true))] profile: GatewayProfile,
+        #[values(SendPath::Buffered, SendPath::Streamed)] path: SendPath,
+        #[values(Credential::Bearer, Credential::ApiKey, Credential::Authorization)]
+        credential: Credential,
+    ) {
+        let server = ok_server().await;
+        let target = format!("{}/asset", server.uri());
+        let gateway = base_less(profile);
+        let request = with_credential(GatewayRequest::absolute(Method::Get, target), credential);
+        let failure = failure_on(&gateway.gateway, path, request).await;
+        assert_eq!(
+            failure,
+            GatewayFailure::InvalidRequest(InvalidRequest::CredentialNotAllowed)
+        );
+        assert_eq!(gateway.limiter.acquire_count(), 0);
+        assert_eq!(gateway.observer.seen().len(), 1);
+        assert!(received(&server).await.is_empty());
+    }
+}
 
-    assert!(
-        matches!(failure, GatewayFailure::Transport(_)),
-        "{failure:?}"
-    );
-    assert_eq!(directed.limiter.acquire_count(), 1);
+mod base_less_gateway {
+    use super::*;
+
+    #[test]
+    fn build_refuses_platform_profile() {
+        let built =
+            Gateway::without_base(Arc::new(RecordingRateLimiter::granting()), platform(), None);
+        assert_eq!(built.err(), Some(GatewayBuildError::BaseRequired));
+    }
+
+    #[rstest]
+    #[case::user_directed_guarded(GatewayProfile::user_directed(false))]
+    #[case::user_directed_local(GatewayProfile::user_directed(true))]
+    #[case::trusted_absolute(trusted())]
+    fn builds_for_absolute_capable_profile(#[case] profile: GatewayProfile) {
+        let built =
+            Gateway::without_base(Arc::new(RecordingRateLimiter::granting()), profile, None);
+        assert!(built.is_ok());
+    }
+
+    #[rstest]
+    #[tokio::test]
+    async fn refuses_path_target_before_limiter(
+        #[values(trusted(), GatewayProfile::user_directed(true))] profile: GatewayProfile,
+        #[values(SendPath::Buffered, SendPath::Streamed)] path: SendPath,
+    ) {
+        let gateway = base_less(profile);
+        let failure = failure_on(&gateway.gateway, path, GatewayRequest::get("asset")).await;
+        assert_eq!(
+            failure,
+            GatewayFailure::InvalidRequest(InvalidRequest::PathWithoutBase)
+        );
+        assert_eq!(gateway.limiter.acquire_count(), 0);
+    }
+
+    #[test]
+    fn resolve_path_fails_with_path_without_base() {
+        let gateway = base_less(trusted());
+        assert_eq!(
+            gateway.gateway.resolve_path("asset").unwrap_err(),
+            GatewayFailure::InvalidRequest(InvalidRequest::PathWithoutBase)
+        );
+    }
+}
+
+mod user_directed {
+    use super::*;
+
+    #[tokio::test]
+    async fn sends_plain_http_to_non_loopback_host() {
+        let directed = base_less(GatewayProfile::user_directed(true));
+
+        let failure = directed
+            .gateway
+            .send(GatewayRequest::absolute(
+                Method::Post,
+                refusing_off_loopback("http"),
+            ))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(failure, GatewayFailure::Transport(_)),
+            "{failure:?}"
+        );
+        assert_eq!(directed.limiter.acquire_count(), 1);
+    }
 }

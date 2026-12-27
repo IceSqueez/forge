@@ -32,7 +32,7 @@ async fn refused_call(request: GatewayRequest) -> Vec<CapturedLine> {
 }
 
 #[tokio::test]
-async fn a_refused_platform_call_logs_status_and_body_excerpt_at_debug() {
+async fn logs_refused_platform_call_status_with_body_excerpt() {
     let lines = refused_call(GatewayRequest::get("x").bearer(Secret::new(BEARER))).await;
 
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -41,7 +41,7 @@ async fn a_refused_platform_call_logs_status_and_body_excerpt_at_debug() {
 }
 
 #[tokio::test]
-async fn the_refusal_log_never_carries_the_request_secret() {
+async fn omits_request_secret_from_refusal_log() {
     let lines = refused_call(GatewayRequest::get("x").bearer(Secret::new(BEARER))).await;
 
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -49,7 +49,7 @@ async fn the_refusal_log_never_carries_the_request_secret() {
 }
 
 #[tokio::test]
-async fn an_oauth_class_refusal_is_not_logged() {
+async fn skips_oauth_class_refusal() {
     let lines = refused_call(
         GatewayRequest::get("x")
             .class(CallClass::OAuth)

@@ -7,6 +7,7 @@ use forge_net::{
     GatewayRequest, Method, MultipartBody, RequestBody,
 };
 use forge_types::Secret;
+use rstest::rstest;
 use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -91,96 +92,86 @@ async fn failure_from(
         .await
 }
 
-#[tokio::test]
-async fn request_response_body_credential_and_gateway_debug_never_print_values() {
-    let server = serving(
-        ResponseTemplate::new(reqwest::StatusCode::OK)
-            .insert_header("set-cookie", HEADER_VALUE)
-            .set_body_string(JSON_VALUE),
-    )
-    .await;
-    let gateway_base = format!("{}/api/webhooks/1/{BASE_TOKEN}", server.uri());
-    let harness = Harness::new(&gateway_base, platform());
-    let response = harness.ok(GatewayRequest::get("x")).await;
-    let rendered = [
-        ("request", format!("{:?}", webhook_request())),
-        (
-            "request with api key and form",
-            format!(
-                "{:?}",
-                GatewayRequest::post(PATH_TOKEN)
-                    .api_key("x-api-key", Secret::new(API_KEY))
-                    .body(
-                        FormBody::new()
-                            .secret_field("password", Secret::new(FORM_SECRET))
-                            .field("user", QUERY_PLAIN)
-                    )
-            ),
-        ),
-        (
-            "json body",
-            format!(
-                "{:?}",
-                RequestBody::json(&json!({ "content": JSON_VALUE })).unwrap()
-            ),
-        ),
-        (
-            "raw body",
-            format!("{:?}", RequestBody::raw("text/plain", JSON_VALUE)),
-        ),
-        (
-            "multipart body",
-            format!(
-                "{:?}",
-                RequestBody::from(MultipartBody::new().text("payload_json", JSON_VALUE).file(
-                    "file",
-                    PATH_TOKEN,
-                    "audio/wav",
-                    JSON_VALUE
-                ))
-            ),
-        ),
-        (
-            "api key credential",
-            format!(
-                "{:?}",
-                Credential::ApiKey {
-                    header: "x-api-key".to_owned(),
-                    key: Secret::new(API_KEY)
-                }
-            ),
-        ),
-        (
-            "scheme credential",
-            format!(
-                "{:?}",
-                Credential::Scheme {
-                    scheme: "OAuth".to_owned(),
-                    token: Secret::new(BEARER)
-                }
-            ),
-        ),
-        (
-            "request with scheme credential",
-            format!(
-                "{:?}",
-                GatewayRequest::get(PATH_TOKEN).authorization("OAuth", Secret::new(BEARER))
-            ),
-        ),
-        (
-            "bearer credential",
-            format!("{:?}", Credential::Bearer(Secret::new(BEARER))),
-        ),
-        ("response", format!("{response:?}")),
-        ("gateway", format!("{:?}", harness.gateway)),
-    ];
-    for (what, text) in rendered {
-        assert_redacted(&text, what);
+mod debug_output {
+    use super::*;
+
+    #[rstest]
+    #[case::request(format!("{:?}", webhook_request()))]
+    #[case::request_with_api_key_form(format!(
+        "{:?}",
+        GatewayRequest::post(PATH_TOKEN)
+            .api_key("x-api-key", Secret::new(API_KEY))
+            .body(
+                FormBody::new()
+                    .secret_field("password", Secret::new(FORM_SECRET))
+                    .field("user", QUERY_PLAIN)
+            )
+    ))]
+    #[case::json_body(format!(
+        "{:?}",
+        RequestBody::json(&json!({ "content": JSON_VALUE })).unwrap()
+    ))]
+    #[case::raw_body(format!("{:?}", RequestBody::raw("text/plain", JSON_VALUE)))]
+    #[case::multipart_body(format!(
+        "{:?}",
+        RequestBody::from(MultipartBody::new().text("payload_json", JSON_VALUE).file(
+            "file",
+            PATH_TOKEN,
+            "audio/wav",
+            JSON_VALUE
+        ))
+    ))]
+    #[case::api_key_credential(format!(
+        "{:?}",
+        Credential::ApiKey {
+            header: "x-api-key".to_owned(),
+            key: Secret::new(API_KEY)
+        }
+    ))]
+    #[case::scheme_credential(format!(
+        "{:?}",
+        Credential::Scheme {
+            scheme: "OAuth".to_owned(),
+            token: Secret::new(BEARER)
+        }
+    ))]
+    #[case::request_with_scheme_credential(format!(
+        "{:?}",
+        GatewayRequest::get(PATH_TOKEN).authorization("OAuth", Secret::new(BEARER))
+    ))]
+    #[case::bearer_credential(format!("{:?}", Credential::Bearer(Secret::new(BEARER))))]
+    fn hides_request_values(#[case] rendered: String) {
+        assert_redacted(&rendered, "debug output");
+    }
+
+    async fn served_harness() -> (MockServer, Harness) {
+        let server = serving(
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .insert_header("set-cookie", HEADER_VALUE)
+                .set_body_string(JSON_VALUE),
+        )
+        .await;
+        let gateway_base = format!("{}/api/webhooks/1/{BASE_TOKEN}", server.uri());
+        let harness = Harness::new(&gateway_base, platform());
+        (server, harness)
+    }
+
+    #[tokio::test]
+    async fn hides_response_header_body_values() {
+        let (_server, harness) = served_harness().await;
+        let response = harness.ok(GatewayRequest::get("x")).await;
+        assert_redacted(&format!("{response:?}"), "response");
+    }
+
+    #[tokio::test]
+    async fn hides_gateway_base_url_token() {
+        let (_server, harness) = served_harness().await;
+        assert_redacted(&format!("{:?}", harness.gateway), "gateway");
     }
 }
 
 #[tokio::test]
-async fn every_failure_variant_renders_without_url_header_or_credential_text() {
+async fn failure_rendering_hides_url_header_credential_text_for_every_variant() {
     let echo = format!("echo {BEARER} {QUERY_SECRET}");
     let mut failures = Vec::new();
     for status in [401, 403, 404, 400, 500, 503, 429, 304] {
@@ -314,27 +305,27 @@ async fn every_failure_variant_renders_without_url_header_or_credential_text() {
     }
 }
 
+#[rstest]
+#[case::data(format!(r#"{{"id":"{JSON_VALUE}"}}"#), DecodeCategory::Data)]
+#[case::syntax(format!("{JSON_VALUE} is not json"), DecodeCategory::Syntax)]
+#[case::eof(format!(r#"{{"id":"{JSON_VALUE}"#), DecodeCategory::Eof)]
 #[tokio::test]
-async fn response_decode_error_carries_no_body_text() {
+async fn response_decode_error_carries_no_body_text(
+    #[case] body: String,
+    #[case] category: DecodeCategory,
+) {
     #[derive(Debug, Deserialize)]
     struct Shape {
         #[expect(dead_code, reason = "held only to keep the channel open")]
         id: u32,
     }
-    for (body, category) in [
-        (format!(r#"{{"id":"{JSON_VALUE}"}}"#), DecodeCategory::Data),
-        (format!("{JSON_VALUE} is not json"), DecodeCategory::Syntax),
-        (format!(r#"{{"id":"{JSON_VALUE}"#), DecodeCategory::Eof),
-    ] {
-        let server =
-            serving(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string(body.clone()))
-                .await;
-        let response = Harness::new(&server.uri(), platform())
-            .ok(GatewayRequest::get("x"))
-            .await;
-        let error = response.json::<Shape>().unwrap_err();
-        assert_eq!(error.category, category, "{body}");
-        assert_redacted(&format!("{error}"), "decode display");
-        assert_redacted(&format!("{error:?}"), "decode debug");
-    }
+    let server =
+        serving(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string(body)).await;
+    let response = Harness::new(&server.uri(), platform())
+        .ok(GatewayRequest::get("x"))
+        .await;
+    let error = response.json::<Shape>().unwrap_err();
+    assert_eq!(error.category, category);
+    assert_redacted(&format!("{error}"), "decode display");
+    assert_redacted(&format!("{error:?}"), "decode debug");
 }

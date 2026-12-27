@@ -287,4 +287,24 @@ mod tests {
             assert_eq!(Region::from_locale_tag(tag), None);
         }
     }
+
+    mod name_keys {
+        use super::*;
+        use crate::display_formats::FormatOption;
+        use crate::locale::resolve_in_language;
+
+        #[rstest]
+        #[case::en(CatalogLanguage::En)]
+        #[case::uk(CatalogLanguage::Uk)]
+        fn every_region_clock_weekday_name_resolves(#[case] language: CatalogLanguage) {
+            let keys = Region::ALL
+                .map(Region::name_key)
+                .into_iter()
+                .chain(ClockStyle::ALL.iter().map(|clock| clock.label_key()))
+                .chain(FirstWeekday::ALL.iter().map(|day| day.label_key()));
+            for key in keys {
+                assert_ne!(resolve_in_language(language, &[], key), key, "{key}");
+            }
+        }
+    }
 }

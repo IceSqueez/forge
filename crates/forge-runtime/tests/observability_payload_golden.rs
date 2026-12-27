@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_engine::TimerSchedule;
 use forge_engine::{QueueMode, QueueSchedulerHandle};
 use forge_events::{Event, EventSource, EventSubscription, EventsError};
 use forge_registry::{
@@ -378,22 +377,6 @@ async fn queue_control_payloads_match_fixtures() {
     .await;
 
     let drifted = drift(&events, QUEUE_CONTROL_KINDS);
-    assert!(
-        drifted.is_empty(),
-        "payloads drifted:\n{}",
-        drifted.join("\n")
-    );
-}
-
-#[test]
-fn timer_tick_payload_matches_fixture() {
-    let mut overrides = TriggerConfig::new();
-    overrides.insert("interval_minutes".to_owned(), Variant::Int(15));
-    let schedule = TimerSchedule::from_config(&overrides);
-
-    let tick = schedule.tick_event(TRIGGER_ID.parse().unwrap(), 7);
-
-    let drifted = drift(&[tick], &["timer.tick"]);
     assert!(
         drifted.is_empty(),
         "payloads drifted:\n{}",

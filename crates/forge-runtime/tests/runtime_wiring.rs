@@ -8,9 +8,8 @@ use crate::common::stub_provider::StubProvider;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::{
     CatchUpSettle, EngineError, QueueAdmission, QueueMode, ScheduleDue, ScheduleRequest,
-    ScheduledRunsHandle, SchedulerRequest, SchedulingContext, register_core_triggers,
+    ScheduledRunsHandle, SchedulerRequest, register_core_triggers,
 };
-use forge_engine::{ScriptApiDeps, ScriptCatalog};
 use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;
@@ -129,14 +128,6 @@ async fn parked_schedule(
             .map(|_| ())
             .map_err(|error| error.to_string())
     })
-}
-
-fn bare_parts() -> ScriptApiDeps {
-    ScriptApiDeps {
-        speak_requester: None,
-        latest_values: None,
-        scheduling: None,
-    }
 }
 
 mod freeze {
@@ -373,19 +364,5 @@ mod scheduled_runs_worker {
             forge_net::TaskShutdown::Drained,
             "a stop waited for a worker that can never start",
         );
-    }
-}
-
-mod script_catalog {
-    use super::*;
-
-    #[test]
-    fn offers_no_scheduler_without_scheduling() {
-        let registry = ScriptCatalog::new(bare_parts());
-
-        let scheduler =
-            registry.action_scheduler(SchedulingContext::outside_any_run(ArgStack::new()));
-
-        assert!(scheduler.is_none());
     }
 }

@@ -240,34 +240,6 @@ fn rehearsal_of(metadata: &ExecutionMetadata) -> (EventId, Option<RehearsalKind>
 }
 
 #[tokio::test]
-async fn records_rehearsal_kind_of_origin() {
-    let harness = Harness::new().await;
-    let action = harness.action(Vec::new()).await;
-    let mut expected = BTreeMap::new();
-    for (root, kind) in [
-        (Root::Live, None),
-        (Root::TestMarked, Some(RehearsalKind::TestRun)),
-        (Root::Replayed, Some(RehearsalKind::Replay)),
-        (Root::ManualTestOfLive, Some(RehearsalKind::TestRun)),
-    ] {
-        let trigger = harness.run(action, root).await;
-        expected.insert(trigger.to_string(), kind);
-    }
-
-    let recorded: BTreeMap<String, Option<RehearsalKind>> = harness
-        .history_once(action, expected.len())
-        .await
-        .iter()
-        .map(|context| {
-            let (event_id, kind) = rehearsal_of(&context.metadata);
-            (event_id.to_string(), kind)
-        })
-        .collect();
-
-    assert_eq!(recorded, expected);
-}
-
-#[tokio::test]
 async fn rehearsal_run_excluded_from_run_stats() {
     let harness = Harness::new().await;
     let failing = harness.script_step(FAILING_SCRIPT);

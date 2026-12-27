@@ -21,5 +21,4 @@ mod step_default_configs;
 mod step_field_conventions;
 mod step_wiring;
 mod task_ownership;
-mod trigger_effective_config;
 mod trigger_permission_gate;

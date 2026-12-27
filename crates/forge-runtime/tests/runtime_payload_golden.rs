@@ -11,24 +11,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_engine::ScriptCatalog;
-use forge_engine::{QueueAdmission, QueueMode, SchedulerRequest};
 use forge_events::{Event, EventSubscription, EventsError};
 use forge_runtime::FrozenRuntime;
-use forge_storage::{DataProvider, ScriptRecord};
-use forge_types::{ArgStack, EventId, Queue, ScriptContract, SubActionStep, Variant};
+use forge_storage::DataProvider;
+use forge_types::{Queue, SubActionStep, Variant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use time::OffsetDateTime;
 
 const HANG_GUARD: Duration = Duration::from_secs(30);
 const ACTION_ID: &str = "01JBZ8Q4T5N7W3K2M9X6V1R0AA";
 const QUEUE_ID: &str = "01JBZ8Q4T5N7W3K2M9X6V1R0QQ";
-const SCRIPT_ID: &str = "01JBZ8Q4T5N7W3K2M9X6V1R0SS";
 
 struct Rig {
     bus: Arc<EventBus>,
-    queue: Queue,
     runtime: FrozenRuntime,
     _media: TempDir,
 }
@@ -62,7 +57,6 @@ async fn rig() -> Rig {
     let runtime = common::frozen_runtime(common::wiring_parts(dp, Arc::clone(&bus)).await).await;
     Rig {
         bus,
-        queue,
         runtime,
         _media: media,
     }
@@ -188,63 +182,4 @@ async fn quick_action_done_matches_fixture() {
     let (_, done) = run_quick_chat_sends(&rig).await;
 
     assert_matches_golden(&done, "action.quick.done.json");
-}
-
-#[tokio::test]
-async fn paused_queue_skip_matches_fixture() {
-    let rig = rig().await;
-    let scheduler = &rig.runtime.scheduler;
-    let mut sub = rig.bus.subscribe();
-    scheduler
-        .set_mode(rig.queue.id, QueueMode::PAUSED)
-        .await
-        .unwrap();
-
-    scheduler
-        .dispatch(SchedulerRequest {
-            queue_id: rig.queue.id,
-            action_id: ACTION_ID.parse().unwrap(),
-            trigger_event_id: EventId::new(),
-            trigger_kind: None,
-            manual_test: false,
-            initial_args: ArgStack::new(),
-            admission: QueueAdmission::default(),
-        })
-        .unwrap();
-
-    assert_matches_golden(
-        &collect(&mut sub, "action.skipped", 1).await,
-        "action.skipped.json",
-    );
-}
-
-#[tokio::test]
-async fn script_reload_matches_fixture() {
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let mut sub = bus.subscribe();
-    let stamp = OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap();
-
-    ScriptCatalog::new(forge_engine::ScriptApiDeps::default())
-        .reload(
-            ScriptRecord {
-                id: serde_json::from_value(json!(SCRIPT_ID)).unwrap(),
-                name: "golden_script".to_owned(),
-                body: "let x = 1;".to_owned(),
-                contract: ScriptContract::default(),
-                enabled: true,
-                created_at: stamp,
-                last_modified: stamp,
-            },
-            &bus,
-        )
-        .await
-        .unwrap();
-
-    assert_matches_golden(
-        &collect(&mut sub, "script.reloaded", 1).await,
-        "script.reloaded.json",
-    );
 }

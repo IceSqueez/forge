@@ -1,21 +1,21 @@
 use crate::RecoverRwLock;
 use std::sync::{Arc, RwLock};
 
-pub struct LiveSlot<T: ?Sized>(Arc<RwLock<Option<Arc<T>>>>);
+pub struct LiveSlot<T>(Arc<RwLock<Option<Arc<T>>>>);
 
-impl<T: ?Sized> Clone for LiveSlot<T> {
+impl<T> Clone for LiveSlot<T> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
     }
 }
 
-impl<T: ?Sized> Default for LiveSlot<T> {
+impl<T> Default for LiveSlot<T> {
     fn default() -> Self {
         Self(Arc::new(RwLock::new(None)))
     }
 }
 
-impl<T: ?Sized> LiveSlot<T> {
+impl<T> LiveSlot<T> {
     pub fn new() -> Self {
         Self::default()
     }

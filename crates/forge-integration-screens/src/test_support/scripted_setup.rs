@@ -56,6 +56,7 @@ impl IntegrationSetup for ScriptedSetup {
             target_choice: None,
             probes: true,
             forgets: false,
+            ..SetupDeclaration::default()
         }
     }
 

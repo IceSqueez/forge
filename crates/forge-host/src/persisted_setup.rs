@@ -142,13 +142,7 @@ mod tests {
     #[async_trait]
     impl IntegrationSetup for RecordingSetup {
         fn declaration(&self) -> SetupDeclaration {
-            SetupDeclaration {
-                fields: Vec::new(),
-                live_settings: Vec::new(),
-                target_choice: None,
-                probes: false,
-                forgets: false,
-            }
+            SetupDeclaration::default()
         }
 
         async fn stored(&self) -> SetupOutcome<StoredSetup> {

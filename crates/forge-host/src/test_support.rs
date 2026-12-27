@@ -1438,6 +1438,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         overlay_kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
         overlay_frames: Arc::new(hub) as Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
         clock: Arc::new(forge_types::SystemWallClock),
+        chat_echo_bounds: |platform| crate::integration_catalog::chat_limits(platform).echo,
     });
     wiring.register_core_sub_actions().unwrap();
     wiring.register_scheduled_run_sub_actions().unwrap();

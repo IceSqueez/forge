@@ -558,6 +558,10 @@ mod tests {
 
     use super::*;
     use crate::{QueueMode, QueueScheduler, triggers::register_core_triggers};
+
+    fn declared_echo_bounds(_: PlatformId) -> ChatEchoBounds {
+        ChatEchoBounds::over_gateway(Duration::from_secs(30))
+    }
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::EventSubscription;
 
@@ -755,6 +759,7 @@ mod tests {
                 Arc::clone(&self.catalog),
                 self.scheduler.clone(),
                 EngineTunables::default(),
+                declared_echo_bounds,
             )
         }
 
@@ -767,7 +772,7 @@ mod tests {
                 subscription,
                 cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
                 resolved: ResolvedBindings::default(),
-                authorship: ChatAuthorship::default(),
+                own_messages: OwnMessages::new(declared_echo_bounds),
             }
         }
     }
@@ -1118,7 +1123,7 @@ mod tests {
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
             cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
-            authorship: ChatAuthorship::default(),
+            own_messages: OwnMessages::new(declared_echo_bounds),
         };
         (bus, evaluator)
     }
@@ -1139,7 +1144,7 @@ mod tests {
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
             cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
-            authorship: ChatAuthorship::default(),
+            own_messages: OwnMessages::new(declared_echo_bounds),
         };
         (fixture, evaluator)
     }
@@ -1818,6 +1823,7 @@ mod tests {
             catalog,
             scheduler,
             EngineTunables::default(),
+            declared_echo_bounds,
         );
 
         CatalogRig {
@@ -2303,9 +2309,9 @@ mod tests {
         line: &Event,
     ) -> bool {
         for send in sends {
-            evaluator.authorship.observe(send);
+            evaluator.own_messages.observe(send, observed_now());
         }
-        evaluator.authorship.observe(line);
+        evaluator.own_messages.observe(line, observed_now());
         evaluator.decide(instance, line).is_some()
     }
 

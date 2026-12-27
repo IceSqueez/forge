@@ -126,6 +126,9 @@ pub(crate) async fn wiring_parts(
         overlay_kinds: builtin_overlay_kinds(),
         overlay_frames: no_pages(),
         clock: Arc::new(SystemWallClock),
+        chat_echo_bounds: |_| {
+            forge_platform_core::ChatEchoBounds::over_gateway(std::time::Duration::from_secs(30))
+        },
     }
 }
 

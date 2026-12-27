@@ -209,6 +209,7 @@ mod tests {
             whisper_to_login: Some("viewer".to_owned()),
             target: Some("twitch".to_owned()),
             sender: Some("bot".to_owned()),
+            origin: SendOrigin::Operator,
         });
         decodes_back(ChatSent {
             channel: "twitch".to_owned(),

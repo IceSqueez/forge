@@ -707,6 +707,7 @@ mod tests {
             intake.evaluator_catalog,
             scheduler.clone(),
             EngineTunables::default(),
+            |platform| crate::integration_catalog::chat_limits(platform).echo,
         );
         let timer_scheduler = spawn_timer_scheduler(
             Arc::clone(&bus),

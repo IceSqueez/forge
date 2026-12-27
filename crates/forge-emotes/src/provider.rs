@@ -55,36 +55,30 @@ pub(crate) fn absolute_https(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn an_emote_code_is_kept_trimmed_up_to_the_length_cap() {
-        let at_cap = "a".repeat(100);
-        for (code, kept) in [
-            (" KEKW ", "KEKW"),
-            ("привіт", "привіт"),
-            (at_cap.as_str(), at_cap.as_str()),
-        ] {
-            assert_eq!(
-                emote(code, String::new()).map(|e| e.code).as_deref(),
-                Some(kept),
-                "{code:?}"
-            );
-        }
-    }
+    mod emote_code {
+        use super::*;
 
-    #[test]
-    fn an_emote_code_that_is_blank_split_or_past_the_cap_is_refused() {
-        let past_cap = "a".repeat(101);
-        for code in [
-            "",
-            "   ",
-            "two words",
-            "tab\tbed",
-            "line\nbreak",
-            past_cap.as_str(),
-        ] {
-            assert_eq!(emote(code, String::new()), None, "{code:?}");
+        #[rstest]
+        #[case::padded(" KEKW ".to_owned(), "KEKW".to_owned())]
+        #[case::cyrillic("привіт".to_owned(), "привіт".to_owned())]
+        #[case::at_length_cap("a".repeat(100), "a".repeat(100))]
+        fn is_kept_trimmed(#[case] code: String, #[case] kept: String) {
+            assert_eq!(emote(&code, String::new()).map(|e| e.code), Some(kept));
+        }
+
+        #[rstest]
+        #[case::empty(String::new())]
+        #[case::blank("   ".to_owned())]
+        #[case::space_inside("two words".to_owned())]
+        #[case::tab_inside("tab\tbed".to_owned())]
+        #[case::newline_inside("line\nbreak".to_owned())]
+        #[case::past_length_cap("a".repeat(101))]
+        fn is_refused_when_unusable(#[case] code: String) {
+            assert_eq!(emote(&code, String::new()), None);
         }
     }
 }

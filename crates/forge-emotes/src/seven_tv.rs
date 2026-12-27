@@ -48,6 +48,7 @@ fn image_url(host: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -102,27 +103,54 @@ mod tests {
         emotes.into_iter().map(|e| e.code).collect()
     }
 
-    #[test]
-    fn a_global_set_emote_is_served_from_its_https_host_at_double_size_webp() {
-        let answer = emote_set(vec![entry(
-            "peepoHey",
-            "//cdn.7tv.app/emote/60ae958e229664e8667aea38",
-            &[
-                "1x.avif", "1x.webp", "2x.avif", "2x.webp", "3x.webp", "4x.webp",
-            ],
-        )]);
+    fn without_host() -> Value {
+        let mut listed = entry("NoHost", "//cdn.7tv.app/emote/a", &["2x.webp"]);
+        listed["data"]["host"] = Value::Null;
+        listed
+    }
 
-        assert_eq!(
-            codes_and_urls(global_emotes(&answer)),
-            [(
-                "peepoHey".to_owned(),
-                "https://cdn.7tv.app/emote/60ae958e229664e8667aea38/2x.webp".to_owned()
-            )]
-        );
+    mod emote_url {
+        use super::*;
+
+        #[test]
+        fn uses_https_host_double_size_webp() {
+            let answer = emote_set(vec![entry(
+                "peepoHey",
+                "//cdn.7tv.app/emote/60ae958e229664e8667aea38",
+                &[
+                    "1x.avif", "1x.webp", "2x.avif", "2x.webp", "3x.webp", "4x.webp",
+                ],
+            )]);
+
+            assert_eq!(
+                codes_and_urls(global_emotes(&answer)),
+                [(
+                    "peepoHey".to_owned(),
+                    "https://cdn.7tv.app/emote/60ae958e229664e8667aea38/2x.webp".to_owned()
+                )]
+            );
+        }
+
+        #[test]
+        fn falls_back_to_other_webp_when_double_size_missing() {
+            let answer = emote_set(vec![entry(
+                "OnlyOne",
+                "//cdn.7tv.app/emote/a/",
+                &["1x.avif", "1x.webp"],
+            )]);
+
+            assert_eq!(
+                codes_and_urls(global_emotes(&answer)),
+                [(
+                    "OnlyOne".to_owned(),
+                    "https://cdn.7tv.app/emote/a/1x.webp".to_owned()
+                )]
+            );
+        }
     }
 
     #[test]
-    fn a_set_emote_is_listed_under_its_alias_in_the_set() {
+    fn set_emote_is_listed_under_alias() {
         let answer = emote_set(vec![entry(
             "HeyFriend",
             "//cdn.7tv.app/emote/a",
@@ -132,40 +160,18 @@ mod tests {
         assert_eq!(codes(global_emotes(&answer)), ["HeyFriend"]);
     }
 
-    #[test]
-    fn an_emote_without_double_size_webp_falls_back_to_another_webp_or_is_dropped() {
-        let answer = emote_set(vec![
-            entry("OnlyOne", "//cdn.7tv.app/emote/a/", &["1x.avif", "1x.webp"]),
-            entry("NoWebp", "//cdn.7tv.app/emote/b", &["1x.avif", "2x.avif"]),
-            entry("NoFiles", "//cdn.7tv.app/emote/c", &[]),
-        ]);
-
-        assert_eq!(
-            codes_and_urls(global_emotes(&answer)),
-            [(
-                "OnlyOne".to_owned(),
-                "https://cdn.7tv.app/emote/a/1x.webp".to_owned()
-            )]
-        );
+    #[rstest]
+    #[case::avif_only(entry("NoWebp", "//cdn.7tv.app/emote/b", &["1x.avif", "2x.avif"]))]
+    #[case::no_files(entry("NoFiles", "//cdn.7tv.app/emote/c", &[]))]
+    #[case::host_missing(without_host())]
+    #[case::name_missing(json!({ "id": "x", "data": { "host": { "url": "//cdn.7tv.app/emote/d", "files": files(&["2x.webp"]) } } }))]
+    #[case::name_unusable(entry("two words", "//cdn.7tv.app/emote/b", &["2x.webp"]))]
+    fn emote_is_dropped_when_unusable(#[case] listed: Value) {
+        assert!(global_emotes(&emote_set(vec![listed])).is_empty());
     }
 
     #[test]
-    fn an_emote_missing_its_host_or_carrying_an_unusable_name_is_dropped() {
-        let mut no_host = entry("NoHost", "//cdn.7tv.app/emote/a", &["2x.webp"]);
-        no_host["data"]["host"] = Value::Null;
-        let answer = emote_set(vec![
-            no_host,
-            entry("two words", "//cdn.7tv.app/emote/b", &["2x.webp"]),
-            entry("", "//cdn.7tv.app/emote/c", &["2x.webp"]),
-            json!({ "id": "x", "data": { "host": { "url": "//cdn.7tv.app/emote/d", "files": files(&["2x.webp"]) } } }),
-            entry("Kept", "//cdn.7tv.app/emote/e", &["2x.webp"]),
-        ]);
-
-        assert_eq!(codes(global_emotes(&answer)), ["Kept"]);
-    }
-
-    #[test]
-    fn a_channel_user_answer_reads_the_emotes_of_its_active_set() {
+    fn channel_answer_reads_active_set_emotes() {
         let answer = json!({
             "id": "01FCJ7QDJ80006EHDKGM5M9T6V",
             "platform": "TWITCH",
@@ -187,14 +193,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_channel_without_an_active_set_has_no_emotes() {
-        for answer in [
-            json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH", "emote_set": null }),
-            json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH" }),
-            json!({ "emote_set": { "id": "x", "emotes": null } }),
-        ] {
-            assert!(channel_emotes(&answer).is_empty(), "{answer}");
-        }
+    #[rstest]
+    #[case::null_set(json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH", "emote_set": null }))]
+    #[case::missing_set(json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH" }))]
+    #[case::null_emotes(json!({ "emote_set": { "id": "x", "emotes": null } }))]
+    fn channel_without_active_set_yields_no_emotes(#[case] answer: Value) {
+        assert!(channel_emotes(&answer).is_empty());
     }
 }

@@ -39,16 +39,9 @@ impl EmoteCatalog {
 mod tests {
     use std::collections::HashMap;
 
-    use super::*;
+    use rstest::rstest;
 
-    const EXPECTED_ORDER: [EmoteSource; 6] = [
-        EmoteSource::SevenTvChannel,
-        EmoteSource::BetterTtvChannel,
-        EmoteSource::FrankerFaceZChannel,
-        EmoteSource::SevenTvGlobal,
-        EmoteSource::BetterTtvGlobal,
-        EmoteSource::FrankerFaceZGlobal,
-    ];
+    use super::*;
 
     fn url_of(source: EmoteSource) -> String {
         format!("https://cdn.example/{source:?}")
@@ -65,20 +58,34 @@ mod tests {
         EmoteCatalog::from_sources(|source| layers.get(&source).map(Vec::as_slice))
     }
 
-    #[test]
-    fn a_shared_code_takes_the_image_of_the_strongest_source_present() {
-        for (strongest, source) in EXPECTED_ORDER.iter().enumerate() {
-            let layers: HashMap<_, _> = EXPECTED_ORDER[strongest..]
-                .iter()
-                .map(|weaker| (*weaker, layer("KEKW", *weaker)))
-                .collect();
+    #[rstest]
+    #[case::seven_tv_channel(0, EmoteSource::SevenTvChannel)]
+    #[case::better_ttv_channel(1, EmoteSource::BetterTtvChannel)]
+    #[case::franker_face_z_channel(2, EmoteSource::FrankerFaceZChannel)]
+    #[case::seven_tv_global(3, EmoteSource::SevenTvGlobal)]
+    #[case::better_ttv_global(4, EmoteSource::BetterTtvGlobal)]
+    #[case::franker_face_z_global(5, EmoteSource::FrankerFaceZGlobal)]
+    fn shared_code_takes_image_of_strongest_source_present(
+        #[case] strongest: usize,
+        #[case] source: EmoteSource,
+    ) {
+        let order = [
+            EmoteSource::SevenTvChannel,
+            EmoteSource::BetterTtvChannel,
+            EmoteSource::FrankerFaceZChannel,
+            EmoteSource::SevenTvGlobal,
+            EmoteSource::BetterTtvGlobal,
+            EmoteSource::FrankerFaceZGlobal,
+        ];
+        let layers: HashMap<_, _> = order[strongest..]
+            .iter()
+            .map(|weaker| (*weaker, layer("KEKW", *weaker)))
+            .collect();
 
-            assert_eq!(
-                catalog_of(&layers).image("KEKW"),
-                Some(url_of(*source).as_str()),
-                "with {source:?} and every weaker source present"
-            );
-        }
+        assert_eq!(
+            catalog_of(&layers).image("KEKW"),
+            Some(url_of(source).as_str())
+        );
     }
 
     #[test]
@@ -110,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicate_code_inside_one_source_keeps_its_first_listing() {
+    fn duplicate_code_in_one_source_keeps_first_listing() {
         let layers = HashMap::from([(
             EmoteSource::SevenTvChannel,
             vec![

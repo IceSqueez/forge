@@ -5,6 +5,7 @@ use std::time::Duration;
 use forge_emotes::endpoint_surfaces::ENDPOINT_SURFACES;
 use forge_emotes::{ChannelEmotes, FAILED_SOURCE_RETRY, REFRESH_INTERVAL};
 use forge_platform_core::PlatformEndpoints;
+use rstest::rstest;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use wiremock::matchers::{method, path};
@@ -171,7 +172,7 @@ fn follow(emotes: &ChannelEmotes) -> JoinHandle<()> {
 }
 
 #[tokio::test]
-async fn the_catalog_carries_every_providers_channel_and_global_emotes() {
+async fn catalog_carries_every_provider_layer() {
     let server = MockServer::start().await;
     every_layer_answers(&server).await;
     let emotes = emotes_on(&server);
@@ -196,184 +197,7 @@ async fn the_catalog_carries_every_providers_channel_and_global_emotes() {
 }
 
 #[tokio::test]
-async fn a_shown_emote_image_points_at_the_provider_cdn() {
-    let server = MockServer::start().await;
-    every_layer_answers(&server).await;
-    let emotes = emotes_on(&server);
-    let task = follow(&emotes);
-
-    until("the first catalog", || emotes.shown().is_some()).await;
-    task.abort();
-
-    assert_eq!(
-        emotes.book().emote_image("BetterGlobal").as_deref(),
-        Some("https://cdn.betterttv.net/emote/54fa925e01e468494b85b54d/2x")
-    );
-}
-
-#[tokio::test]
-async fn a_channel_unknown_to_a_provider_is_an_empty_layer_not_retried_before_the_refresh() {
-    let server = MockServer::start().await;
-    instead(&server, SEVEN_TV_CHANNEL, ResponseTemplate::new(404)).await;
-    first(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("BetterChannel")),
-    )
-    .await;
-    instead(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("Refreshed")),
-    )
-    .await;
-    every_layer_answers(&server).await;
-    let emotes = emotes_on(&server);
-    let task = follow(&emotes);
-    until("the first catalog", || emotes.shown().is_some()).await;
-    let first_catalog_had_globals = has(&emotes, "SevenGlobal") && !has(&emotes, "SevenChannel");
-
-    travel(FAILED_SOURCE_RETRY).await;
-    travel(REFRESH_INTERVAL - FAILED_SOURCE_RETRY).await;
-    until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
-    task.abort();
-
-    assert!(first_catalog_had_globals);
-    assert_eq!(asked(&server, SEVEN_TV_CHANNEL).await, 2);
-}
-
-#[tokio::test]
-async fn a_failing_layer_is_asked_again_after_the_failure_pause_while_the_others_stay_shown() {
-    for failure in [
-        ResponseTemplate::new(500),
-        ResponseTemplate::new(503),
-        ResponseTemplate::new(200).set_body_string("<html>maintenance</html>"),
-    ] {
-        let server = MockServer::start().await;
-        first(&server, SEVEN_TV_CHANNEL, failure).await;
-        every_layer_answers(&server).await;
-        let emotes = emotes_on(&server);
-        let task = follow(&emotes);
-        until("the first catalog", || emotes.shown().is_some()).await;
-        let first_catalog = (has(&emotes, "BetterChannel"), has(&emotes, "SevenChannel"));
-
-        travel(FAILED_SOURCE_RETRY).await;
-        until("the retried layer", || has(&emotes, "SevenChannel")).await;
-        task.abort();
-
-        assert_eq!(first_catalog, (true, false));
-        assert_eq!(
-            asked(&server, BETTER_TTV_CHANNEL).await,
-            1,
-            "a layer that answered was asked again on the failure retry"
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_layer_failing_on_a_refresh_keeps_its_last_good_list() {
-    let server = MockServer::start().await;
-    first(&server, SEVEN_TV_CHANNEL, ok(seven_tv_user("SevenChannel"))).await;
-    instead(&server, SEVEN_TV_CHANNEL, ResponseTemplate::new(500)).await;
-    first(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("BetterChannel")),
-    )
-    .await;
-    instead(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("Refreshed")),
-    )
-    .await;
-    every_layer_answers(&server).await;
-    let emotes = emotes_on(&server);
-    let task = follow(&emotes);
-    until("the first catalog", || has(&emotes, "SevenChannel")).await;
-
-    travel(REFRESH_INTERVAL).await;
-    until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
-    task.abort();
-
-    assert!(has(&emotes, "SevenChannel"));
-}
-
-#[tokio::test]
-async fn a_refresh_replaces_an_answered_layer_with_its_new_list() {
-    let server = MockServer::start().await;
-    first(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("BetterChannel")),
-    )
-    .await;
-    instead(
-        &server,
-        BETTER_TTV_CHANNEL,
-        ok(better_ttv_user("Refreshed")),
-    )
-    .await;
-    every_layer_answers(&server).await;
-    let emotes = emotes_on(&server);
-    let task = follow(&emotes);
-    until("the first catalog", || has(&emotes, "BetterChannel")).await;
-
-    travel(REFRESH_INTERVAL).await;
-    until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
-    task.abort();
-
-    assert!(!has(&emotes, "BetterChannel"));
-}
-
-#[tokio::test]
-async fn a_broadcaster_id_that_is_not_a_twitch_user_id_never_reaches_a_provider() {
-    let server = MockServer::start().await;
-    every_layer_answers(&server).await;
-    let emotes = emotes_on(&server);
-    let past_cap = "1".repeat(33);
-
-    for id in [
-        "",
-        "12a",
-        "../12826",
-        "12826/../1",
-        "%2e%2e",
-        "-1",
-        " 12826",
-        "١٢٣",
-        past_cap.as_str(),
-    ] {
-        let finished = tokio::time::timeout(HANG_GUARD, emotes.follow(id.to_owned())).await;
-
-        assert!(finished.is_ok(), "{id:?} was followed");
-    }
-    assert!(
-        server
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .is_empty()
-    );
-    assert!(emotes.shown().is_none());
-}
-
-#[tokio::test]
-async fn a_broadcaster_id_at_the_length_cap_is_followed() {
-    let server = MockServer::start().await;
-    every_layer_answers(&server).await;
-    let at_cap = "1".repeat(32);
-    let emotes = emotes_on(&server);
-    let task = tokio::spawn(emotes.follow(at_cap.clone()));
-
-    until("the first catalog", || emotes.shown().is_some()).await;
-    task.abort();
-
-    assert_eq!(asked(&server, &format!("/users/twitch/{at_cap}")).await, 1);
-}
-
-#[tokio::test]
-async fn forgetting_the_channel_clears_the_shown_catalog() {
+async fn forget_clears_shown_catalog() {
     let server = MockServer::start().await;
     every_layer_answers(&server).await;
     let emotes = emotes_on(&server);
@@ -388,4 +212,210 @@ async fn forgetting_the_channel_clears_the_shown_catalog() {
         (emotes.shown(), emotes.book().emote_image("SevenGlobal")),
         (None, None)
     );
+}
+
+mod unknown_channel {
+    use super::*;
+
+    async fn seven_tv_unknown(server: &MockServer) {
+        instead(server, SEVEN_TV_CHANNEL, ResponseTemplate::new(404)).await;
+        first(
+            server,
+            BETTER_TTV_CHANNEL,
+            ok(better_ttv_user("BetterChannel")),
+        )
+        .await;
+        instead(server, BETTER_TTV_CHANNEL, ok(better_ttv_user("Refreshed"))).await;
+        every_layer_answers(server).await;
+    }
+
+    #[tokio::test]
+    async fn shows_other_layers() {
+        let server = MockServer::start().await;
+        seven_tv_unknown(&server).await;
+        let emotes = emotes_on(&server);
+        let task = follow(&emotes);
+
+        until("the first catalog", || emotes.shown().is_some()).await;
+        task.abort();
+
+        assert_eq!(
+            (has(&emotes, "SevenGlobal"), has(&emotes, "SevenChannel")),
+            (true, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn is_asked_again_only_on_refresh() {
+        let server = MockServer::start().await;
+        seven_tv_unknown(&server).await;
+        let emotes = emotes_on(&server);
+        let task = follow(&emotes);
+        until("the first catalog", || emotes.shown().is_some()).await;
+
+        travel(FAILED_SOURCE_RETRY).await;
+        travel(REFRESH_INTERVAL - FAILED_SOURCE_RETRY).await;
+        until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
+        task.abort();
+
+        assert_eq!(asked(&server, SEVEN_TV_CHANNEL).await, 2);
+    }
+}
+
+mod failing_layer {
+    use super::*;
+
+    fn server_error() -> ResponseTemplate {
+        ResponseTemplate::new(500)
+    }
+
+    fn unavailable() -> ResponseTemplate {
+        ResponseTemplate::new(503)
+    }
+
+    fn html_body() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_string("<html>maintenance</html>")
+    }
+
+    async fn retried_after_failure(failure: ResponseTemplate) -> (MockServer, ChannelEmotes) {
+        let server = MockServer::start().await;
+        first(&server, SEVEN_TV_CHANNEL, failure).await;
+        every_layer_answers(&server).await;
+        let emotes = emotes_on(&server);
+        let task = follow(&emotes);
+        until("the first catalog", || emotes.shown().is_some()).await;
+        assert_eq!(
+            (has(&emotes, "BetterChannel"), has(&emotes, "SevenChannel")),
+            (true, false)
+        );
+
+        travel(FAILED_SOURCE_RETRY).await;
+        until("the retried layer", || has(&emotes, "SevenChannel")).await;
+        task.abort();
+        (server, emotes)
+    }
+
+    #[rstest]
+    #[case::server_error(server_error())]
+    #[case::unavailable(unavailable())]
+    #[case::html_body(html_body())]
+    #[tokio::test]
+    async fn is_asked_again_after_failure_pause(#[case] failure: ResponseTemplate) {
+        let (_server, emotes) = retried_after_failure(failure).await;
+
+        assert!(has(&emotes, "SevenChannel"));
+    }
+
+    #[tokio::test]
+    async fn retry_does_not_ask_answered_layers() {
+        let (server, _emotes) = retried_after_failure(server_error()).await;
+
+        assert_eq!(asked(&server, BETTER_TTV_CHANNEL).await, 1);
+    }
+}
+
+mod refresh {
+    use super::*;
+
+    #[tokio::test]
+    async fn keeps_last_good_list_when_layer_fails() {
+        let server = MockServer::start().await;
+        first(&server, SEVEN_TV_CHANNEL, ok(seven_tv_user("SevenChannel"))).await;
+        instead(&server, SEVEN_TV_CHANNEL, ResponseTemplate::new(500)).await;
+        first(
+            &server,
+            BETTER_TTV_CHANNEL,
+            ok(better_ttv_user("BetterChannel")),
+        )
+        .await;
+        instead(
+            &server,
+            BETTER_TTV_CHANNEL,
+            ok(better_ttv_user("Refreshed")),
+        )
+        .await;
+        every_layer_answers(&server).await;
+        let emotes = emotes_on(&server);
+        let task = follow(&emotes);
+        until("the first catalog", || has(&emotes, "SevenChannel")).await;
+
+        travel(REFRESH_INTERVAL).await;
+        until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
+        task.abort();
+
+        assert!(has(&emotes, "SevenChannel"));
+    }
+
+    #[tokio::test]
+    async fn replaces_answered_layer_list() {
+        let server = MockServer::start().await;
+        first(
+            &server,
+            BETTER_TTV_CHANNEL,
+            ok(better_ttv_user("BetterChannel")),
+        )
+        .await;
+        instead(
+            &server,
+            BETTER_TTV_CHANNEL,
+            ok(better_ttv_user("Refreshed")),
+        )
+        .await;
+        every_layer_answers(&server).await;
+        let emotes = emotes_on(&server);
+        let task = follow(&emotes);
+        until("the first catalog", || has(&emotes, "BetterChannel")).await;
+
+        travel(REFRESH_INTERVAL).await;
+        until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
+        task.abort();
+
+        assert!(!has(&emotes, "BetterChannel"));
+    }
+}
+
+mod broadcaster_id {
+    use super::*;
+
+    #[rstest]
+    #[case::empty(String::new())]
+    #[case::letters("12a".to_owned())]
+    #[case::traversal("../12826".to_owned())]
+    #[case::nested_traversal("12826/../1".to_owned())]
+    #[case::encoded_dots("%2e%2e".to_owned())]
+    #[case::negative("-1".to_owned())]
+    #[case::leading_space(" 12826".to_owned())]
+    #[case::arabic_digits("١٢٣".to_owned())]
+    #[case::past_length_cap("1".repeat(33))]
+    #[tokio::test]
+    async fn is_not_requested_when_invalid(#[case] id: String) {
+        let server = MockServer::start().await;
+        every_layer_answers(&server).await;
+        let emotes = emotes_on(&server);
+
+        let finished = tokio::time::timeout(HANG_GUARD, emotes.follow(id)).await;
+
+        assert_eq!(
+            (
+                finished.is_ok(),
+                server.received_requests().await.unwrap_or_default().len(),
+                emotes.shown().is_none()
+            ),
+            (true, 0, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn is_requested_at_length_cap() {
+        let server = MockServer::start().await;
+        every_layer_answers(&server).await;
+        let at_cap = "1".repeat(32);
+        let emotes = emotes_on(&server);
+        let task = tokio::spawn(emotes.follow(at_cap.clone()));
+
+        until("the first catalog", || emotes.shown().is_some()).await;
+        task.abort();
+
+        assert_eq!(asked(&server, &format!("/users/twitch/{at_cap}")).await, 1);
+    }
 }

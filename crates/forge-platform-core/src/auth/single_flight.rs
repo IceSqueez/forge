@@ -346,23 +346,30 @@ mod tests {
 
         #[tokio::test]
         async fn cancelled_caller_cannot_abort_rotation_in_flight() {
-            let refresh = Arc::new(SingleFlightRefresh::new(FakeRotation::holding(pair(
-                "old", true,
-            ))));
-            let hold = refresh.exclusive().await;
+            let gate = Arc::new(Semaphore::new(0));
+            let refresh = Arc::new(SingleFlightRefresh::new(
+                FakeRotation::holding(pair("old", true)).gated_by(&gate),
+            ));
 
             let caller = {
                 let refresh = Arc::clone(&refresh);
                 tokio::spawn(async move { refresh.valid_credential().await })
             };
-            tokio::task::yield_now().await;
+            let_callers_queue().await;
+            assert_eq!(rotations(&refresh), 1, "rotation must be in flight");
             caller.abort();
             assert!(caller.await.unwrap_err().is_cancelled());
-            drop(hold);
+            gate.add_permits(1);
+            drop(refresh.exclusive().await);
 
-            let credential = refresh.valid_credential().await.unwrap();
-            assert_eq!(credential.access, "rotated-1");
-            assert_eq!(rotations(&refresh), 1);
+            assert_eq!(
+                refresh
+                    .rotation()
+                    .stored()
+                    .as_ref()
+                    .map(|p| p.access.as_str()),
+                Some("rotated-1")
+            );
         }
     }
 

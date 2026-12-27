@@ -85,6 +85,20 @@ pub(crate) const SETUP_JAR_UNTITLED: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_jar_untitled");
 pub(crate) const SETUP_JAR_GOAL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_jar_goal");
+pub(crate) const SETUP_SUBTITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
+pub(crate) const SETUP_JAR_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_jar_label");
+pub(crate) const SETUP_JAR_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_jar_hint");
+pub(crate) const SETUP_JAR_LOAD: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_jar_load");
+pub(crate) const SETUP_JAR_LOADING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_jar_loading");
+pub(crate) const SETUP_JAR_USE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_jar_use");
+pub(crate) const SETUP_FORGET_BODY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_body");
 pub(crate) const SETUP_PROBLEM_MISSING: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_problem_missing");
 pub(crate) const SETUP_PROBLEM_MALFORMED: MessageCode =
@@ -171,6 +185,13 @@ pub const MONOBANK_MESSAGES: MessageCatalog = MessageCatalog {
         SETUP_JAR_NONE,
         SETUP_JAR_UNTITLED,
         SETUP_JAR_GOAL,
+        SETUP_SUBTITLE,
+        SETUP_JAR_LABEL,
+        SETUP_JAR_HINT,
+        SETUP_JAR_LOAD,
+        SETUP_JAR_LOADING,
+        SETUP_JAR_USE,
+        SETUP_FORGET_BODY,
         SETUP_PROBLEM_MISSING,
         SETUP_PROBLEM_MALFORMED,
         SETUP_PROBLEM_REJECTED,

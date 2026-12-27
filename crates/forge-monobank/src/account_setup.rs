@@ -3,8 +3,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SecretReveal,
-    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupLink, SetupOutcome, SetupProgress,
-    SetupSecret, SetupStep, SetupSuccess, SetupTarget, SetupTargetChoice, StoredSetup,
+    SetupActionText, SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupLink,
+    SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess, SetupTarget,
+    SetupTargetChoice, SetupTargetTexts, StoredSetup,
 };
 use forge_storage::has_credentials_for;
 use forge_types::{MessageRef, UserText, VerbatimText};
@@ -12,12 +13,13 @@ use forge_types::{MessageRef, UserText, VerbatimText};
 use crate::error::MonobankError;
 use crate::jar::{JarId, MonobankJar};
 use crate::messages::{
-    SETUP_JAR_GOAL, SETUP_JAR_NONE, SETUP_JAR_SAVED, SETUP_JAR_UNTITLED,
+    SETUP_FORGET_BODY, SETUP_JAR_GOAL, SETUP_JAR_HINT, SETUP_JAR_LABEL, SETUP_JAR_LOAD,
+    SETUP_JAR_LOADING, SETUP_JAR_NONE, SETUP_JAR_SAVED, SETUP_JAR_UNTITLED, SETUP_JAR_USE,
     SETUP_PROBLEM_COOLING_DOWN, SETUP_PROBLEM_COOLING_DOWN_SOON, SETUP_PROBLEM_JAR_NOT_FOUND,
     SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_MALFORMED, SETUP_PROBLEM_MISSING, SETUP_PROBLEM_NO_JAR,
     SETUP_PROBLEM_REJECTED, SETUP_PROBLEM_SERVICE_ERROR, SETUP_PROBLEM_STORAGE,
-    SETUP_PROBLEM_UNREACHABLE, SETUP_PROBLEM_UNREADABLE, SETUP_TOKEN_LABEL, SETUP_TOKEN_PAGE_LINK,
-    SETUP_TOKEN_PLACEHOLDER,
+    SETUP_PROBLEM_UNREACHABLE, SETUP_PROBLEM_UNREADABLE, SETUP_SUBTITLE, SETUP_TOKEN_LABEL,
+    SETUP_TOKEN_PAGE_LINK, SETUP_TOKEN_PLACEHOLDER,
 };
 use crate::provider::MonobankProvider;
 
@@ -116,6 +118,19 @@ fn token_field() -> SetupField {
     }
 }
 
+fn jar_texts() -> SetupTargetTexts {
+    SetupTargetTexts {
+        label: SETUP_JAR_LABEL.into(),
+        hint: SETUP_JAR_HINT.into(),
+        load: SetupActionText {
+            idle: SETUP_JAR_LOAD.into(),
+            busy: SETUP_JAR_LOADING.into(),
+        },
+        confirm: SETUP_JAR_USE.into(),
+        forget_body: SETUP_FORGET_BODY.into(),
+    }
+}
+
 impl MonobankProvider {
     async fn probe_draft(&self, draft: &SetupDraft) -> SetupStep {
         let raw = draft.text(TOKEN_FIELD);
@@ -163,11 +178,12 @@ impl MonobankProvider {
 impl IntegrationSetup for MonobankProvider {
     fn declaration(&self) -> SetupDeclaration {
         SetupDeclaration {
+            subtitle: Some(SETUP_SUBTITLE.into()),
             fields: vec![token_field()],
             live_settings: Vec::new(),
             target_choice: Some(SetupTargetChoice {
                 none_available: SETUP_JAR_NONE.into(),
-                texts: None,
+                texts: Some(jar_texts()),
             }),
             probes: true,
             forgets: true,

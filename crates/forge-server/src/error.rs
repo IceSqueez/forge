@@ -41,24 +41,26 @@ pub enum ServerError {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const LIVE_TOKEN: &str = "fgo_q8Vn2LxR0tYb7WcZ4sKe";
 
-    #[test]
-    fn debug_of_an_error_holding_the_overlay_token_never_carries_it() {
-        for error in [
-            ServerError::OverlayRotationIncomplete {
-                token: Secret::new(LIVE_TOKEN),
-                reason: "2 overlay pages failed to rewrite".into(),
-            },
-            ServerError::OverlayTokenRestoreFailed {
-                token: Secret::new(LIVE_TOKEN),
-                reason: "database is locked; disk is full".into(),
-            },
-        ] {
-            let debug = format!("{error:?}");
-            assert!(!debug.contains(LIVE_TOKEN), "token leaked: {debug}");
+    mod debug {
+        use super::*;
+
+        #[rstest]
+        #[case::rotation_incomplete(ServerError::OverlayRotationIncomplete {
+            token: Secret::new(LIVE_TOKEN),
+            reason: "2 overlay pages failed to rewrite".into(),
+        })]
+        #[case::restore_failed(ServerError::OverlayTokenRestoreFailed {
+            token: Secret::new(LIVE_TOKEN),
+            reason: "database is locked; disk is full".into(),
+        })]
+        fn omits_overlay_token(#[case] error: ServerError) {
+            assert!(!format!("{error:?}").contains(LIVE_TOKEN));
         }
     }
 }

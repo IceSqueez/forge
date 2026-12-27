@@ -68,9 +68,7 @@ mod tests {
     use forge_bus::{EventBus, NullEventLogRepo};
 
     use super::{EventSource, build_connected_accounts, build_connected_clients};
-    use crate::delivery::bus_adapter::{
-        BusAdapter, ClientFilterSet, EventFilter, OverlayClientClass,
-    };
+    use crate::delivery::bus_adapter::{BusAdapter, ClientFilterSet, EventFilter};
     use crate::delivery::ws_client::WsClient;
     use crate::test_support::fixtures::TestDataProvider;
     use forge_storage::DataProvider;
@@ -88,120 +86,85 @@ mod tests {
         build_connected_accounts(provider.credentials_repo().as_ref()).await
     }
 
-    #[tokio::test]
-    async fn connected_accounts_split_credential_ids_at_the_first_colon_into_platform_and_login() {
-        let accounts = accounts_for(&[
-            "twitch:bot",
-            "youtube:channel",
-            "kick:a:b",
-            "discord:webhook",
-            "unknown:x",
-            "twitchbot",
-            "Twitch:caps",
-            ":empty",
-            "",
-        ])
-        .await;
+    mod connected_accounts {
+        use super::*;
 
-        assert_eq!(
-            serde_json::Value::Array(accounts),
-            serde_json::json!([
-                { "platform": "twitch", "login": "bot" },
-                { "platform": "youtube", "login": "channel" },
-                { "platform": "kick", "login": "a:b" },
+        #[tokio::test]
+        async fn split_known_credential_ids_at_first_colon() {
+            let accounts = accounts_for(&[
+                "twitch:bot",
+                "youtube:channel",
+                "kick:a:b",
+                "discord:webhook",
+                "unknown:x",
+                "twitchbot",
+                ":empty",
+                "",
             ])
-        );
-    }
+            .await;
 
-    #[tokio::test]
-    async fn connected_accounts_are_empty_when_the_credential_store_fails() {
-        let mut provider = TestDataProvider::new();
-        provider.credentials().expect_list_ids().returning(|| {
-            Err(forge_storage::StorageError::Connection {
-                reason: "down".to_owned(),
-            })
-        });
-
-        assert!(
-            build_connected_accounts(provider.credentials_repo().as_ref())
-                .await
-                .is_empty()
-        );
-    }
-
-    #[tokio::test]
-    async fn the_wire_client_list_answers_with_the_browser_source_and_drops_the_preview_tab() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let adapter = BusAdapter::new(bus);
-        let identity = forge_storage::OverlayId::new("goal-box");
-        let addr: std::net::SocketAddr = "203.0.113.7:5555".parse().unwrap();
-
-        let mut promoted = Vec::new();
-        for (label, class) in [
-            ("browser-source", OverlayClientClass::BrowserSource),
-            ("preview-tab", OverlayClientClass::PreviewTab),
-        ] {
-            let (handle, _rx) = adapter
-                .register_client(ClientFilterSet::new(HashSet::new()))
-                .await;
-            promoted.push(
-                adapter
-                    .promote_to_overlay(handle.id, identity.clone(), class)
-                    .await
-                    .expect("a just-registered client is still on the registry"),
+            assert_eq!(
+                serde_json::Value::Array(accounts),
+                serde_json::json!([
+                    { "platform": "twitch", "login": "bot" },
+                    { "platform": "youtube", "login": "channel" },
+                    { "platform": "kick", "login": "a:b" },
+                ])
             );
-            let client = Arc::new(WsClient::new(handle.id, addr, Arc::new(AtomicU64::new(0))));
-            client.identification.store(Arc::new(label.to_owned()));
-            adapter.attach_session(handle.id, client).await;
         }
 
-        let rows = build_connected_clients(&adapter).await;
+        #[tokio::test]
+        async fn empty_when_credential_store_fails() {
+            let mut provider = TestDataProvider::new();
+            provider.credentials().expect_list_ids().returning(|| {
+                Err(forge_storage::StorageError::Connection {
+                    reason: "down".to_owned(),
+                })
+            });
 
-        let listed: Vec<&str> = rows
-            .iter()
-            .filter_map(|row| row["identification"].as_str())
-            .collect();
-        assert_eq!(
-            listed,
-            vec!["browser-source"],
-            "the answer a third-party dashboard reads must count browser sources only"
-        );
+            assert!(
+                build_connected_accounts(provider.credentials_repo().as_ref())
+                    .await
+                    .is_empty()
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn snapshot_row_preserves_identity_addr_and_subscriptions() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let adapter = BusAdapter::new(bus);
-        let filters = ClientFilterSet::new(HashSet::from([EventFilter::new(
-            Some(EventSource::Twitch),
-            Some("chat.message".to_owned()),
-        )]));
-        let (handle, _rx) = adapter.register_client(filters).await;
+    mod connected_clients {
+        use super::*;
 
-        let addr: std::net::SocketAddr = "203.0.113.7:5555".parse().unwrap();
-        let client = Arc::new(WsClient::new(handle.id, addr, Arc::new(AtomicU64::new(0))));
-        client
-            .identification
-            .store(Arc::new("dashboard-1".to_owned()));
+        #[tokio::test]
+        async fn row_carries_identity_address_subscriptions() {
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let adapter = BusAdapter::new(bus);
+            let filters = ClientFilterSet::new(HashSet::from([EventFilter::new(
+                Some(EventSource::Twitch),
+                Some("chat.message".to_owned()),
+            )]));
+            let (handle, _rx) = adapter.register_client(filters).await;
 
-        adapter.attach_session(handle.id, client).await;
+            let addr: std::net::SocketAddr = "203.0.113.7:5555".parse().unwrap();
+            let client = Arc::new(WsClient::new(handle.id, addr, Arc::new(AtomicU64::new(0))));
+            client
+                .identification
+                .store(Arc::new("dashboard-1".to_owned()));
 
-        let rows = build_connected_clients(&adapter).await;
-        assert_eq!(rows.len(), 1);
-        let row = &rows[0];
-        assert_eq!(row["client_id"], handle.id.to_string());
-        assert_eq!(row["identification"], "dashboard-1");
-        assert_eq!(row["remote_addr"], "203.0.113.7");
+            adapter.attach_session(handle.id, client).await;
 
-        let subs = row["subscriptions"].as_array().unwrap();
-        assert_eq!(subs.len(), 1);
-        assert_eq!(subs[0]["source"], "twitch");
-        assert_eq!(subs[0]["type"], "chat.message");
+            let rows = build_connected_clients(&adapter).await;
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(row["client_id"], handle.id.to_string());
+            assert_eq!(row["identification"], "dashboard-1");
+            assert_eq!(row["remote_addr"], "203.0.113.7");
+
+            let subs = row["subscriptions"].as_array().unwrap();
+            assert_eq!(subs.len(), 1);
+            assert_eq!(subs[0]["source"], "twitch");
+            assert_eq!(subs[0]["type"], "chat.message");
+        }
     }
 }

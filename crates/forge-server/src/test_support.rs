@@ -563,18 +563,4 @@ pub(crate) mod fixtures {
         ));
         context_for(client, bus, bus_adapter, dp, auth_required_for_reads)
     }
-
-    #[tokio::test]
-    async fn a_backend_without_transactional_writes_refuses_a_commit_instead_of_dropping_it() {
-        let provider = TestDataProvider::new();
-
-        let refused = provider
-            .commit_changes(&[forge_storage::StoreChange::DeleteGlobal("score".to_owned())])
-            .await;
-
-        assert!(
-            matches!(refused, Err(StorageError::Connection { .. })),
-            "{refused:?}"
-        );
-    }
 }

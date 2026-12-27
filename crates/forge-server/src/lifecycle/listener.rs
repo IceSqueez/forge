@@ -340,155 +340,161 @@ pub(crate) mod tests {
         stream.read(&mut buf).await
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_trickling_request_head_is_cut_at_the_deadline_counted_from_accept() {
-        let (mut client, mut guarded) = guarded_pair();
+    mod guarded_stream {
+        use super::*;
 
-        tokio::time::sleep(READ_TIMEOUT - TICK).await;
-        client.write_all(b"G").await.expect("write");
-        assert_eq!(
-            read_one(&mut guarded)
-                .await
-                .expect("a byte one tick before the deadline is read"),
-            1
-        );
+        #[tokio::test(start_paused = true)]
+        async fn cuts_trickling_head_at_deadline_from_accept() {
+            let (mut client, mut guarded) = guarded_pair();
 
-        tokio::time::sleep(TICK).await;
-        client.write_all(b"E").await.expect("write");
-        let late = read_one(&mut guarded).await;
+            tokio::time::sleep(READ_TIMEOUT - TICK).await;
+            client.write_all(b"G").await.expect("write");
+            assert_eq!(
+                read_one(&mut guarded)
+                    .await
+                    .expect("a byte one tick before the deadline is read"),
+                1
+            );
 
-        assert_eq!(
-            late.expect_err("reading must not push the deadline out")
-                .kind(),
-            io::ErrorKind::TimedOut
-        );
-    }
+            tokio::time::sleep(TICK).await;
+            client.write_all(b"E").await.expect("write");
+            let late = read_one(&mut guarded).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn a_response_write_restarts_the_read_deadline() {
-        let (mut client, mut guarded) = guarded_pair();
-
-        tokio::time::sleep(READ_TIMEOUT - TICK).await;
-        guarded
-            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
-            .await
-            .expect("respond");
-        let responded = Instant::now();
-        tokio::time::sleep(READ_TIMEOUT - TICK).await;
-        client.write_all(b"G").await.expect("write");
-        assert_eq!(
-            read_one(&mut guarded)
-                .await
-                .expect("a keep-alive request after a response is read past the first deadline"),
-            1
-        );
-
-        let idle = read_one(&mut guarded).await;
-
-        assert_eq!(
-            idle.expect_err("an idle keep-alive must still time out")
-                .kind(),
-            io::ErrorKind::TimedOut
-        );
-        assert_eq!(responded.elapsed(), READ_TIMEOUT);
-    }
-
-    #[tokio::test]
-    async fn the_connection_cap_drops_the_one_over_it_until_a_held_connection_closes() {
-        let inner = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let addr = inner.local_addr().expect("addr");
-        let mut listener = GuardedListener::new(inner);
-        let mut clients = Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
-        let mut held = Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
-        for _ in 0..MAX_CONCURRENT_CONNECTIONS {
-            clients.push(TcpStream::connect(addr).await.expect("connect"));
-            held.push(Listener::accept(&mut listener).await.0);
+            assert_eq!(
+                late.expect_err("reading must not push the deadline out")
+                    .kind(),
+                io::ErrorKind::TimedOut
+            );
         }
 
-        let mut over_cap = TcpStream::connect(addr).await.expect("connect over cap");
-        let accepting = tokio::spawn(async move { Listener::accept(&mut listener).await.1 });
-        let mut buf = [0_u8; 1];
-        let closed = tokio::time::timeout(BYTE_BUDGET, over_cap.read(&mut buf))
-            .await
-            .expect("the connection over the cap was left hanging");
-        assert!(
-            matches!(closed, Ok(0) | Err(_)),
-            "the connection over the cap was served"
-        );
+        #[tokio::test(start_paused = true)]
+        async fn response_write_restarts_read_deadline() {
+            let (mut client, mut guarded) = guarded_pair();
 
-        held.pop();
-        let admitted = TcpStream::connect(addr)
-            .await
-            .expect("connect after a slot frees");
-        let accepted_peer = tokio::time::timeout(BYTE_BUDGET, accepting)
-            .await
-            .expect("a freed slot must admit the next connection")
-            .expect("accept task");
-        assert_eq!(accepted_peer, admitted.local_addr().expect("client addr"));
+            tokio::time::sleep(READ_TIMEOUT - TICK).await;
+            guarded
+                .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                .await
+                .expect("respond");
+            let responded = Instant::now();
+            tokio::time::sleep(READ_TIMEOUT - TICK).await;
+            client.write_all(b"G").await.expect("write");
+            assert_eq!(
+                read_one(&mut guarded).await.expect(
+                    "a keep-alive request after a response is read past the first deadline"
+                ),
+                1
+            );
+
+            let idle = read_one(&mut guarded).await;
+
+            assert_eq!(
+                idle.expect_err("an idle keep-alive must still time out")
+                    .kind(),
+                io::ErrorKind::TimedOut
+            );
+            assert_eq!(responded.elapsed(), READ_TIMEOUT);
+        }
+    }
+
+    mod guarded_listener {
+        use super::*;
+
+        #[tokio::test]
+        async fn drops_connection_over_cap_until_slot_frees() {
+            let inner = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = inner.local_addr().expect("addr");
+            let mut listener = GuardedListener::new(inner);
+            let mut clients = Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
+            let mut held = Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
+            for _ in 0..MAX_CONCURRENT_CONNECTIONS {
+                clients.push(TcpStream::connect(addr).await.expect("connect"));
+                held.push(Listener::accept(&mut listener).await.0);
+            }
+
+            let mut over_cap = TcpStream::connect(addr).await.expect("connect over cap");
+            let accepting = tokio::spawn(async move { Listener::accept(&mut listener).await.1 });
+            let mut buf = [0_u8; 1];
+            let closed = tokio::time::timeout(BYTE_BUDGET, over_cap.read(&mut buf))
+                .await
+                .expect("the connection over the cap was left hanging");
+            assert!(
+                matches!(closed, Ok(0) | Err(_)),
+                "the connection over the cap was served"
+            );
+
+            held.pop();
+            let admitted = TcpStream::connect(addr)
+                .await
+                .expect("connect after a slot frees");
+            let accepted_peer = tokio::time::timeout(BYTE_BUDGET, accepting)
+                .await
+                .expect("a freed slot must admit the next connection")
+                .expect("accept task");
+            assert_eq!(accepted_peer, admitted.local_addr().expect("client addr"));
+        }
+
+        #[tokio::test]
+        async fn exempts_loopback_from_per_ip_cap() {
+            let inner = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = inner.local_addr().expect("addr");
+            let mut listener = GuardedListener::new(inner);
+
+            let mut clients = Vec::with_capacity(PER_IP_MAX_CONNECTIONS + 1);
+            let mut held = Vec::with_capacity(PER_IP_MAX_CONNECTIONS + 1);
+            for _ in 0..=PER_IP_MAX_CONNECTIONS {
+                clients.push(TcpStream::connect(addr).await.expect("connect"));
+                let (stream, _addr) =
+                    tokio::time::timeout(BYTE_BUDGET, Listener::accept(&mut listener))
+                        .await
+                        .expect("a per-IP cap applied to loopback would hang this accept");
+                held.push(stream);
+            }
+
+            assert_eq!(
+                held.len(),
+                PER_IP_MAX_CONNECTIONS + 1,
+                "loopback connections from the same address must not be capped"
+            );
+        }
     }
 
     fn non_loopback_ip(last_octet: u8) -> IpAddr {
         IpAddr::V4(Ipv4Addr::new(203, 0, 113, last_octet))
     }
 
-    #[test]
-    fn the_permit_past_the_per_ip_cap_is_refused_while_another_address_is_unaffected() {
-        let limiter = Arc::new(PerIpLimiter::default());
-        let busy = non_loopback_ip(1);
-        let mut held = Vec::with_capacity(PER_IP_MAX_CONNECTIONS);
-        for _ in 0..PER_IP_MAX_CONNECTIONS {
-            held.push(limiter.try_acquire(busy).expect("under the per-IP cap"));
+    mod per_ip_limiter {
+        use super::*;
+
+        fn saturated(ip: IpAddr) -> (Arc<PerIpLimiter>, Vec<super::super::PerIpPermit>) {
+            let limiter = Arc::new(PerIpLimiter::default());
+            let held = (0..PER_IP_MAX_CONNECTIONS)
+                .map(|_| limiter.try_acquire(ip).expect("under the per-IP cap"))
+                .collect();
+            (limiter, held)
         }
 
-        assert!(
-            limiter.try_acquire(busy).is_none(),
-            "the permit past the cap must be refused"
-        );
-        assert!(
-            limiter.try_acquire(non_loopback_ip(2)).is_some(),
-            "a saturated address must not affect a different address"
-        );
-    }
+        #[test]
+        fn refuses_permit_past_cap() {
+            let (limiter, _held) = saturated(non_loopback_ip(1));
 
-    #[test]
-    fn dropping_a_per_ip_permit_frees_a_slot_for_the_same_address() {
-        let limiter = Arc::new(PerIpLimiter::default());
-        let ip = non_loopback_ip(3);
-        let mut held = Vec::with_capacity(PER_IP_MAX_CONNECTIONS);
-        for _ in 0..PER_IP_MAX_CONNECTIONS {
-            held.push(limiter.try_acquire(ip).expect("under the per-IP cap"));
-        }
-        assert!(limiter.try_acquire(ip).is_none(), "at the cap");
-
-        held.pop();
-
-        assert!(
-            limiter.try_acquire(ip).is_some(),
-            "a permit freed by drop must be available to acquire again"
-        );
-    }
-
-    #[tokio::test]
-    async fn loopback_connections_are_exempt_from_the_per_ip_cap() {
-        let inner = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let addr = inner.local_addr().expect("addr");
-        let mut listener = GuardedListener::new(inner);
-
-        let mut clients = Vec::with_capacity(PER_IP_MAX_CONNECTIONS + 1);
-        let mut held = Vec::with_capacity(PER_IP_MAX_CONNECTIONS + 1);
-        for _ in 0..=PER_IP_MAX_CONNECTIONS {
-            clients.push(TcpStream::connect(addr).await.expect("connect"));
-            let (stream, _addr) =
-                tokio::time::timeout(BYTE_BUDGET, Listener::accept(&mut listener))
-                    .await
-                    .expect("a per-IP cap applied to loopback would hang this accept");
-            held.push(stream);
+            assert!(limiter.try_acquire(non_loopback_ip(1)).is_none());
         }
 
-        assert_eq!(
-            held.len(),
-            PER_IP_MAX_CONNECTIONS + 1,
-            "loopback connections from the same address must not be capped"
-        );
+        #[test]
+        fn isolates_other_address_from_saturated_one() {
+            let (limiter, _held) = saturated(non_loopback_ip(1));
+
+            assert!(limiter.try_acquire(non_loopback_ip(2)).is_some());
+        }
+
+        #[test]
+        fn dropped_permit_frees_slot_for_same_address() {
+            let (limiter, mut held) = saturated(non_loopback_ip(3));
+
+            held.pop();
+
+            assert!(limiter.try_acquire(non_loopback_ip(3)).is_some());
+        }
     }
 }

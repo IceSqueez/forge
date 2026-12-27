@@ -134,6 +134,8 @@ fn is_valid_port(port: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn bind(raw: &str) -> SocketAddr {
@@ -164,326 +166,274 @@ mod tests {
     const EXTRA_ORIGIN: &str = "https://overlay.example.com";
     const LAN_AUTHORITY: &str = "192.168.1.4:8081";
 
-    #[test]
-    fn a_bind_derives_exactly_the_six_loopback_origins_whatever_address_it_holds() {
-        for raw in [
-            ALLOWLIST_BIND,
-            "127.0.0.5:8080",
-            "0.0.0.0:8080",
-            "192.0.2.10:8080",
-            "[2001:db8::1]:8080",
-        ] {
+    mod allowed_origins {
+        use super::*;
+
+        #[rstest]
+        #[case::allowlist_bind(ALLOWLIST_BIND)]
+        #[case::loopback_alias("127.0.0.5:8080")]
+        #[case::wildcard("0.0.0.0:8080")]
+        #[case::lan("192.0.2.10:8080")]
+        #[case::ipv6("[2001:db8::1]:8080")]
+        fn derives_six_loopback_origins_on_bind_port(#[case] raw: &str) {
             assert_eq!(
                 build_allowed_origins(bind(raw), &[]),
-                six_loopback_origins(ALLOWLIST_PORT),
-                "bind {raw}"
+                six_loopback_origins(ALLOWLIST_PORT)
             );
         }
-    }
 
-    #[test]
-    fn extra_origins_supplement_the_derived_set_trimmed_and_lowercased() {
-        let extra = [
-            "  https://Overlay.Example.COM  ".to_owned(),
-            "\tHTTP://Dash.Test:3000\n".to_owned(),
-        ];
-        let mut expected = six_loopback_origins(8080);
-        expected.insert("https://overlay.example.com".to_owned());
-        expected.insert("http://dash.test:3000".to_owned());
+        #[test]
+        fn adds_extra_origins_trimmed_and_lowercased() {
+            let extra = [
+                "  https://Overlay.Example.COM  ".to_owned(),
+                "\tHTTP://Dash.Test:3000\n".to_owned(),
+            ];
+            let mut expected = six_loopback_origins(8080);
+            expected.insert("https://overlay.example.com".to_owned());
+            expected.insert("http://dash.test:3000".to_owned());
 
-        assert_eq!(
-            build_allowed_origins(bind("127.0.0.1:8080"), &extra),
-            expected
-        );
-    }
-
-    #[test]
-    fn blank_extra_origins_leave_the_derived_set_untouched() {
-        for extra in [
-            Vec::new(),
-            vec![String::new()],
-            vec!["   ".to_owned(), "\t\n".to_owned()],
-        ] {
             assert_eq!(
                 build_allowed_origins(bind("127.0.0.1:8080"), &extra),
-                six_loopback_origins(8080),
-                "extra {extra:?}"
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::none(&[])]
+        #[case::empty(&[""])]
+        #[case::whitespace(&["   ", "\t\n"])]
+        fn ignores_blank_extra_origins(#[case] extra: &[&str]) {
+            let extra: Vec<String> = extra.iter().map(|raw| (*raw).to_owned()).collect();
+
+            assert_eq!(
+                build_allowed_origins(bind("127.0.0.1:8080"), &extra),
+                six_loopback_origins(8080)
             );
         }
     }
 
-    #[test]
-    fn an_absent_origin_header_is_allowed_whatever_the_allowlist_holds() {
-        for allowed in [HashSet::new(), allowlist_for_tests()] {
+    mod origin_allowed {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_allowlist(HashSet::new())]
+        #[case::populated_allowlist(allowlist_for_tests())]
+        fn allows_absent_header(#[case] allowed: HashSet<String>) {
             assert!(is_origin_allowed(&allowed, None));
         }
+
+        #[rstest]
+        #[case::http_ipv4("http://127.0.0.1:8080")]
+        #[case::https_ipv4("https://127.0.0.1:8080")]
+        #[case::localhost("http://localhost:8080")]
+        #[case::ipv6("http://[::1]:8080")]
+        #[case::extra("https://overlay.example.com")]
+        #[case::extra_mixed_case_padded("  HTTPS://Overlay.Example.COM  ")]
+        fn allows_listed_origin(#[case] origin: &str) {
+            assert!(is_origin_allowed(&allowlist_for_tests(), Some(origin)));
+        }
+
+        #[rstest]
+        #[case::foreign_name("http://evil.example.com")]
+        #[case::other_port("http://127.0.0.1:8081")]
+        #[case::ws_scheme("ws://127.0.0.1:8080")]
+        #[case::extra_wrong_scheme("http://overlay.example.com")]
+        #[case::trailing_slash("http://127.0.0.1:8080/")]
+        #[case::null("null")]
+        #[case::empty("")]
+        fn rejects_unlisted_origin(#[case] origin: &str) {
+            assert!(!is_origin_allowed(&allowlist_for_tests(), Some(origin)));
+        }
     }
 
-    #[test]
-    fn a_present_origin_on_the_allowlist_is_allowed() {
-        let allowed = allowlist_for_tests();
-        for origin in [
-            "http://127.0.0.1:8080",
-            "https://127.0.0.1:8080",
-            "http://localhost:8080",
-            "http://[::1]:8080",
-            "https://overlay.example.com",
-            "  HTTPS://Overlay.Example.COM  ",
-        ] {
-            assert!(
-                is_origin_allowed(&allowed, Some(origin)),
-                "expected allow for {origin:?}"
+    mod same_origin {
+        use super::*;
+
+        #[rstest]
+        #[case::lan_http("http://192.168.1.4:8081", LAN_AUTHORITY)]
+        #[case::lan_https("https://192.168.1.4:8081", LAN_AUTHORITY)]
+        #[case::ipv6("http://[2001:db8::4]:8081", "[2001:db8::4]:8081")]
+        #[case::ipv4_mapped("http://[::ffff:192.168.1.4]:8081", "[::ffff:192.168.1.4]:8081")]
+        #[case::private_ten("http://10.0.0.5:9000", "10.0.0.5:9000")]
+        #[case::localhost("http://localhost:9000", "localhost:9000")]
+        #[case::no_port("http://192.168.1.4", "192.168.1.4")]
+        #[case::port_zero("http://192.168.1.4:0", "192.168.1.4:0")]
+        #[case::port_max("http://192.168.1.4:65535", "192.168.1.4:65535")]
+        fn accepts_address_literal_authority(#[case] origin: &str, #[case] host: &str) {
+            assert!(accepts(origin, host));
+        }
+
+        #[rstest]
+        #[case::foreign("evil.example:8081")]
+        #[case::mdns("forge.local:8081")]
+        #[case::dotted_name("1.2.3.4.evil:8081")]
+        #[case::ip_prefixed_name("192.168.1.4.evil.example:8081")]
+        #[case::trailing_dot("192.168.1.4.:8081")]
+        #[case::localhost_prefixed_name("localhost.evil.example:8081")]
+        fn rejects_self_consistent_name_authority(#[case] authority: &str) {
+            assert!(!accepts(&format!("http://{authority}"), authority));
+        }
+
+        #[rstest]
+        #[case::foreign_https("https://evil.example")]
+        #[case::foreign_http("http://evil.example:8081")]
+        #[case::other_port("http://192.168.1.4:9999")]
+        #[case::other_address("http://192.168.1.5:8081")]
+        #[case::missing_port("http://192.168.1.4")]
+        #[case::trailing_slash("http://192.168.1.4:8081/")]
+        #[case::path("http://192.168.1.4:8081/overlays/alerts")]
+        #[case::query("http://192.168.1.4:8081?q=1")]
+        #[case::user("http://user@192.168.1.4:8081")]
+        #[case::user_password("http://user:pass@192.168.1.4:8081")]
+        #[case::ws_scheme("ws://192.168.1.4:8081")]
+        #[case::file_scheme("file://192.168.1.4:8081")]
+        #[case::scheme_relative("//192.168.1.4:8081")]
+        #[case::no_scheme("192.168.1.4:8081")]
+        #[case::null("null")]
+        #[case::empty("")]
+        fn rejects_authority_unequal_to_host(#[case] origin: &str) {
+            assert!(!accepts(origin, LAN_AUTHORITY));
+        }
+
+        #[rstest]
+        #[case::unbracketed_ipv6("2001:db8::4")]
+        #[case::unbracketed_loopback("::1")]
+        #[case::zone_id("[fe80::1%eth0]:8081")]
+        #[case::encoded_zone_id("[fe80::1%25eth0]:8081")]
+        #[case::junk_after_bracket("[2001:db8::4]x:8081")]
+        #[case::unclosed_bracket("[2001:db8::4")]
+        #[case::empty_brackets("[]:8081")]
+        #[case::octal_octet("010.0.0.1:8081")]
+        #[case::integer_address("3232235780:8081")]
+        #[case::hex_address("0xc0a80104:8081")]
+        #[case::empty("")]
+        fn rejects_unusable_address_literal(#[case] host: &str) {
+            assert!(!accepts(&format!("http://{host}"), host));
+        }
+
+        #[rstest]
+        #[case::name_after_port("192.168.1.4:8081.evil.example")]
+        #[case::localhost_name_after_port("localhost:8081.evil.example")]
+        #[case::userinfo_after_port("192.168.1.4:8081@evil")]
+        #[case::empty_port("192.168.1.4:")]
+        #[case::negative("192.168.1.4:-1")]
+        #[case::plus_sign("192.168.1.4:+8081")]
+        #[case::over_u16("192.168.1.4:65536")]
+        #[case::inner_space("192.168.1.4:80 81")]
+        #[case::non_ascii_digit("192.168.1.4:8081\u{660}")]
+        #[case::localhost_letters("localhost:x")]
+        #[case::ipv6_letters("[2001:db8::4]:80x")]
+        #[case::ipv6_empty_port("[2001:db8::4]:")]
+        #[case::ipv6_over_u16("[2001:db8::4]:65536")]
+        fn rejects_port_that_is_not_plain_u16(#[case] host: &str) {
+            assert!(!accepts(&format!("http://{host}"), host));
+        }
+
+        #[rstest]
+        #[case::ipv4_padded("  HTTP://192.168.1.4:8081  ", "\t192.168.1.4:8081\n")]
+        #[case::ipv6_uppercase("HTTPS://[2001:DB8::4]:8081", "[2001:db8::4]:8081")]
+        fn ignores_case_and_surrounding_whitespace(#[case] origin: &str, #[case] host: &str) {
+            assert!(accepts(origin, host));
+        }
+
+        #[test]
+        fn accepts_configured_origin_with_name_host() {
+            assert!(accepts(EXTRA_ORIGIN, "overlay.example.com"));
+        }
+    }
+
+    mod accepts_origin {
+        use super::*;
+
+        #[rstest]
+        #[case::origin_without_host(Some("http://192.168.1.4:8081"), None, false)]
+        #[case::absent_origin_with_host(None, Some(LAN_AUTHORITY), true)]
+        #[case::absent_origin_without_host(None, None, true)]
+        fn decides_without_full_pair(
+            #[case] origin: Option<&str>,
+            #[case] host: Option<&str>,
+            #[case] accepted: bool,
+        ) {
+            assert_eq!(
+                accepts_origin(&allowlist_for_tests(), origin, host),
+                accepted
             );
         }
     }
 
-    #[test]
-    fn a_present_origin_off_the_allowlist_is_rejected() {
-        let allowed = allowlist_for_tests();
-        for origin in [
-            "http://evil.example.com",
-            "http://127.0.0.1:8081",
-            "ws://127.0.0.1:8080",
-            "http://overlay.example.com",
-            "http://127.0.0.1:8080/",
-            "null",
-            "",
-        ] {
-            assert!(
-                !is_origin_allowed(&allowed, Some(origin)),
-                "expected reject for {origin:?}"
-            );
+    mod well_formed_origin {
+        use super::*;
+
+        #[rstest]
+        #[case::ipv4_port("http://192.168.1.4:8081")]
+        #[case::name("https://overlay.example.com")]
+        #[case::no_port("http://localhost")]
+        #[case::ipv6("http://[::1]:9515")]
+        #[case::uppercase("HTTP://Overlay.Example.COM")]
+        #[case::padded("  https://dash.test:3000  ")]
+        fn accepts_bare_scheme_and_authority(#[case] origin: &str) {
+            assert!(is_well_formed_origin(origin));
+        }
+
+        #[rstest]
+        #[case::path("http://192.168.1.4:8081/overlays/alerts")]
+        #[case::trailing_slash("http://192.168.1.4:8081/")]
+        #[case::query("http://192.168.1.4:8081?q=1")]
+        #[case::fragment("http://192.168.1.4:8081#frag")]
+        #[case::userinfo("http://user:pass@192.168.1.4:8081")]
+        #[case::http_without_authority("http://")]
+        #[case::https_without_authority("https://")]
+        #[case::ws_scheme("ws://192.168.1.4:8081")]
+        #[case::file_scheme("file://192.168.1.4:8081")]
+        #[case::scheme_relative("//192.168.1.4:8081")]
+        #[case::single_slash("https:/dash.test")]
+        #[case::unknown_scheme("httpx://dash.test")]
+        #[case::null("null")]
+        #[case::empty("")]
+        fn rejects_anything_more_or_less(#[case] origin: &str) {
+            assert!(!is_well_formed_origin(origin));
         }
     }
 
-    #[test]
-    fn a_page_dialled_at_an_address_literal_authority_is_accepted_as_same_origin() {
-        for (origin, host) in [
-            ("http://192.168.1.4:8081", LAN_AUTHORITY),
-            ("https://192.168.1.4:8081", LAN_AUTHORITY),
-            ("http://[2001:db8::4]:8081", "[2001:db8::4]:8081"),
-            (
-                "http://[::ffff:192.168.1.4]:8081",
-                "[::ffff:192.168.1.4]:8081",
-            ),
-            ("http://10.0.0.5:9000", "10.0.0.5:9000"),
-            ("http://localhost:9000", "localhost:9000"),
-            ("http://192.168.1.4", "192.168.1.4"),
-            ("http://192.168.1.4:0", "192.168.1.4:0"),
-            ("http://192.168.1.4:65535", "192.168.1.4:65535"),
-        ] {
-            assert!(
-                accepts(origin, host),
-                "expected accept for origin {origin:?} host {host:?}"
-            );
-        }
-    }
+    mod host_allowed {
+        use super::*;
 
-    #[test]
-    fn a_host_that_is_a_name_never_takes_the_same_origin_shortcut() {
-        for authority in [
-            "evil.example:8081",
-            "forge.local:8081",
-            "1.2.3.4.evil:8081",
-            "192.168.1.4.evil.example:8081",
-            "192.168.1.4.:8081",
-            "localhost.evil.example:8081",
-        ] {
-            let origin = format!("http://{authority}");
-            assert!(
-                !accepts(&origin, authority),
-                "a self-consistent name authority {authority:?} is the DNS-rebinding shape"
-            );
-        }
-    }
-
-    #[test]
-    fn an_origin_whose_authority_is_not_byte_equal_to_the_host_is_rejected() {
-        for origin in [
-            "https://evil.example",
-            "http://evil.example:8081",
-            "http://192.168.1.4:9999",
-            "http://192.168.1.5:8081",
-            "http://192.168.1.4",
-            "http://192.168.1.4:8081/",
-            "http://192.168.1.4:8081/overlays/alerts",
-            "http://192.168.1.4:8081?q=1",
-            "http://user@192.168.1.4:8081",
-            "http://user:pass@192.168.1.4:8081",
-            "ws://192.168.1.4:8081",
-            "file://192.168.1.4:8081",
-            "//192.168.1.4:8081",
-            "192.168.1.4:8081",
-            "null",
-            "",
-        ] {
-            assert!(
-                !accepts(origin, LAN_AUTHORITY),
-                "expected reject for origin {origin:?} against host {LAN_AUTHORITY:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_host_that_is_not_a_usable_address_literal_takes_no_shortcut() {
-        for host in [
-            "2001:db8::4",
-            "::1",
-            "[fe80::1%eth0]:8081",
-            "[fe80::1%25eth0]:8081",
-            "[2001:db8::4]x:8081",
-            "[2001:db8::4",
-            "[]:8081",
-            "010.0.0.1:8081",
-            "3232235780:8081",
-            "0xc0a80104:8081",
-            "",
-        ] {
-            let origin = format!("http://{host}");
-            assert!(
-                !accepts(&origin, host),
-                "host {host:?} must not pass the address-literal gate"
-            );
-        }
-    }
-
-    #[test]
-    fn a_port_segment_that_is_not_a_plain_u16_takes_no_shortcut() {
-        for host in [
-            "192.168.1.4:8081.evil.example",
-            "localhost:8081.evil.example",
-            "192.168.1.4:8081@evil",
-            "192.168.1.4:",
-            "192.168.1.4:-1",
-            "192.168.1.4:+8081",
-            "192.168.1.4:65536",
-            "192.168.1.4:80 81",
-            "192.168.1.4:8081\u{660}",
-            "localhost:x",
-            "[2001:db8::4]:80x",
-            "[2001:db8::4]:",
-            "[2001:db8::4]:65536",
-        ] {
-            let origin = format!("http://{host}");
-            assert!(
-                !accepts(&origin, host),
-                "host {host:?} carries no dialable port and must not reach the shortcut"
-            );
-        }
-    }
-
-    #[test]
-    fn a_bare_scheme_and_authority_is_the_only_shape_worth_logging_verbatim() {
-        for well_formed in [
-            "http://192.168.1.4:8081",
-            "https://overlay.example.com",
-            "http://localhost",
-            "http://[::1]:9515",
-            "HTTP://Overlay.Example.COM",
-            "  https://dash.test:3000  ",
-        ] {
-            assert!(
-                is_well_formed_origin(well_formed),
-                "expected well formed: {well_formed:?}"
-            );
+        #[rstest]
+        #[case::loopback_port("127.0.0.1:8080")]
+        #[case::loopback("127.0.0.1")]
+        #[case::lan_port_max("192.168.1.4:65535")]
+        #[case::ipv6_loopback_port("[::1]:8080")]
+        #[case::ipv6_loopback("[::1]")]
+        #[case::ipv6_port_zero("[2001:db8::4]:0")]
+        #[case::localhost("localhost")]
+        #[case::localhost_port_zero("localhost:0")]
+        #[case::localhost_uppercase("LOCALHOST:8080")]
+        #[case::localhost_padded("  localhost:8080\t")]
+        #[case::extra_origin_host("overlay.example.com")]
+        #[case::extra_origin_other_port("overlay.example.com:8443")]
+        #[case::extra_origin_mixed_case("Overlay.Example.COM:443")]
+        fn accepts_host_rebinding_page_cannot_present(#[case] host: &str) {
+            assert!(accepts_host(&allowlist_for_tests(), host));
         }
 
-        for malformed in [
-            "http://192.168.1.4:8081/overlays/alerts",
-            "http://192.168.1.4:8081/",
-            "http://192.168.1.4:8081?q=1",
-            "http://192.168.1.4:8081#frag",
-            "http://user:pass@192.168.1.4:8081",
-            "http://",
-            "https://",
-            "ws://192.168.1.4:8081",
-            "file://192.168.1.4:8081",
-            "//192.168.1.4:8081",
-            "https:/dash.test",
-            "httpx://dash.test",
-            "null",
-            "",
-        ] {
-            assert!(
-                !is_well_formed_origin(malformed),
-                "expected malformed: {malformed:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_shortcut_needs_a_host_while_an_absent_origin_stays_accepted() {
-        let allowed = allowlist_for_tests();
-
-        assert!(!accepts_origin(
-            &allowed,
-            Some("http://192.168.1.4:8081"),
-            None
-        ));
-        assert!(accepts_origin(&allowed, None, Some(LAN_AUTHORITY)));
-        assert!(accepts_origin(&allowed, None, None));
-    }
-
-    #[test]
-    fn letter_case_and_surrounding_whitespace_do_not_change_the_same_origin_decision() {
-        assert!(accepts(
-            "  HTTP://192.168.1.4:8081  ",
-            "\t192.168.1.4:8081\n"
-        ));
-        assert!(accepts("HTTPS://[2001:DB8::4]:8081", "[2001:db8::4]:8081"));
-    }
-
-    #[test]
-    fn a_configured_additional_origin_is_accepted_although_its_host_is_a_name() {
-        assert!(accepts(EXTRA_ORIGIN, "overlay.example.com"));
-    }
-
-    #[test]
-    fn a_host_that_a_rebinding_page_cannot_present_is_accepted() {
-        let allowed = allowlist_for_tests();
-        for host in [
-            "127.0.0.1:8080",
-            "127.0.0.1",
-            "192.168.1.4:65535",
-            "[::1]:8080",
-            "[::1]",
-            "[2001:db8::4]:0",
-            "localhost",
-            "localhost:0",
-            "LOCALHOST:8080",
-            "  localhost:8080\t",
-            "overlay.example.com",
-            "overlay.example.com:8443",
-            "Overlay.Example.COM:443",
-        ] {
-            assert!(accepts_host(&allowed, host), "expected accept for {host:?}");
-        }
-    }
-
-    #[test]
-    fn a_host_naming_anything_but_localhost_or_an_allowed_origin_is_refused() {
-        let allowed = allowlist_for_tests();
-        for host in [
-            "evil.example:8080",
-            "evil.example",
-            "localhost.evil.example:8080",
-            "overlay.example.com.evil:8080",
-            "evil.overlay.example.com",
-            "overlay.example.com:abc",
-            "overlay.example.com:",
-            "localhost:",
-            "localhost:65536",
-            "localhost:+80",
-            "127.0.0.1:65536",
-            "[::1",
-            "[fe80::1%25eth0]:8080",
-            "https://overlay.example.com",
-            "",
-        ] {
-            assert!(
-                !accepts_host(&allowed, host),
-                "expected refusal for {host:?}"
-            );
+        #[rstest]
+        #[case::foreign_port("evil.example:8080")]
+        #[case::foreign("evil.example")]
+        #[case::localhost_prefixed("localhost.evil.example:8080")]
+        #[case::extra_prefixed("overlay.example.com.evil:8080")]
+        #[case::extra_subdomain("evil.overlay.example.com")]
+        #[case::extra_letters_port("overlay.example.com:abc")]
+        #[case::extra_empty_port("overlay.example.com:")]
+        #[case::localhost_empty_port("localhost:")]
+        #[case::localhost_over_u16("localhost:65536")]
+        #[case::localhost_plus_sign("localhost:+80")]
+        #[case::ipv4_over_u16("127.0.0.1:65536")]
+        #[case::unclosed_bracket("[::1")]
+        #[case::zone_id("[fe80::1%25eth0]:8080")]
+        #[case::origin_shaped("https://overlay.example.com")]
+        #[case::empty("")]
+        fn refuses_other_host(#[case] host: &str) {
+            assert!(!accepts_host(&allowlist_for_tests(), host));
         }
     }
 }

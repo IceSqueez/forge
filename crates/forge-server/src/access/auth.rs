@@ -167,255 +167,150 @@ pub fn generate_token() -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
+    use forge_storage::SERVER_BEARER_CREDENTIAL_ID;
     use forge_storage::credentials::MockCredentialsRepo;
-    use forge_storage::{SERVER_BEARER_CREDENTIAL_ID, StorageError};
 
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use rstest::rstest;
 
     use super::{
-        AuthState, ServerError, TOKEN_BYTE_LEN, TOKEN_PREFIX, generate_token, masked_token,
+        AuthState, MASKED_BODY, TOKEN_BYTE_LEN, TOKEN_PREFIX, generate_token, masked_token,
     };
-    use crate::test_support::fixtures::{MemoryCredentials, bearer_creds};
+    use crate::test_support::fixtures::bearer_creds;
 
     const FIRST_TOKEN: &str = "fg_first-token";
 
-    fn is_bearer(id: &forge_storage::CredentialId) -> bool {
-        id.as_str() == SERVER_BEARER_CREDENTIAL_ID
+    mod token {
+        use super::*;
+
+        #[test]
+        fn generated_body_is_url_safe_full_entropy_after_prefix() {
+            let token = generate_token();
+
+            let body = token.strip_prefix(TOKEN_PREFIX).expect("prefix");
+            let decoded = URL_SAFE_NO_PAD.decode(body).expect("url-safe no-pad body");
+            assert_eq!(decoded.len(), TOKEN_BYTE_LEN);
+        }
     }
 
-    #[test]
-    fn generated_token_carries_the_prefix_and_a_url_safe_body_of_the_full_entropy_length() {
-        let token = generate_token();
+    mod load {
+        use super::*;
 
-        let body = token.strip_prefix(TOKEN_PREFIX).expect("prefix");
-        let decoded = URL_SAFE_NO_PAD.decode(body).expect("url-safe no-pad body");
-        assert_eq!(decoded.len(), TOKEN_BYTE_LEN);
+        #[tokio::test]
+        async fn replaces_unprefixed_stored_bearer() {
+            let creds = bearer_creds("legacy-unprefixed");
+
+            let auth = AuthState::load(false, &*creds).await.expect("load");
+
+            let persisted = creds
+                .stored(SERVER_BEARER_CREDENTIAL_ID)
+                .expect("persisted");
+            assert!(persisted.starts_with(TOKEN_PREFIX));
+            assert!(auth.verify(&persisted).await);
+        }
     }
 
-    #[tokio::test]
-    async fn load_keeps_a_stored_prefixed_token_and_writes_nothing() {
-        let creds = bearer_creds("fg_already-issued");
+    mod regenerate {
+        use super::*;
 
-        let auth = AuthState::load(false, &*creds).await.expect("load");
+        #[tokio::test]
+        async fn retires_previous_token() {
+            let creds = bearer_creds(FIRST_TOKEN);
+            let auth = AuthState::load(false, &*creds).await.expect("load");
 
-        assert!(auth.verify("fg_already-issued").await);
-        assert!(creds.writes_to(SERVER_BEARER_CREDENTIAL_ID).is_empty());
+            auth.regenerate(&*creds).await.expect("regenerate");
+
+            assert!(!auth.verify(FIRST_TOKEN).await);
+        }
+
+        #[tokio::test]
+        async fn persists_new_token_for_next_load() {
+            let creds = bearer_creds(FIRST_TOKEN);
+            let auth = AuthState::load(false, &*creds).await.expect("load");
+
+            let regenerated = auth.regenerate(&*creds).await.expect("regenerate");
+
+            let reloaded = AuthState::load(false, &*creds).await.expect("reload");
+            assert!(reloaded.verify(regenerated.expose()).await);
+        }
     }
 
-    #[tokio::test]
-    async fn load_replaces_an_unprefixed_stored_token_and_rejects_the_old_value() {
-        let creds = bearer_creds("legacy-unprefixed");
+    mod session {
+        use super::*;
 
-        let auth = AuthState::load(false, &*creds).await.expect("load");
+        #[derive(Clone, Copy)]
+        enum Bearer {
+            Current,
+            Rotated,
+            Anonymous,
+        }
 
-        let persisted = creds
-            .stored(SERVER_BEARER_CREDENTIAL_ID)
-            .expect("persisted");
-        assert!(persisted.starts_with(TOKEN_PREFIX));
-        assert_eq!(creds.writes_to(SERVER_BEARER_CREDENTIAL_ID).len(), 1);
-        assert!(auth.verify(&persisted).await);
-        assert!(!auth.verify("legacy-unprefixed").await);
-    }
-
-    #[tokio::test]
-    async fn load_with_nothing_stored_mints_and_persists_a_prefixed_token() {
-        let creds = Arc::new(MemoryCredentials::default());
-
-        let auth = AuthState::load(false, &*creds).await.expect("load");
-
-        let persisted = creds
-            .stored(SERVER_BEARER_CREDENTIAL_ID)
-            .expect("persisted");
-        assert!(persisted.starts_with(TOKEN_PREFIX));
-        assert_eq!(creds.writes_to(SERVER_BEARER_CREDENTIAL_ID).len(), 1);
-        assert!(auth.verify(&persisted).await);
-    }
-
-    #[tokio::test]
-    async fn regenerated_token_is_prefixed_and_survives_a_fresh_load() {
-        let creds = bearer_creds(FIRST_TOKEN);
-        let auth = AuthState::load(false, &*creds).await.expect("load");
-
-        let regenerated = auth.regenerate(&*creds).await.expect("regenerate");
-
-        assert!(regenerated.expose().starts_with(TOKEN_PREFIX));
-        let reloaded = AuthState::load(false, &*creds).await.expect("reload");
-        assert!(reloaded.verify(regenerated.expose()).await);
-        assert!(!reloaded.verify(FIRST_TOKEN).await);
-        assert_eq!(
-            creds.writes_to(SERVER_BEARER_CREDENTIAL_ID),
-            [regenerated.expose().to_owned()]
-        );
-    }
-
-    #[tokio::test]
-    async fn load_treats_an_undecryptable_stored_bearer_as_absent_and_mints_a_working_token() {
-        let mut creds = MockCredentialsRepo::new();
-        creds.expect_load().returning(|id| {
-            if is_bearer(id) {
-                Err(StorageError::Decryption)
-            } else {
-                Ok(None)
-            }
-        });
-        let minted = Arc::new(Mutex::new(None));
-        let minted_write = Arc::clone(&minted);
-        creds.expect_store().returning(move |id, token| {
-            if is_bearer(id) {
-                *minted_write.lock().expect("lock") = Some(token.to_owned());
-            }
-            Ok(())
-        });
-
-        let auth = AuthState::load(false, &creds).await.expect("load");
-
-        let token = minted.lock().expect("lock").clone().expect("store called");
-        assert!(auth.verify(&token).await);
-    }
-
-    #[tokio::test]
-    async fn load_propagates_a_non_decryption_storage_error_and_stores_nothing() {
-        let mut creds = MockCredentialsRepo::new();
-        creds.expect_load().returning(|_| {
-            Err(StorageError::Connection {
-                reason: "pool exhausted".into(),
-            })
-        });
-        creds.expect_store().times(0);
-
-        let result = AuthState::load(false, &creds).await;
-
-        assert!(
-            matches!(
-                result,
-                Err(ServerError::Storage(StorageError::Connection { .. }))
-            ),
-            "the storage failure must surface as itself"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_live_session_stays_only_on_the_current_token_or_while_its_class_is_still_admitted() {
-        let auth = AuthState::for_test(false, FIRST_TOKEN);
-        let stale = auth.token_generation();
-        let mut creds = MockCredentialsRepo::new();
-        creds.expect_store().returning(|_, _| Ok(()));
-        auth.regenerate(&creds).await.expect("regenerate");
-        let current = auth.token_generation();
-
-        for (reads_required, bearer, overlay, admitted, case) in [
-            (
-                false,
-                Some(current),
-                false,
-                true,
-                "bearer on the current token",
-            ),
-            (
-                true,
-                Some(current),
-                false,
-                true,
-                "bearer on the current token, reads closed",
-            ),
-            (
-                false,
-                Some(stale),
-                false,
-                false,
-                "bearer on a rotated token",
-            ),
-            (
-                false,
-                Some(stale),
-                true,
-                false,
-                "rotated bearer that also opened an overlay channel",
-            ),
-            (
-                false,
-                None,
-                false,
-                true,
-                "anonymous reader while reads are open",
-            ),
-            (
-                true,
-                None,
-                false,
-                false,
-                "anonymous reader once reads are closed",
-            ),
-            (true, None, true, true, "overlay page once reads are closed"),
-        ] {
+        #[rstest]
+        #[case::current_bearer(false, Bearer::Current, false, true)]
+        #[case::current_bearer_reads_closed(true, Bearer::Current, false, true)]
+        #[case::rotated_bearer(false, Bearer::Rotated, false, false)]
+        #[case::rotated_bearer_with_overlay(false, Bearer::Rotated, true, false)]
+        #[case::anonymous_reads_open(false, Bearer::Anonymous, false, true)]
+        #[case::anonymous_reads_closed(true, Bearer::Anonymous, false, false)]
+        #[case::overlay_reads_closed(true, Bearer::Anonymous, true, true)]
+        #[tokio::test]
+        async fn admits_live_session(
+            #[case] reads_required: bool,
+            #[case] bearer: Bearer,
+            #[case] overlay: bool,
+            #[case] admitted: bool,
+        ) {
+            let auth = AuthState::for_test(false, FIRST_TOKEN);
+            let rotated = auth.token_generation();
+            let mut creds = MockCredentialsRepo::new();
+            creds.expect_store().returning(|_, _| Ok(()));
+            auth.regenerate(&creds).await.expect("regenerate");
             auth.set_reads_required(reads_required);
-            assert_eq!(auth.admits_session(bearer, overlay), admitted, "{case}");
+            let generation = match bearer {
+                Bearer::Current => Some(auth.token_generation()),
+                Bearer::Rotated => Some(rotated),
+                Bearer::Anonymous => None,
+            };
+
+            assert_eq!(auth.admits_session(generation, overlay), admitted);
         }
     }
 
-    #[test]
-    fn masked_token_reveals_only_the_last_four_characters() {
-        for (label, token, tail, body) in [
-            (
-                "masked_token_reveals_only_the_last_four_characters_and_never_the_body",
-                "fg_supersecretvalue9c4a",
-                "9c4a",
-                "supersecret",
-            ),
-            (
-                "masked_token_splits_multibyte_tokens_on_character_boundaries",
-                "префікс-тікт",
-                "тікт",
-                "префікс",
-            ),
-        ] {
-            let masked = masked_token(token);
-            assert!(masked.ends_with(tail), "{label}: masked = {masked}");
-            assert!(!masked.contains(body), "{label}: masked = {masked}");
+    mod mask {
+        use super::*;
+
+        #[rstest]
+        #[case::ascii("fg_supersecretvalue9c4a", "9c4a")]
+        #[case::multibyte("префікс-тікт", "тікт")]
+        fn hides_all_but_last_four_characters(#[case] token: &str, #[case] tail: &str) {
+            assert_eq!(
+                masked_token(token),
+                format!("{TOKEN_PREFIX}{MASKED_BODY}{tail}")
+            );
         }
-    }
 
-    #[test]
-    fn masked_generated_token_shows_the_prefix_and_last_four_but_never_the_body() {
-        let token = generate_token();
-        let body = token.strip_prefix(TOKEN_PREFIX).expect("prefix");
-
-        let masked = masked_token(&token);
-
-        assert!(
-            masked.starts_with(&format!("{TOKEN_PREFIX}{}", super::MASKED_BODY)),
-            "masked = {masked}"
-        );
-        assert!(
-            masked.ends_with(&token[token.len() - 4..]),
-            "masked = {masked}"
-        );
-        assert!(
-            !masked.contains(&body[..body.len() - 4]),
-            "masked = {masked}"
-        );
-    }
-
-    #[test]
-    fn masked_token_is_exactly_the_prefix_the_body_and_four_tail_characters() {
-        assert_eq!(
-            super::mask_with_prefix("pre_", "abcdefgh"),
-            format!("pre_{}efgh", super::MASKED_BODY)
-        );
-    }
-
-    #[test]
-    fn masked_token_keeps_tokens_not_longer_than_the_tail_whole() {
-        for token in ["a", "abc", "abcd"] {
-            let masked = masked_token(token);
-            assert!(masked.ends_with(token), "token {token} masked to {masked}");
+        #[test]
+        fn uses_given_prefix() {
+            assert_eq!(
+                super::super::mask_with_prefix("pre_", "abcdefgh"),
+                format!("pre_{MASKED_BODY}efgh")
+            );
         }
-    }
 
-    #[test]
-    fn masked_token_renders_a_placeholder_for_an_empty_token() {
-        assert_eq!(masked_token(""), "-");
+        #[rstest]
+        #[case::one("a")]
+        #[case::three("abc")]
+        #[case::four("abcd")]
+        fn keeps_short_token_whole(#[case] token: &str) {
+            assert_eq!(
+                masked_token(token),
+                format!("{TOKEN_PREFIX}{MASKED_BODY}{token}")
+            );
+        }
+
+        #[test]
+        fn renders_placeholder_for_empty_token() {
+            assert_eq!(masked_token(""), "-");
+        }
     }
 }

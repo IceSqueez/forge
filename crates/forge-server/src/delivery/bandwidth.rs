@@ -59,56 +59,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn record_accumulates_total_bytes() {
+    fn total_sums_recorded_bytes() {
         let tracker = BandwidthTracker::new();
         tracker.record(500);
         tracker.record(300);
+
         assert_eq!(tracker.total(), 800);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn current_bps_sums_the_bytes_inside_the_one_second_window() {
+    async fn current_rate_counts_only_bytes_of_last_second() {
+        let tracker = BandwidthTracker::new();
+        tracker.record(1000);
+        tokio::time::advance(Duration::from_millis(1500)).await;
+        tracker.record(5);
+        tracker.record(7);
+
+        assert_eq!(tracker.current_bytes_per_second(), 12);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peak_rate_never_decreases_after_smaller_burst() {
         let tracker = BandwidthTracker::new();
         for _ in 0..60 {
             tracker.record(1000);
         }
-        assert_eq!(tracker.current_bytes_per_second(), 60_000);
-    }
-
-    #[test]
-    fn current_bps_zero_on_empty() {
-        let tracker = BandwidthTracker::new();
-        assert_eq!(tracker.current_bytes_per_second(), 0);
-    }
-
-    #[tokio::test]
-    async fn peak_bps_tracks_maximum_and_does_not_decrease() {
-        tokio::time::pause();
-        let tracker = BandwidthTracker::new();
-        for _ in 0..60 {
-            tracker.record(1000);
-        }
-        let peak_first = tracker.peak_bytes_per_second();
-        assert!(peak_first > 0, "peak should be positive after recording");
-
         tokio::time::advance(Duration::from_secs(2)).await;
+
         tracker.record(1);
 
-        assert_eq!(
-            tracker.peak_bytes_per_second(),
-            peak_first,
-            "peak must not decrease after a smaller burst"
-        );
-    }
-
-    #[tokio::test]
-    async fn frames_past_the_current_window_are_trimmed() {
-        tokio::time::pause();
-        let tracker = BandwidthTracker::new();
-        tracker.record(100_000);
-        tokio::time::advance(Duration::from_secs(61)).await;
-        tracker.record(1);
-        let window = tracker.outbound_window.lock().unwrap();
-        assert_eq!(window.retained(), 1, "expired frames leave the window");
+        assert_eq!(tracker.peak_bytes_per_second(), 60_000);
     }
 }

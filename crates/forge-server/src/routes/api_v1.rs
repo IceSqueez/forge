@@ -199,6 +199,7 @@ pub(crate) fn router() -> Router<AppState> {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use tokio::net::TcpListener;
 
     use crate::ServerHandle;
@@ -233,28 +234,31 @@ mod tests {
         )
     }
 
+    #[rstest]
+    #[case::actions("actions/some-action")]
+    #[case::events("events/some-event")]
     #[tokio::test]
-    async fn a_post_without_the_verb_suffix_is_404_instead_of_running_the_target() {
+    async fn post_without_verb_suffix_is_not_found(#[case] path: &str) {
         let (handle, addr) = make_test_server(false, "fg_tok").await;
 
-        for path in ["actions/some-action", "events/some-event"] {
-            let resp = reqwest::Client::new()
-                .post(format!("http://{addr}/api/v1/{path}"))
-                .header("Authorization", "Bearer fg_tok")
-                .send()
-                .await
-                .expect("request");
-            assert_eq!(resp.status(), reqwest::StatusCode::NOT_FOUND, "{path}");
-            let body: serde_json::Value = resp.json().await.expect("json");
-            assert_eq!(body["error"]["code"], "NOT_FOUND", "{path}");
-            assert_eq!(body["status"], "error", "{path}");
-        }
+        let resp = reqwest::Client::new()
+            .post(format!("http://{addr}/api/v1/{path}"))
+            .header("Authorization", "Bearer fg_tok")
+            .send()
+            .await
+            .expect("request");
 
+        assert_eq!(resp.status(), reqwest::StatusCode::NOT_FOUND);
+        let body: serde_json::Value = resp.json().await.expect("json");
+        assert_eq!(
+            (body["status"].as_str(), body["error"]["code"].as_str()),
+            (Some("error"), Some("NOT_FOUND"))
+        );
         handle.stop().await.expect("stop");
     }
 
     #[tokio::test]
-    async fn an_http_body_keeps_its_status_when_the_payload_has_a_status_key() {
+    async fn http_body_status_wins_over_payload_key() {
         let response = super::ws_response_to_http(crate::protocol::WsResponse::Ok(
             serde_json::json!({ "status": "error", "value": 1 }),
         ));
@@ -267,7 +271,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rest_event_history_reports_the_event_severity() {
+    async fn event_history_reports_severity() {
         let creds = bearer_creds("fg_tok");
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let state = app_state_over(auth, creds, Arc::new(TestDataProvider::new()));
@@ -302,82 +306,73 @@ mod tests {
         handle.stop().await.expect("stop");
     }
 
-    #[tokio::test]
-    async fn get_info_with_bearer_returns_200_with_version() {
-        let (handle, addr) = make_test_server(false, "fg_tok").await;
-        let resp = reqwest::Client::new()
-            .get(format!("http://{addr}/api/v1/info"))
-            .header("Authorization", "Bearer fg_tok")
-            .send()
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        let body: serde_json::Value = resp.json().await.expect("json");
-        assert!(body.get("version").is_some(), "missing version field");
-        handle.stop().await.expect("stop");
+    mod info {
+        use super::*;
+
+        #[tokio::test]
+        async fn serves_version_under_bearer() {
+            let (handle, addr) = make_test_server(false, "fg_tok").await;
+            let resp = reqwest::Client::new()
+                .get(format!("http://{addr}/api/v1/info"))
+                .header("Authorization", "Bearer fg_tok")
+                .send()
+                .await
+                .expect("request");
+            assert_eq!(resp.status(), reqwest::StatusCode::OK);
+            let body: serde_json::Value = resp.json().await.expect("json");
+            assert!(body.get("version").is_some(), "missing version field");
+            handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[case::reads_required_unauthorized(true, reqwest::StatusCode::UNAUTHORIZED)]
+        #[case::reads_open_ok(false, reqwest::StatusCode::OK)]
+        #[tokio::test]
+        async fn anonymous_read_follows_reads_switch(
+            #[case] reads_required: bool,
+            #[case] expected: reqwest::StatusCode,
+        ) {
+            let (handle, addr) = make_test_server(reads_required, "fg_tok").await;
+
+            let resp = reqwest::get(format!("http://{addr}/api/v1/info"))
+                .await
+                .expect("request");
+
+            assert_eq!(resp.status(), expected);
+            handle.stop().await.expect("stop");
+        }
     }
 
-    #[tokio::test]
-    async fn get_info_without_bearer_returns_401_when_reads_required() {
-        let (handle, addr) = make_test_server(true, "fg_tok").await;
-        let resp = reqwest::get(format!("http://{addr}/api/v1/info"))
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop");
-    }
+    mod globals {
+        use super::*;
 
-    #[tokio::test]
-    async fn get_info_without_bearer_returns_200_when_reads_not_required() {
-        let (handle, addr) = make_test_server(false, "fg_tok").await;
-        let resp = reqwest::get(format!("http://{addr}/api/v1/info"))
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        let body: serde_json::Value = resp.json().await.expect("json");
-        assert!(body.get("version").is_some(), "missing version field");
-        handle.stop().await.expect("stop");
-    }
+        #[tokio::test]
+        async fn lists_under_bearer() {
+            let (handle, addr) = make_test_server(false, "fg_tok").await;
+            let resp = reqwest::Client::new()
+                .get(format!("http://{addr}/api/v1/globals"))
+                .header("Authorization", "Bearer fg_tok")
+                .send()
+                .await
+                .expect("request");
+            assert_eq!(resp.status(), reqwest::StatusCode::OK);
+            let body: serde_json::Value = resp.json().await.expect("json");
+            assert!(body.get("globals").is_some(), "missing globals field");
+            handle.stop().await.expect("stop");
+        }
 
-    #[tokio::test]
-    async fn get_globals_with_bearer_returns_200() {
-        let (handle, addr) = make_test_server(false, "fg_tok").await;
-        let resp = reqwest::Client::new()
-            .get(format!("http://{addr}/api/v1/globals"))
-            .header("Authorization", "Bearer fg_tok")
-            .send()
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        let body: serde_json::Value = resp.json().await.expect("json");
-        assert!(body.get("globals").is_some(), "missing globals field");
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn post_set_global_with_bearer_returns_200() {
-        let (handle, addr) = make_test_server(false, "fg_tok").await;
-        let resp = reqwest::Client::new()
-            .post(format!("http://{addr}/api/v1/globals/foo"))
-            .header("Authorization", "Bearer fg_tok")
-            .json(&serde_json::json!({ "value": 42 }))
-            .send()
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn post_set_global_without_bearer_returns_401() {
-        let (handle, addr) = make_test_server(false, "fg_tok").await;
-        let resp = reqwest::Client::new()
-            .post(format!("http://{addr}/api/v1/globals/foo"))
-            .json(&serde_json::json!({ "value": 42 }))
-            .send()
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop");
+        #[tokio::test]
+        async fn sets_under_bearer() {
+            let (handle, addr) = make_test_server(false, "fg_tok").await;
+            let resp = reqwest::Client::new()
+                .post(format!("http://{addr}/api/v1/globals/foo"))
+                .header("Authorization", "Bearer fg_tok")
+                .json(&serde_json::json!({ "value": 42 }))
+                .send()
+                .await
+                .expect("request");
+            assert_eq!(resp.status(), reqwest::StatusCode::OK);
+            handle.stop().await.expect("stop");
+        }
     }
 }

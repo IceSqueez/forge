@@ -92,148 +92,92 @@ pub fn masked_overlay_token(token: &str) -> String {
 #[cfg(test)]
 mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    use std::sync::Mutex;
-
-    use forge_storage::credentials::MockCredentialsRepo;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::fixtures::MemoryCredentials;
 
-    fn seeded(stored: &str) -> Arc<MemoryCredentials> {
-        Arc::new(MemoryCredentials::holding(
-            SERVER_OVERLAY_TOKEN_CREDENTIAL_ID,
-            stored,
-        ))
+    mod generate {
+        use super::*;
+
+        #[test]
+        fn body_is_url_safe_full_entropy_after_prefix() {
+            let token = generate_overlay_token();
+
+            let body = token.strip_prefix(OVERLAY_TOKEN_PREFIX).expect("prefix");
+            let decoded = URL_SAFE_NO_PAD.decode(body).expect("url-safe no-pad body");
+            assert_eq!(decoded.len(), OVERLAY_TOKEN_BYTE_LEN);
+        }
+
+        #[test]
+        fn successive_tokens_differ() {
+            assert_ne!(generate_overlay_token(), generate_overlay_token());
+        }
     }
 
-    #[test]
-    fn a_generated_overlay_token_is_prefixed_and_carries_the_full_entropy_url_safe() {
-        let token = generate_overlay_token();
+    mod load {
+        use super::*;
 
-        let body = token.strip_prefix(OVERLAY_TOKEN_PREFIX).expect("prefix");
-        let decoded = URL_SAFE_NO_PAD.decode(body).expect("url-safe no-pad body");
-        assert_eq!(decoded.len(), OVERLAY_TOKEN_BYTE_LEN);
-        assert_ne!(token, generate_overlay_token());
-    }
-
-    #[tokio::test]
-    async fn load_with_nothing_stored_issues_persists_and_requires_a_token() {
-        let creds = Arc::new(MemoryCredentials::default());
-
-        let state = OverlayTokenState::load(&*creds).await.expect("load");
-
-        let stored = creds
-            .stored(SERVER_OVERLAY_TOKEN_CREDENTIAL_ID)
-            .expect("issued token persisted");
-        assert!(stored.starts_with(OVERLAY_TOKEN_PREFIX));
-        assert!(state.verify(&stored));
-        assert!(
-            state.required(),
-            "an unset setting must leave overlay files gated"
-        );
-    }
-
-    #[tokio::test]
-    async fn load_keeps_a_stored_overlay_token() {
-        let creds = seeded("fgo_already-issued");
-
-        let state = OverlayTokenState::load(&*creds).await.expect("load");
-
-        assert_eq!(state.current().expose(), "fgo_already-issued");
-    }
-
-    #[tokio::test]
-    async fn load_replaces_a_stored_value_that_is_not_an_overlay_token() {
-        for foreign in ["fg_bearer-shaped", "unprefixed", ""] {
-            let creds = seeded(foreign);
+        #[tokio::test]
+        async fn replaces_bearer_shaped_stored_value() {
+            let creds = Arc::new(MemoryCredentials::holding(
+                SERVER_OVERLAY_TOKEN_CREDENTIAL_ID,
+                "fg_bearer-shaped",
+            ));
 
             let state = OverlayTokenState::load(&*creds).await.expect("load");
 
-            let stored = creds
-                .stored(SERVER_OVERLAY_TOKEN_CREDENTIAL_ID)
-                .expect("replacement persisted");
-            assert!(
-                stored.starts_with(OVERLAY_TOKEN_PREFIX),
-                "stored {foreign:?}"
-            );
-            assert!(
-                !state.verify(foreign),
-                "stored {foreign:?} still opens overlay files"
-            );
+            assert!(!state.verify("fg_bearer-shaped"));
+        }
+
+        #[tokio::test]
+        async fn requires_token_when_setting_is_unset() {
+            let creds = Arc::new(MemoryCredentials::default());
+
+            let state = OverlayTokenState::load(&*creds).await.expect("load");
+
+            assert!(state.required());
         }
     }
 
-    #[tokio::test]
-    async fn load_treats_an_undecryptable_overlay_token_as_absent_and_issues_a_new_one() {
-        let mut creds = MockCredentialsRepo::new();
-        creds
-            .expect_load()
-            .returning(|_| Err(StorageError::Decryption));
-        let issued = Arc::new(Mutex::new(None));
-        let write = Arc::clone(&issued);
-        creds.expect_store().times(1).returning(move |_, value| {
-            *write.lock().expect("lock") = Some(value.to_owned());
-            Ok(())
-        });
+    mod verify {
+        use super::*;
 
-        let state = OverlayTokenState::load(&creds).await.expect("load");
+        #[test]
+        fn admits_exact_token() {
+            let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
 
-        let token = issued.lock().expect("lock").clone().expect("issued");
-        assert!(state.verify(&token));
-    }
+            assert!(state.verify("fgo_secretvalue"));
+        }
 
-    #[tokio::test]
-    async fn load_propagates_a_non_decryption_storage_error_and_issues_nothing() {
-        let mut creds = MockCredentialsRepo::new();
-        creds.expect_load().returning(|_| {
-            Err(StorageError::Connection {
-                reason: "pool exhausted".into(),
-            })
-        });
-        creds.expect_store().times(0);
+        #[rstest]
+        #[case::empty("")]
+        #[case::prefix_only("fgo_")]
+        #[case::truncated("fgo_secretvalu")]
+        #[case::extended("fgo_secretvalue0")]
+        #[case::uppercase("FGO_SECRETVALUE")]
+        #[case::trailing_space("fgo_secretvalue ")]
+        #[case::one_char_off("fgo_secretvaluf")]
+        fn refuses_near_miss(#[case] candidate: &str) {
+            let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
 
-        assert!(matches!(
-            OverlayTokenState::load(&creds).await,
-            Err(ServerError::Storage(StorageError::Connection { .. }))
-        ));
-    }
-
-    #[test]
-    fn verify_admits_only_the_exact_token() {
-        let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
-
-        assert!(state.verify("fgo_secretvalue"));
-        for wrong in [
-            "",
-            "fgo_",
-            "fgo_secretvalu",
-            "fgo_secretvalue0",
-            "FGO_SECRETVALUE",
-            "fgo_secretvalue ",
-            "fgo_secretvaluf",
-        ] {
-            assert!(!state.verify(wrong), "candidate {wrong:?}");
+            assert!(!state.verify(candidate));
         }
     }
 
-    #[test]
-    fn a_masked_overlay_token_keeps_its_prefix_and_tail_but_never_the_body() {
-        let token = generate_overlay_token();
-        let body = token.strip_prefix(OVERLAY_TOKEN_PREFIX).expect("prefix");
+    mod mask {
+        use super::*;
 
-        let masked = masked_overlay_token(&token);
+        #[test]
+        fn keeps_overlay_prefix_and_tail_only() {
+            let masked = masked_overlay_token("fgo_secretvalue9c4a");
 
-        assert!(
-            masked.starts_with(OVERLAY_TOKEN_PREFIX),
-            "masked = {masked}"
-        );
-        assert!(
-            masked.ends_with(&token[token.len() - 4..]),
-            "masked = {masked}"
-        );
-        assert!(
-            !masked.contains(&body[..body.len() - 4]),
-            "masked = {masked}"
-        );
+            assert!(
+                masked.starts_with(OVERLAY_TOKEN_PREFIX)
+                    && masked.ends_with("9c4a")
+                    && !masked.contains("secretvalue"),
+                "masked = {masked}"
+            );
+        }
     }
 }

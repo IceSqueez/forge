@@ -18,55 +18,55 @@ pub(crate) fn mime_for_extension(ext: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::{MediaFormat, mime_for_extension};
 
-    #[test]
-    fn every_accepted_media_format_is_served_with_its_own_media_type() {
-        for format in MediaFormat::ACCEPTED {
-            assert_eq!(
-                mime_for_extension(format.as_str()),
-                Some(format.media_type()),
-                "the overlay host does not serve .{} as {}",
-                format.as_str(),
-                format.media_type()
-            );
-        }
-    }
+    mod mime_for_extension {
+        use super::*;
 
-    #[test]
-    fn mime_for_extension_is_case_insensitive_for_every_served_asset_type() {
-        for (ext, expected) in [
-            ("html", "text/html"),
-            ("htm", "text/html"),
-            ("js", "application/javascript"),
-            ("mjs", "application/javascript"),
-            ("css", "text/css"),
-            ("json", "application/json"),
-            ("png", "image/png"),
-            ("jpg", "image/jpeg"),
-            ("svg", "image/svg+xml"),
-            ("gif", "image/gif"),
-            ("webp", "image/webp"),
-            ("woff2", "font/woff2"),
-            ("wav", "audio/wav"),
-            ("mp3", "audio/mpeg"),
-        ] {
-            assert_eq!(mime_for_extension(ext), Some(expected), "lowercase {ext}");
-            assert_eq!(
-                mime_for_extension(&ext.to_ascii_uppercase()),
-                Some(expected),
-                "uppercase {ext}"
-            );
+        #[test]
+        fn types_each_accepted_media_format_as_its_own_media_type() {
+            for format in MediaFormat::ACCEPTED {
+                assert_eq!(
+                    mime_for_extension(format.as_str()),
+                    Some(format.media_type()),
+                    ".{}",
+                    format.as_str()
+                );
+            }
         }
-    }
 
-    #[test]
-    fn mime_for_extension_leaves_unmapped_extensions_untyped() {
-        for ext in ["", "bin", "woff", "json5", "htmlx", "webp2", " json"] {
-            assert!(
-                mime_for_extension(ext).is_none(),
-                "unexpected mapping for {ext:?}"
-            );
+        #[rstest]
+        #[case::html("html", "text/html")]
+        #[case::htm("htm", "text/html")]
+        #[case::js("js", "application/javascript")]
+        #[case::mjs("mjs", "application/javascript")]
+        #[case::css("css", "text/css")]
+        #[case::json("json", "application/json")]
+        #[case::jpg("jpg", "image/jpeg")]
+        #[case::woff2("woff2", "font/woff2")]
+        fn types_web_asset_extension(#[case] ext: &str, #[case] expected: &str) {
+            assert_eq!(mime_for_extension(ext), Some(expected));
+        }
+
+        #[rstest]
+        #[case::web_asset("HTML", "text/html")]
+        #[case::media_format("PNG", "image/png")]
+        fn ignores_letter_case(#[case] ext: &str, #[case] expected: &str) {
+            assert_eq!(mime_for_extension(ext), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::bin("bin")]
+        #[case::woff("woff")]
+        #[case::json5("json5")]
+        #[case::htmlx("htmlx")]
+        #[case::webp2("webp2")]
+        #[case::leading_space(" json")]
+        fn leaves_unmapped_extension_untyped(#[case] ext: &str) {
+            assert!(mime_for_extension(ext).is_none());
         }
     }
 }

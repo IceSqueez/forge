@@ -31,56 +31,44 @@ pub(crate) async fn confine_within(canon_root: &Path, requested: &Path) -> Optio
 mod tests {
     use std::path::PathBuf;
 
+    use rstest::rstest;
+
     use super::request_relative_path;
 
-    #[test]
-    fn a_request_path_carrying_a_network_drive_parent_or_hidden_shape_is_refused() {
-        for refused in [
-            "\\\\host\\s\\x",
-            "/\\\\host\\s\\x",
-            "alerts\\..\\secret",
-            "alerts/\\\\host\\s",
-            "C:/x",
-            "c:x",
-            "a:b",
-            "alerts/index.html:stream",
-            "a/../b",
-            "..",
-            "alerts/..",
-            ".hidden",
-            "alerts/.git/config",
-            "alerts/./index.html",
-            "a\0b",
-        ] {
-            assert_eq!(
-                request_relative_path(refused),
-                None,
-                "{refused:?} must be refused before any filesystem call"
-            );
-        }
-    }
+    mod request_relative_path {
+        use super::*;
 
-    #[test]
-    fn a_plain_relative_request_path_maps_to_its_normal_segments() {
-        for (requested, expected) in [
-            (
-                "alerts/index.html",
-                PathBuf::from("alerts").join("index.html"),
-            ),
-            ("//alerts/", PathBuf::from("alerts")),
-            (
-                "/alerts//media/clip.wav",
-                PathBuf::from("alerts").join("media").join("clip.wav"),
-            ),
-            ("", PathBuf::new()),
-            ("/", PathBuf::new()),
-            ("alerts/файл.js", PathBuf::from("alerts").join("файл.js")),
-        ] {
-            assert_eq!(
-                request_relative_path(requested),
-                Some(expected),
-                "{requested:?}"
-            );
+        #[rstest]
+        #[case::unc("\\\\host\\s\\x")]
+        #[case::rooted_unc("/\\\\host\\s\\x")]
+        #[case::backslash_parent("alerts\\..\\secret")]
+        #[case::nested_unc("alerts/\\\\host\\s")]
+        #[case::drive_root("C:/x")]
+        #[case::drive_relative("c:x")]
+        #[case::colon("a:b")]
+        #[case::ads_stream("alerts/index.html:stream")]
+        #[case::parent("a/../b")]
+        #[case::dotdot("..")]
+        #[case::trailing_parent("alerts/..")]
+        #[case::hidden(".hidden")]
+        #[case::hidden_dir("alerts/.git/config")]
+        #[case::current_dir("alerts/./index.html")]
+        #[case::nul("a\0b")]
+        fn refuses(#[case] requested: &str) {
+            assert_eq!(request_relative_path(requested), None);
+        }
+
+        #[rstest]
+        #[case::plain("alerts/index.html", &["alerts", "index.html"])]
+        #[case::doubled_slashes("//alerts/", &["alerts"])]
+        #[case::nested("/alerts//media/clip.wav", &["alerts", "media", "clip.wav"])]
+        #[case::empty("", &[])]
+        #[case::root("/", &[])]
+        #[case::unicode("alerts/файл.js", &["alerts", "файл.js"])]
+        fn maps_to_normal_segments(#[case] requested: &str, #[case] segments: &[&str]) {
+            let expected: PathBuf = segments.iter().collect();
+
+            assert_eq!(request_relative_path(requested), Some(expected));
         }
     }
 }

@@ -443,6 +443,7 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use std::collections::HashSet;
 
+    use rstest::rstest;
     use tracing::Level;
 
     use super::*;
@@ -504,368 +505,6 @@ mod tests {
         ]
     }
 
-    #[tokio::test]
-    async fn a_capability_carries_a_full_entropy_draw_no_sibling_repeats() {
-        let store = AudioClipStore::new();
-        let mut minted = HashSet::new();
-
-        for _ in 0..MINT_SAMPLES {
-            let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-            let capability = ticket.capability().expose().to_owned();
-            let drawn = URL_SAFE_NO_PAD
-                .decode(&capability)
-                .expect("a capability must be url-safe base64");
-            assert_eq!(
-                drawn.len(),
-                CAPABILITY_BYTE_LEN,
-                "a capability must carry the whole entropy draw"
-            );
-            assert!(
-                minted.insert(capability),
-                "two offers minted the same capability"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn neither_a_ticket_nor_a_capability_can_be_debug_printed_into_a_log() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-
-        for rendered in [format!("{ticket:?}"), format!("{:?}", ticket.capability())] {
-            for secret in secrets_of(&ticket) {
-                assert!(!rendered.contains(&secret), "{rendered} hands out {secret}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn the_clip_is_handed_over_once_and_no_other_capability_reaches_it() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        let capability = ticket.capability().expose();
-
-        let payload = store
-            .take_clip(capability)
-            .expect("the first fetch must hand over the clip");
-        assert_eq!(payload.bytes, CLIP_BYTES);
-        assert_eq!(payload.media_type, ClipMediaType::Wave);
-
-        for (case, candidate) in [
-            ("already fetched", capability),
-            ("never minted", UNKNOWN_CAPABILITY),
-            ("not a capability at all", MALFORMED_CAPABILITY),
-            ("empty", ""),
-        ] {
-            assert!(
-                store.take_clip(candidate).is_none(),
-                "{case}: the store handed over a clip it should not have"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_fetch_frees_the_clip_bytes_before_any_verdict_arrives() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        assert_eq!(held_bytes(&store), SAMPLE_CLIP_BYTES);
-
-        store
-            .take_clip(ticket.capability().expose())
-            .expect("fetch");
-
-        assert_eq!(
-            held_bytes(&store),
-            0,
-            "only unfetched bytes may count against the budget"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_per_clip_ceiling_admits_the_largest_clip_and_refuses_one_byte_more() {
-        for (case, size, admitted) in [
-            ("exactly at the ceiling", MAX_CLIP_BYTES, true),
-            (
-                "one byte over the ceiling",
-                MAX_CLIP_BYTES + ONE_BYTE,
-                false,
-            ),
-        ] {
-            let store = AudioClipStore::new();
-            let outcome = store.offer(&owner(), sized_offer(size));
-
-            match outcome {
-                Ok(_) => assert!(
-                    admitted,
-                    "{case}: the ceiling let an oversized clip through"
-                ),
-                Err(error) => {
-                    assert!(!admitted, "{case}: the ceiling refused a clip that fits");
-                    assert!(
-                        matches!(
-                            error,
-                            ServerError::ClipTooLarge { bytes, ceiling }
-                                if bytes == size && ceiling == MAX_CLIP_BYTES
-                        ),
-                        "{case}: refused as {error}"
-                    );
-                }
-            }
-
-            assert_eq!(
-                held_bytes(&store),
-                if admitted { size } else { 0 },
-                "{case}: a refusal must reserve nothing"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_full_budget_refuses_the_next_clip_and_evicts_nothing() {
-        let store = AudioClipStore::new();
-        let mut admitted = 0;
-        while held_bytes(&store) + MAX_CLIP_BYTES <= MAX_TOTAL_CLIP_BYTES {
-            store
-                .offer(&owner(), sized_offer(MAX_CLIP_BYTES))
-                .expect("a clip the budget still has room for");
-            admitted += 1;
-        }
-        assert_eq!(
-            held_bytes(&store),
-            MAX_TOTAL_CLIP_BYTES,
-            "the budget must fill exactly"
-        );
-
-        let Err(error) = store.offer(&owner(), sized_offer(ONE_BYTE)) else {
-            panic!("a full budget must refuse");
-        };
-
-        assert!(
-            matches!(
-                error,
-                ServerError::ClipBudgetExhausted { bytes, budget }
-                    if bytes == ONE_BYTE && budget == MAX_TOTAL_CLIP_BYTES
-            ),
-            "refused as {error}"
-        );
-        assert_eq!(
-            store.lock().entries.len(),
-            admitted,
-            "no live clip may be evicted to make room for a newer one"
-        );
-        assert_eq!(held_bytes(&store), MAX_TOTAL_CLIP_BYTES);
-    }
-
-    #[tokio::test]
-    async fn a_closed_window_tells_a_clip_that_never_arrived_from_one_that_never_answered() {
-        for (case, fetched, expected) in [
-            ("the page never asked", false, ClipOutcome::NeverFetched),
-            (
-                "the page fetched and went quiet",
-                true,
-                ClipOutcome::NoVerdict,
-            ),
-        ] {
-            let store = AudioClipStore::new();
-            let (ticket, outcome) = store
-                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-                .expect("offer");
-            if fetched {
-                store
-                    .take_clip(ticket.capability().expose())
-                    .expect("fetch");
-            }
-
-            close_every_window(&store);
-
-            assert_eq!(settled(outcome).await, expected, "{case}");
-            assert_eq!(
-                held_bytes(&store),
-                0,
-                "{case}: a closed window must free the clip bytes"
-            );
-        }
-    }
-
-    #[test]
-    fn the_verdict_window_is_the_clip_duration_plus_slack_up_to_a_hard_ceiling() {
-        let at_ceiling_ms = u64::try_from((MAX_VERDICT_WINDOW - VERDICT_SLACK).as_millis())
-            .expect("the ceiling fits a duration hint");
-
-        for (case, duration_ms, expected) in [
-            ("no duration hint", 0, VERDICT_SLACK),
-            (
-                "a short clip",
-                CLIP_DURATION_MS,
-                Duration::from_millis(CLIP_DURATION_MS) + VERDICT_SLACK,
-            ),
-            (
-                "one millisecond under the ceiling",
-                at_ceiling_ms - 1,
-                MAX_VERDICT_WINDOW - Duration::from_millis(1),
-            ),
-            ("exactly at the ceiling", at_ceiling_ms, MAX_VERDICT_WINDOW),
-            (
-                "a duration no clip could have",
-                u64::MAX,
-                MAX_VERDICT_WINDOW,
-            ),
-        ] {
-            assert_eq!(verdict_window(duration_ms), expected, "{case}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_duration_hint_that_would_overflow_the_clock_still_yields_its_clip() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store
-            .offer(&owner(), offer_of(CLIP_BYTES.to_vec(), u64::MAX))
-            .expect("offer");
-
-        assert!(
-            store.take_clip(ticket.capability().expose()).is_some(),
-            "an absurd duration hint must not take the fetch down with it"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_verdict_resolves_the_clip_once_and_a_later_one_changes_nothing() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        let capability = ticket.capability().expose();
-        store.take_clip(capability).expect("fetch");
-
-        assert!(store.record_verdict(capability, PageVerdict::Played));
-        assert!(
-            !store.record_verdict(capability, refused_verdict(LATE_REASON)),
-            "a spent capability must not accept a second verdict"
-        );
-
-        assert_eq!(settled(outcome).await, ClipOutcome::Played);
-    }
-
-    #[tokio::test]
-    async fn a_played_verdict_is_ignored_for_a_clip_whose_bytes_were_never_fetched() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        let capability = ticket.capability().expose();
-
-        assert!(!store.record_verdict(capability, PageVerdict::Played));
-        assert_eq!(held_bytes(&store), SAMPLE_CLIP_BYTES);
-        assert!(
-            store.take_clip(capability).is_some(),
-            "the ignored verdict cost the page its fetch"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refusal_before_any_fetch_settles_the_clip_as_refused() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-
-        assert!(store.record_verdict(ticket.capability().expose(), refused_verdict(FIRST_REFUSAL)));
-
-        assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
-        assert_eq!(held_bytes(&store), 0);
-    }
-
-    #[tokio::test]
-    async fn revoking_a_clip_resolves_it_and_leaves_nothing_to_fetch() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        let capability = ticket.capability().expose();
-
-        assert!(store.revoke(capability));
-        assert!(store.take_clip(capability).is_none());
-        assert!(!store.revoke(capability), "a clip can only be revoked once");
-
-        assert_eq!(settled(outcome).await, ClipOutcome::Revoked);
-        assert_eq!(held_bytes(&store), 0);
-    }
-
-    #[tokio::test]
-    async fn discarding_the_store_resolves_every_clip_fetched_or_not() {
-        let store = AudioClipStore::new();
-        let (fetched, fetched_outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        let (untouched, untouched_outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        store
-            .take_clip(fetched.capability().expose())
-            .expect("fetch");
-
-        assert_eq!(store.discard_all(), 2);
-
-        assert_eq!(settled(fetched_outcome).await, ClipOutcome::ServerStopped);
-        assert_eq!(settled(untouched_outcome).await, ClipOutcome::ServerStopped);
-        assert!(store.take_clip(untouched.capability().expose()).is_none());
-        assert_eq!(held_bytes(&store), 0);
-        assert_eq!(store.discard_all(), 0);
-    }
-
-    #[test]
-    fn a_clip_outcome_resolves_when_the_runtime_holding_the_store_goes_away() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
-        let outcome = runtime.block_on(async {
-            let store = AudioClipStore::new();
-            let (_ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-            outcome
-        });
-
-        drop(runtime);
-
-        let waiter = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
-        assert_eq!(
-            waiter.block_on(outcome.recv()),
-            ClipOutcome::ServerStopped,
-            "a caller must never hang on a store that is gone"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_sweeper_arms_on_the_first_clip_retires_when_the_store_empties_and_arms_again() {
-        let store = AudioClipStore::new();
-        assert!(!sweeper_armed(&store), "an idle store runs no sweeper");
-
-        let (first, _first_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        assert!(sweeper_armed(&store), "the first clip must arm the sweeper");
-        let (second, _second_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        assert!(sweeper_armed(&store));
-
-        assert!(store.revoke(first.capability().expose()));
-        assert!(store.revoke(second.capability().expose()));
-        store.deadline_moved.notify_one();
-        tokio::time::timeout(HANG_GUARD, async {
-            while sweeper_armed(&store) {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("a sweeper must retire rather than poll an empty store");
-
-        let (_third, _third_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        assert!(
-            sweeper_armed(&store),
-            "a clip arriving after the sweeper retired must arm a new one"
-        );
-    }
-
     const FIRST_REFUSAL: &str = "the second scene's page is muted";
     const SECOND_REFUSAL: &str = "the third scene's page is muted";
     const ONE_SECOND: Duration = Duration::from_secs(1);
@@ -897,179 +536,493 @@ mod tests {
         sweep_locked(&mut inner, at);
     }
 
-    #[tokio::test]
-    async fn each_admitted_page_gets_one_fetch_and_the_next_one_misses() {
-        for (admitted, served) in [(0, 1), (1, 1), (2, 2), (3, 3)] {
+    mod capability {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_full_entropy_draw() {
+            let store = AudioClipStore::new();
+
+            for _ in 0..MINT_SAMPLES {
+                let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+                let drawn = URL_SAFE_NO_PAD
+                    .decode(ticket.capability().expose())
+                    .expect("a capability must be url-safe base64");
+                assert_eq!(drawn.len(), CAPABILITY_BYTE_LEN);
+            }
+        }
+
+        #[tokio::test]
+        async fn never_repeats_across_offers() {
+            let store = AudioClipStore::new();
+            let mut minted = HashSet::new();
+
+            for _ in 0..MINT_SAMPLES {
+                let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+                assert!(minted.insert(ticket.capability().expose().to_owned()));
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Printed {
+            Ticket,
+            Capability,
+        }
+
+        #[rstest]
+        #[case::ticket(Printed::Ticket)]
+        #[case::capability(Printed::Capability)]
+        #[tokio::test]
+        async fn debug_omits_secrets(#[case] printed: Printed) {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+
+            let rendered = match printed {
+                Printed::Ticket => format!("{ticket:?}"),
+                Printed::Capability => format!("{:?}", ticket.capability()),
+            };
+
+            for secret in secrets_of(&ticket) {
+                assert!(!rendered.contains(&secret), "{rendered} hands out {secret}");
+            }
+        }
+    }
+
+    mod fetch {
+        use super::*;
+
+        #[tokio::test]
+        async fn first_fetch_hands_over_clip() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+
+            let payload = store
+                .take_clip(ticket.capability().expose())
+                .expect("the first fetch must hand over the clip");
+
+            assert_eq!(
+                (payload.bytes.as_ref(), payload.media_type),
+                (CLIP_BYTES, ClipMediaType::Wave)
+            );
+        }
+
+        #[derive(Clone, Copy)]
+        enum Candidate {
+            AlreadyFetched,
+            Fixed(&'static str),
+        }
+
+        #[rstest]
+        #[case::already_fetched(Candidate::AlreadyFetched)]
+        #[case::never_minted(Candidate::Fixed(UNKNOWN_CAPABILITY))]
+        #[case::malformed(Candidate::Fixed(MALFORMED_CAPABILITY))]
+        #[case::empty(Candidate::Fixed(""))]
+        #[tokio::test]
+        async fn refuses_capability(#[case] candidate: Candidate) {
             let store = AudioClipStore::new();
             let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
             let capability = ticket.capability().expose();
-            assert!(store.admit_players(capability, admitted));
+            store.take_clip(capability).expect("first fetch");
+            let candidate = match candidate {
+                Candidate::AlreadyFetched => capability,
+                Candidate::Fixed(raw) => raw,
+            };
 
-            let fetched = (0..=served)
-                .take_while(|_| store.take_clip(capability).is_some())
-                .count();
+            assert!(store.take_clip(candidate).is_none());
+        }
 
-            assert_eq!(fetched, served, "{admitted} admitted pages");
+        #[tokio::test]
+        async fn survives_overflowing_duration_hint() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store
+                .offer(&owner(), offer_of(CLIP_BYTES.to_vec(), u64::MAX))
+                .expect("offer");
+
+            assert!(store.take_clip(ticket.capability().expose()).is_some());
         }
     }
 
-    #[tokio::test]
-    async fn the_clip_bytes_stay_held_until_the_last_admitted_page_fetched() {
-        let store = AudioClipStore::new();
-        let (ticket, _outcome) = store
-            .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
-            .expect("offer");
-        let capability = ticket.capability().expose();
-        store.admit_players(capability, 2);
+    mod budget {
+        use super::*;
 
-        let first = store.take_clip(capability).expect("first page fetch");
-        let held_after_first = held_bytes(&store);
-        let second = store.take_clip(capability).expect("second page fetch");
+        #[tokio::test]
+        async fn fetch_frees_held_bytes() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            assert_eq!(held_bytes(&store), SAMPLE_CLIP_BYTES);
 
-        assert_eq!(first.bytes, second.bytes, "both pages get the same clip");
-        assert_eq!(held_after_first, SAMPLE_CLIP_BYTES);
-        assert_eq!(held_bytes(&store), 0, "the last fetch frees the bytes");
+            store
+                .take_clip(ticket.capability().expose())
+                .expect("fetch");
+
+            assert_eq!(held_bytes(&store), 0);
+        }
+
+        #[tokio::test]
+        async fn admits_clip_at_per_clip_ceiling() {
+            let store = AudioClipStore::new();
+
+            store
+                .offer(&owner(), sized_offer(MAX_CLIP_BYTES))
+                .expect("a clip at the ceiling fits");
+
+            assert_eq!(held_bytes(&store), MAX_CLIP_BYTES);
+        }
+
+        #[tokio::test]
+        async fn refuses_clip_one_byte_over_ceiling() {
+            let store = AudioClipStore::new();
+            let size = MAX_CLIP_BYTES + ONE_BYTE;
+
+            let refused = store.offer(&owner(), sized_offer(size));
+
+            assert!(matches!(
+                refused,
+                Err(ServerError::ClipTooLarge { bytes, ceiling })
+                    if bytes == size && ceiling == MAX_CLIP_BYTES
+            ));
+        }
+
+        #[tokio::test]
+        async fn refused_clip_reserves_nothing() {
+            let store = AudioClipStore::new();
+
+            assert!(
+                store
+                    .offer(&owner(), sized_offer(MAX_CLIP_BYTES + ONE_BYTE))
+                    .is_err()
+            );
+
+            assert_eq!(held_bytes(&store), 0);
+        }
+
+        #[tokio::test]
+        async fn full_budget_refuses_without_eviction() {
+            let store = AudioClipStore::new();
+            let mut admitted = 0;
+            while held_bytes(&store) + MAX_CLIP_BYTES <= MAX_TOTAL_CLIP_BYTES {
+                store
+                    .offer(&owner(), sized_offer(MAX_CLIP_BYTES))
+                    .expect("a clip the budget still has room for");
+                admitted += 1;
+            }
+            assert_eq!(
+                held_bytes(&store),
+                MAX_TOTAL_CLIP_BYTES,
+                "the budget must fill exactly"
+            );
+
+            let Err(error) = store.offer(&owner(), sized_offer(ONE_BYTE)) else {
+                panic!("a full budget must refuse");
+            };
+
+            assert!(
+                matches!(
+                    error,
+                    ServerError::ClipBudgetExhausted { bytes, budget }
+                        if bytes == ONE_BYTE && budget == MAX_TOTAL_CLIP_BYTES
+                ),
+                "refused as {error}"
+            );
+            assert_eq!(store.lock().entries.len(), admitted);
+        }
     }
 
-    #[tokio::test]
-    async fn verdicts_from_several_pages_settle_the_clip_the_way_the_route_promises() {
-        for (case, admitted, verdicts, expected) in [
-            (
-                "a refusal from one page does not undo another page playing",
-                2,
-                vec![refused_verdict(FIRST_REFUSAL), PageVerdict::Played],
-                ClipOutcome::Played,
-            ),
-            (
-                "every page refused, first reason kept",
-                2,
-                vec![
-                    refused_verdict(FIRST_REFUSAL),
-                    refused_verdict(SECOND_REFUSAL),
-                ],
-                refused(FIRST_REFUSAL),
-            ),
-            (
-                "one page refused and the other went quiet",
-                2,
-                vec![refused_verdict(FIRST_REFUSAL)],
-                ClipOutcome::NoVerdict,
-            ),
-            (
-                "the only page refused",
-                1,
-                vec![refused_verdict(FIRST_REFUSAL)],
-                refused(FIRST_REFUSAL),
-            ),
-        ] {
+    mod window {
+        use super::*;
+
+        #[rstest]
+        #[case::never_fetched(false, ClipOutcome::NeverFetched)]
+        #[case::no_verdict(true, ClipOutcome::NoVerdict)]
+        #[tokio::test]
+        async fn closed_window_tells_why_clip_settled(
+            #[case] fetched: bool,
+            #[case] expected: ClipOutcome,
+        ) {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            if fetched {
+                store
+                    .take_clip(ticket.capability().expose())
+                    .expect("fetch");
+            }
+
+            close_every_window(&store);
+
+            assert_eq!(settled(outcome).await, expected);
+        }
+
+        fn at_ceiling_ms() -> u64 {
+            u64::try_from((MAX_VERDICT_WINDOW - VERDICT_SLACK).as_millis())
+                .expect("the ceiling fits a duration hint")
+        }
+
+        #[rstest]
+        #[case::no_hint(0, VERDICT_SLACK)]
+        #[case::short_clip(
+            CLIP_DURATION_MS,
+            Duration::from_millis(CLIP_DURATION_MS) + VERDICT_SLACK
+        )]
+        #[case::under_ceiling(at_ceiling_ms() - 1, MAX_VERDICT_WINDOW - Duration::from_millis(1))]
+        #[case::at_ceiling(at_ceiling_ms(), MAX_VERDICT_WINDOW)]
+        #[case::overflow(u64::MAX, MAX_VERDICT_WINDOW)]
+        fn verdict_window_is_duration_plus_slack_up_to_ceiling(
+            #[case] duration_ms: u64,
+            #[case] expected: Duration,
+        ) {
+            assert_eq!(verdict_window(duration_ms), expected);
+        }
+
+        #[tokio::test]
+        async fn hold_outlasts_verdict_window() {
             let store = AudioClipStore::new();
             let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
             let capability = ticket.capability().expose();
-            store.admit_players(capability, admitted);
-            for _ in 0..admitted {
-                store.take_clip(capability).expect("fetch");
-            }
+            store.take_clip(capability).expect("fetch");
 
-            for verdict in verdicts {
-                assert!(store.record_verdict(capability, verdict), "{case}");
-            }
-            close_every_window(&store);
+            assert!(store.hold(capability));
+            sweep_at(
+                &store,
+                Instant::now() + verdict_window(CLIP_DURATION_MS) + ONE_SECOND,
+            );
+            assert!(store.release_hold(capability));
+            store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
 
-            assert_eq!(settled(outcome).await, expected, "{case}");
+            assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
         }
     }
 
-    #[tokio::test]
-    async fn readmitting_below_the_fetches_already_served_keeps_every_served_page_admitted() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        let capability = ticket.capability().expose();
-        store.admit_players(capability, 3);
-        store.take_clip(capability).expect("first fetch");
-        store.take_clip(capability).expect("second fetch");
+    mod verdict {
+        use super::*;
 
-        store.admit_players(capability, 1);
-        store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
-        let waiting_after_one_refusal = still_waiting(&store, capability);
-        store.record_verdict(capability, refused_verdict(SECOND_REFUSAL));
+        #[tokio::test]
+        async fn first_verdict_wins() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            store.take_clip(capability).expect("fetch");
 
-        assert!(
-            waiting_after_one_refusal,
-            "one refusal settled a clip two pages were playing"
-        );
-        assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
+            assert!(store.record_verdict(capability, PageVerdict::Played));
+            assert!(!store.record_verdict(capability, refused_verdict(LATE_REASON)));
+
+            assert_eq!(settled(outcome).await, ClipOutcome::Played);
+        }
+
+        #[tokio::test]
+        async fn ignores_played_before_fetch() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            let capability = ticket.capability().expose();
+
+            assert!(!store.record_verdict(capability, PageVerdict::Played));
+            assert!(store.take_clip(capability).is_some());
+        }
+
+        #[tokio::test]
+        async fn refusal_before_fetch_settles_refused() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+
+            assert!(
+                store.record_verdict(ticket.capability().expose(), refused_verdict(FIRST_REFUSAL))
+            );
+
+            assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
+        }
     }
 
-    #[tokio::test]
-    async fn admitting_fewer_pages_after_every_served_page_refused_settles_the_clip() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        let capability = ticket.capability().expose();
-        store.admit_players(capability, 3);
-        store.take_clip(capability).expect("first fetch");
-        store.take_clip(capability).expect("second fetch");
-        store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
-        store.record_verdict(capability, refused_verdict(SECOND_REFUSAL));
+    mod revoke {
+        use super::*;
 
-        store.admit_players(capability, 2);
+        #[tokio::test]
+        async fn settles_clip_as_revoked() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
 
-        assert!(
-            !still_waiting(&store, capability),
-            "the clip kept waiting on a page that was never there"
-        );
-        assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
+            assert!(store.revoke(ticket.capability().expose()));
+
+            assert_eq!(settled(outcome).await, ClipOutcome::Revoked);
+        }
+
+        #[tokio::test]
+        async fn leaves_nothing_to_fetch() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            let capability = ticket.capability().expose();
+
+            store.revoke(capability);
+
+            assert_eq!(
+                (store.take_clip(capability).is_none(), held_bytes(&store)),
+                (true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn second_revoke_misses() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            store.revoke(capability);
+
+            assert!(!store.revoke(capability));
+        }
     }
 
-    #[tokio::test]
-    async fn a_held_clip_outlasts_its_verdict_window_and_settles_on_the_page_verdict() {
-        let store = AudioClipStore::new();
-        let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-        let capability = ticket.capability().expose();
-        store.take_clip(capability).expect("fetch");
+    mod discard_all {
+        use super::*;
 
-        assert!(store.hold(capability));
-        sweep_at(
-            &store,
-            Instant::now() + verdict_window(CLIP_DURATION_MS) + ONE_SECOND,
-        );
-        assert!(store.release_hold(capability));
-        store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
+        #[tokio::test]
+        async fn settles_every_clip_as_server_stopped() {
+            let store = AudioClipStore::new();
+            let (fetched, fetched_outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            let (_untouched, untouched_outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            store
+                .take_clip(fetched.capability().expose())
+                .expect("fetch");
 
-        assert_eq!(
-            settled(outcome).await,
-            refused(FIRST_REFUSAL),
-            "a paused clip must not be swept as unanswered"
-        );
+            assert_eq!(store.discard_all(), 2);
+
+            assert_eq!(
+                (
+                    settled(fetched_outcome).await,
+                    settled(untouched_outcome).await
+                ),
+                (ClipOutcome::ServerStopped, ClipOutcome::ServerStopped)
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_nothing_to_fetch() {
+            let store = AudioClipStore::new();
+            let (untouched, _outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+
+            store.discard_all();
+
+            assert_eq!(
+                (
+                    store.take_clip(untouched.capability().expose()).is_none(),
+                    held_bytes(&store),
+                    store.discard_all()
+                ),
+                (true, 0, 0)
+            );
+        }
     }
 
-    enum Before {
-        Nothing,
-        Fetch,
-        FetchAndHold,
+    mod outcome {
+        use super::*;
+
+        #[test]
+        fn resolves_when_runtime_holding_store_is_dropped() {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            let outcome = runtime.block_on(async {
+                let store = AudioClipStore::new();
+                let (_ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+                outcome
+            });
+
+            drop(runtime);
+
+            let waiter = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            assert_eq!(waiter.block_on(outcome.recv()), ClipOutcome::ServerStopped);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_background_sweeper_closes_each_window_on_the_tokio_clock_and_not_a_moment_early() {
-        for (case, before, closes_after, expected) in [
-            (
-                "never fetched",
-                Before::Nothing,
-                FETCH_WINDOW,
-                ClipOutcome::NeverFetched,
-            ),
-            (
-                "a fetch pulls the deadline in to the verdict window",
-                Before::Fetch,
-                verdict_window(CLIP_DURATION_MS),
-                ClipOutcome::NoVerdict,
-            ),
-            (
-                "a hold pushes the deadline out to the lifetime cap",
-                Before::FetchAndHold,
-                MAX_CLIP_LIFETIME,
-                ClipOutcome::NoVerdict,
-            ),
-        ] {
+    mod sweeper {
+        use super::*;
+
+        async fn retire_after_emptying(store: &Arc<AudioClipStore>) {
+            let (first, _first_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let (second, _second_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            store.revoke(first.capability().expose());
+            store.revoke(second.capability().expose());
+            store.deadline_moved.notify_one();
+            tokio::time::timeout(HANG_GUARD, async {
+                while sweeper_armed(store) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await
+            .expect("a sweeper must retire rather than poll an empty store");
+        }
+
+        #[tokio::test]
+        async fn idle_store_runs_none() {
+            assert!(!sweeper_armed(&AudioClipStore::new()));
+        }
+
+        #[tokio::test]
+        async fn arms_on_first_clip() {
+            let store = AudioClipStore::new();
+
+            let (_first, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+
+            assert!(sweeper_armed(&store));
+        }
+
+        #[tokio::test]
+        async fn retires_when_store_empties() {
+            let store = AudioClipStore::new();
+
+            retire_after_emptying(&store).await;
+
+            assert!(!sweeper_armed(&store));
+        }
+
+        #[tokio::test]
+        async fn rearms_after_retiring() {
+            let store = AudioClipStore::new();
+            retire_after_emptying(&store).await;
+
+            let (_third, _third_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+
+            assert!(sweeper_armed(&store));
+        }
+
+        #[derive(Clone, Copy)]
+        enum Before {
+            Nothing,
+            Fetch,
+            FetchAndHold,
+        }
+
+        #[rstest]
+        #[case::never_fetched(Before::Nothing, FETCH_WINDOW, ClipOutcome::NeverFetched)]
+        #[case::fetched(
+            Before::Fetch,
+            verdict_window(CLIP_DURATION_MS),
+            ClipOutcome::NoVerdict
+        )]
+        #[case::held(Before::FetchAndHold, MAX_CLIP_LIFETIME, ClipOutcome::NoVerdict)]
+        #[tokio::test(start_paused = true)]
+        async fn closes_window_on_tokio_clock_exactly(
+            #[case] before: Before,
+            #[case] closes_after: Duration,
+            #[case] expected: ClipOutcome,
+        ) {
             let store = AudioClipStore::new();
             let opened = tokio::time::Instant::now();
             let (ticket, outcome) = store
@@ -1083,59 +1036,194 @@ mod tests {
                 assert!(store.hold(capability));
             }
 
-            assert_eq!(settled(outcome).await, expected, "{case}");
+            let settled_as = settled(outcome).await;
 
-            assert_eq!(opened.elapsed(), closes_after, "{case}");
-            assert!(!still_waiting(&store, capability), "{case}");
-            assert_eq!(held_bytes(&store), 0, "{case}");
+            assert_eq!((settled_as, opened.elapsed()), (expected, closes_after));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn closed_window_frees_clip() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+
+            settled(outcome).await;
+
+            assert_eq!(
+                (
+                    still_waiting(&store, ticket.capability().expose()),
+                    held_bytes(&store)
+                ),
+                (false, 0)
+            );
         }
     }
 
-    #[test]
-    fn no_store_event_at_any_level_names_a_capability_or_a_clip_address() {
-        let (secrets, lines) = log_capture::capture_blocking(Level::TRACE, async {
+    mod players {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0, 1)]
+        #[case::one(1, 1)]
+        #[case::two(2, 2)]
+        #[case::three(3, 3)]
+        #[tokio::test]
+        async fn each_admitted_page_gets_one_fetch(#[case] admitted: usize, #[case] served: usize) {
             let store = AudioClipStore::new();
-            let mut secrets = Vec::new();
+            let (ticket, _outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            assert!(store.admit_players(capability, admitted));
 
-            let (played, _played_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-            secrets.extend(secrets_of(&played));
-            store
-                .take_clip(played.capability().expose())
-                .expect("fetch");
-            store.record_verdict(played.capability().expose(), PageVerdict::Played);
+            let fetched = (0..=served)
+                .take_while(|_| store.take_clip(capability).is_some())
+                .count();
 
-            let (revoked, _revoked_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-            secrets.extend(secrets_of(&revoked));
-            store.revoke(revoked.capability().expose());
+            assert_eq!(fetched, served);
+        }
 
-            let (expired, _expired_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
-            secrets.extend(secrets_of(&expired));
+        #[tokio::test]
+        async fn holds_bytes_until_last_admitted_page_fetched() {
+            let store = AudioClipStore::new();
+            let (ticket, _outcome) = store
+                .offer(&owner(), sized_offer(SAMPLE_CLIP_BYTES))
+                .expect("offer");
+            let capability = ticket.capability().expose();
+            store.admit_players(capability, 2);
+
+            store.take_clip(capability).expect("first page fetch");
+            let held_after_first = held_bytes(&store);
+            store.take_clip(capability).expect("second page fetch");
+
+            assert_eq!(
+                (held_after_first, held_bytes(&store)),
+                (SAMPLE_CLIP_BYTES, 0)
+            );
+        }
+
+        #[rstest]
+        #[case::refusal_does_not_undo_play(
+            2,
+            vec![refused_verdict(FIRST_REFUSAL), PageVerdict::Played],
+            ClipOutcome::Played
+        )]
+        #[case::all_refused_keeps_first_reason(
+            2,
+            vec![refused_verdict(FIRST_REFUSAL), refused_verdict(SECOND_REFUSAL)],
+            refused(FIRST_REFUSAL)
+        )]
+        #[case::refused_and_quiet_is_no_verdict(2, vec![refused_verdict(FIRST_REFUSAL)], ClipOutcome::NoVerdict)]
+        #[case::only_page_refused(1, vec![refused_verdict(FIRST_REFUSAL)], refused(FIRST_REFUSAL))]
+        #[tokio::test]
+        async fn verdicts_of_several_pages_settle_clip(
+            #[case] admitted: usize,
+            #[case] verdicts: Vec<PageVerdict>,
+            #[case] expected: ClipOutcome,
+        ) {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            store.admit_players(capability, admitted);
+            for _ in 0..admitted {
+                store.take_clip(capability).expect("fetch");
+            }
+            for verdict in verdicts {
+                assert!(store.record_verdict(capability, verdict));
+            }
+
             close_every_window(&store);
 
-            let (discarded, _discarded_outcome) =
-                store.offer(&owner(), clip_offer()).expect("offer");
-            secrets.extend(secrets_of(&discarded));
-            store.discard_all();
+            assert_eq!(settled(outcome).await, expected);
+        }
 
-            assert!(
+        #[tokio::test]
+        async fn readmit_below_served_keeps_served_pages_admitted() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            store.admit_players(capability, 3);
+            store.take_clip(capability).expect("first fetch");
+            store.take_clip(capability).expect("second fetch");
+
+            store.admit_players(capability, 1);
+            store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
+            let waiting_after_one_refusal = still_waiting(&store, capability);
+            store.record_verdict(capability, refused_verdict(SECOND_REFUSAL));
+
+            assert_eq!(
+                (waiting_after_one_refusal, settled(outcome).await),
+                (true, refused(FIRST_REFUSAL))
+            );
+        }
+
+        #[tokio::test]
+        async fn readmit_after_all_served_refused_settles_clip() {
+            let store = AudioClipStore::new();
+            let (ticket, outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+            let capability = ticket.capability().expose();
+            store.admit_players(capability, 3);
+            store.take_clip(capability).expect("first fetch");
+            store.take_clip(capability).expect("second fetch");
+            store.record_verdict(capability, refused_verdict(FIRST_REFUSAL));
+            store.record_verdict(capability, refused_verdict(SECOND_REFUSAL));
+
+            store.admit_players(capability, 2);
+
+            assert_eq!(settled(outcome).await, refused(FIRST_REFUSAL));
+        }
+    }
+
+    mod logging {
+        use super::*;
+
+        #[test]
+        fn never_names_capability_or_clip_address() {
+            let (secrets, lines) = log_capture::capture_blocking(Level::TRACE, async {
+                let store = AudioClipStore::new();
+                let mut secrets = Vec::new();
+
+                let (played, _played_outcome) = store.offer(&owner(), clip_offer()).expect("offer");
+                secrets.extend(secrets_of(&played));
                 store
-                    .offer(&owner(), sized_offer(MAX_CLIP_BYTES + ONE_BYTE))
-                    .is_err(),
-                "an oversized clip must be refused"
-            );
+                    .take_clip(played.capability().expose())
+                    .expect("fetch");
+                store.record_verdict(played.capability().expose(), PageVerdict::Played);
 
-            secrets
-        });
+                let (revoked, _revoked_outcome) =
+                    store.offer(&owner(), clip_offer()).expect("offer");
+                secrets.extend(secrets_of(&revoked));
+                store.revoke(revoked.capability().expose());
 
-        assert!(
-            lines.iter().any(log_capture::CapturedLine::from_forge),
-            "the capture saw none of the store's own lines, so it proves nothing"
-        );
-        for secret in &secrets {
+                let (expired, _expired_outcome) =
+                    store.offer(&owner(), clip_offer()).expect("offer");
+                secrets.extend(secrets_of(&expired));
+                close_every_window(&store);
+
+                let (discarded, _discarded_outcome) =
+                    store.offer(&owner(), clip_offer()).expect("offer");
+                secrets.extend(secrets_of(&discarded));
+                store.discard_all();
+
+                assert!(
+                    store
+                        .offer(&owner(), sized_offer(MAX_CLIP_BYTES + ONE_BYTE))
+                        .is_err(),
+                    "an oversized clip must be refused"
+                );
+
+                secrets
+            });
+
             assert!(
-                !lines.iter().any(|line| line.mentions(secret)),
-                "a store event named {secret}"
+                lines.iter().any(log_capture::CapturedLine::from_forge),
+                "the capture saw none of the store's own lines, so it proves nothing"
             );
+            for secret in &secrets {
+                assert!(
+                    !lines.iter().any(|line| line.mentions(secret)),
+                    "a store event named {secret}"
+                );
+            }
         }
     }
 }

@@ -196,6 +196,7 @@ pub(crate) fn serialize_response_frame(envelope: &WsEnvelope<WsResponse>) -> ser
 #[cfg(test)]
 mod tests {
     use forge_overlay::PREVIEW_CONNECTION_FIELD;
+    use rstest::rstest;
 
     use super::{WsEnvelope, WsRequest, WsResponse, serialize_response_frame};
 
@@ -204,51 +205,68 @@ mod tests {
             .expect("a getInfo frame")
     }
 
-    #[test]
-    fn a_response_echoes_a_string_or_numeric_request_id_and_nulls_any_other_shape() {
-        for (sent, echoed) in [
-            (serde_json::json!("abc"), serde_json::json!("abc")),
-            (serde_json::json!(7), serde_json::json!(7)),
-            (serde_json::json!(1.5), serde_json::json!(1.5)),
-            (serde_json::json!(true), serde_json::Value::Null),
-            (serde_json::json!({ "a": 1 }), serde_json::Value::Null),
-            (serde_json::Value::Null, serde_json::Value::Null),
-        ] {
+    fn auth_frame() -> serde_json::Value {
+        serde_json::json!({
+            "id": "1",
+            "request": "auth",
+            "token": BEARER,
+            "overlayCredential": CREDENTIAL,
+        })
+    }
+
+    const BEARER: &str = "fg_bearer-frame-sentinel";
+    const CREDENTIAL: &str = "2f8b1d0c9a7e6f5b4c3d2e1f0a9b8c7d";
+
+    mod response {
+        use super::*;
+
+        #[rstest]
+        #[case::string(serde_json::json!("abc"), serde_json::json!("abc"))]
+        #[case::integer(serde_json::json!(7), serde_json::json!(7))]
+        #[case::float(serde_json::json!(1.5), serde_json::json!(1.5))]
+        #[case::bool(serde_json::json!(true), serde_json::Value::Null)]
+        #[case::object(serde_json::json!({ "a": 1 }), serde_json::Value::Null)]
+        #[case::null(serde_json::Value::Null, serde_json::Value::Null)]
+        fn echoes_only_string_or_numeric_id(
+            #[case] sent: serde_json::Value,
+            #[case] echoed: serde_json::Value,
+        ) {
             let frame = serialize_response_frame(&WsEnvelope {
-                id: envelope_of(sent.clone()).id,
+                id: envelope_of(sent).id,
                 inner: WsResponse::Ok(serde_json::json!({})),
             });
 
-            assert_eq!(frame["id"], echoed, "sent {sent}");
+            assert_eq!(frame["id"], echoed);
+        }
+
+        #[test]
+        fn envelope_fields_win_over_payload_keys() {
+            let frame = serialize_response_frame(&WsEnvelope {
+                id: Some(serde_json::json!(7)),
+                inner: WsResponse::Ok(serde_json::json!({
+                    "id": "from-the-payload",
+                    "status": "error",
+                    "error": "from-the-payload",
+                    "value": 1,
+                })),
+            });
+
+            assert_eq!(
+                frame,
+                serde_json::json!({ "id": 7, "status": "ok", "value": 1 })
+            );
         }
     }
 
-    #[test]
-    fn payload_keys_named_like_the_envelope_never_replace_the_envelope_fields() {
-        let frame = serialize_response_frame(&WsEnvelope {
-            id: Some(serde_json::json!(7)),
-            inner: WsResponse::Ok(serde_json::json!({
-                "id": "from-the-payload",
-                "status": "error",
-                "error": "from-the-payload",
-                "value": 1,
-            })),
-        });
+    mod auth_frame {
+        use super::*;
 
-        assert_eq!(
-            frame,
-            serde_json::json!({ "id": 7, "status": "ok", "value": 1 })
-        );
-    }
-
-    #[test]
-    fn an_auth_frame_reads_its_preview_claim_from_the_field_an_overlay_page_sends() {
-        for (claimed, expected) in [(None, false), (Some(false), false), (Some(true), true)] {
-            let mut frame = serde_json::json!({
-                "id": "1",
-                "request": "auth",
-                "overlayCredential": "2f8b1d0c9a7e6f5b4c3d2e1f0a9b8c7d",
-            });
+        #[rstest]
+        #[case::absent(None, false)]
+        #[case::declined(Some(false), false)]
+        #[case::claimed(Some(true), true)]
+        fn reads_preview_claim(#[case] claimed: Option<bool>, #[case] expected: bool) {
+            let mut frame = auth_frame();
             if let Some(value) = claimed {
                 frame[PREVIEW_CONNECTION_FIELD] = serde_json::Value::Bool(value);
             }
@@ -256,64 +274,51 @@ mod tests {
             let parsed: WsEnvelope<WsRequest> =
                 serde_json::from_value(frame).expect("an auth frame an overlay page can send");
 
+            assert!(matches!(
+                parsed.inner,
+                WsRequest::Auth { preview_connection, .. } if preview_connection == expected
+            ));
+        }
+
+        #[rstest]
+        #[case::bearer(BEARER)]
+        #[case::overlay_credential(CREDENTIAL)]
+        fn debug_omits_secret(#[case] secret: &str) {
+            let parsed: WsEnvelope<WsRequest> =
+                serde_json::from_value(auth_frame()).expect("an auth frame");
+
+            let rendered = format!("{:?} {:#?}", parsed.inner, parsed.inner);
+
+            assert!(!rendered.contains(secret), "leaked: {rendered}");
+        }
+
+        #[test]
+        fn hands_over_exact_token_and_credential() {
+            let parsed: WsEnvelope<WsRequest> = serde_json::from_value(serde_json::json!({
+                "id": "1",
+                "request": "auth",
+                "token": "fg_sent",
+                "overlayCredential": "page-sent",
+            }))
+            .expect("an auth frame");
+
             let WsRequest::Auth {
-                preview_connection, ..
+                token,
+                overlay_credential,
+                ..
             } = parsed.inner
             else {
                 panic!("a frame requesting auth parsed as something else");
             };
             assert_eq!(
-                preview_connection, expected,
-                "a page claiming {claimed:?} was classed as previewConnection={preview_connection}"
+                (
+                    token.as_ref().map(forge_types::Secret::expose),
+                    overlay_credential
+                        .as_ref()
+                        .map(forge_types::OverlayCredential::expose)
+                ),
+                (Some("fg_sent"), Some("page-sent"))
             );
         }
-    }
-
-    #[test]
-    fn debug_of_an_auth_frame_never_carries_the_token_or_the_overlay_credential() {
-        let bearer = "fg_bearer-frame-sentinel";
-        let credential = "2f8b1d0c9a7e6f5b4c3d2e1f0a9b8c7d";
-        let parsed: WsEnvelope<WsRequest> = serde_json::from_value(serde_json::json!({
-            "id": "1",
-            "request": "auth",
-            "token": bearer,
-            "overlayCredential": credential,
-        }))
-        .expect("an auth frame");
-
-        let rendered = format!("{:?} {:#?}", parsed.inner, parsed.inner);
-
-        for secret in [bearer, credential] {
-            assert!(!rendered.contains(secret), "leaked: {rendered}");
-        }
-    }
-
-    #[test]
-    fn an_auth_frame_hands_the_session_the_exact_token_and_credential_the_client_sent() {
-        let parsed: WsEnvelope<WsRequest> = serde_json::from_value(serde_json::json!({
-            "id": "1",
-            "request": "auth",
-            "token": "fg_sent",
-            "overlayCredential": "page-sent",
-        }))
-        .expect("an auth frame");
-
-        let WsRequest::Auth {
-            token,
-            overlay_credential,
-            ..
-        } = parsed.inner
-        else {
-            panic!("a frame requesting auth parsed as something else");
-        };
-        assert_eq!(
-            (
-                token.as_ref().map(forge_types::Secret::expose),
-                overlay_credential
-                    .as_ref()
-                    .map(forge_types::OverlayCredential::expose)
-            ),
-            (Some("fg_sent"), Some("page-sent"))
-        );
     }
 }

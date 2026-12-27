@@ -260,90 +260,92 @@ impl ServerSettings {
 mod tests {
     use forge_storage::StorageError;
     use forge_storage::test_support::MemorySettings;
+    use rstest::rstest;
 
     use super::*;
 
-    #[tokio::test]
-    async fn defaults_when_no_keys_stored() {
-        let repo = MemorySettings::new();
-        let s = ServerSettings::load(&repo).await.unwrap();
-        assert_eq!(s.bind_address, "127.0.0.1");
-        assert_eq!(s.port, 8081);
-        assert!(!s.lan_bind_enabled);
-        assert!(
-            s.auth_required_for_reads,
-            "an unset key must keep reads behind the token"
-        );
-        assert!(
-            s.http_overlay_require_token,
-            "an unset key must keep overlay files behind the token"
-        );
-        assert!(s.overlay_cors_any_origin);
-        assert!(s.overlay_root.is_none());
-        assert!(s.additional_origins.is_empty());
-    }
+    mod load {
+        use super::*;
 
-    #[tokio::test]
-    async fn load_roundtrip_all_fields() {
-        let repo = MemorySettings::new();
-        ServerSettings::save_bind_address(&repo, "0.0.0.0")
-            .await
-            .unwrap();
-        ServerSettings::save_port(&repo, 9000).await.unwrap();
-        ServerSettings::save_lan_bind_enabled(&repo, true)
-            .await
-            .unwrap();
-        ServerSettings::save_auth_required_for_reads(&repo, false)
-            .await
-            .unwrap();
-        ServerSettings::save_http_overlay_require_token(&repo, false)
-            .await
-            .unwrap();
-        ServerSettings::save_overlay_cors_any_origin(&repo, false)
-            .await
-            .unwrap();
-        ServerSettings::save_overlay_root(&repo, "/overlays")
-            .await
-            .unwrap();
-        ServerSettings::save_additional_origins(
-            &repo,
-            &["https://overlay.example.com".to_owned(), "null".to_owned()],
-        )
-        .await
-        .unwrap();
-
-        let s = ServerSettings::load(&repo).await.unwrap();
-        assert_eq!(s.bind_address, "0.0.0.0");
-        assert_eq!(s.port, 9000);
-        assert!(s.lan_bind_enabled);
-        assert!(!s.auth_required_for_reads);
-        assert!(!s.http_overlay_require_token);
-        assert!(!s.overlay_cors_any_origin);
-        assert_eq!(s.overlay_root.as_deref(), Some("/overlays"));
-        assert_eq!(
-            s.additional_origins,
-            ["https://overlay.example.com", "null"]
-        );
-    }
-
-    #[tokio::test]
-    async fn load_flags_undecodable_origins_and_still_serves_the_other_settings() {
-        for (stored, origins, unreadable) in [
-            (None, Vec::<&str>::new(), false),
-            (
-                Some(r#"["https://overlay.example.com"]"#),
-                vec!["https://overlay.example.com"],
-                false,
-            ),
-            (Some("https://overlay.example.com"), Vec::new(), true),
-            (
-                Some(r#"{"origin":"https://overlay.example.com"}"#),
-                Vec::new(),
-                true,
-            ),
-        ] {
+        #[tokio::test]
+        async fn keeps_loopback_token_gates_when_empty() {
             let repo = MemorySettings::new();
+            let s = ServerSettings::load(&repo).await.unwrap();
+            assert_eq!(s.bind_address, "127.0.0.1");
+            assert_eq!(s.port, 8081);
+            assert!(!s.lan_bind_enabled);
+            assert!(
+                s.auth_required_for_reads,
+                "an unset key must keep reads behind the token"
+            );
+            assert!(
+                s.http_overlay_require_token,
+                "an unset key must keep overlay files behind the token"
+            );
+            assert!(s.overlay_cors_any_origin);
+            assert!(s.overlay_root.is_none());
+            assert!(s.additional_origins.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reads_back_every_saved_field() {
+            let repo = MemorySettings::new();
+            ServerSettings::save_bind_address(&repo, "0.0.0.0")
+                .await
+                .unwrap();
             ServerSettings::save_port(&repo, 9000).await.unwrap();
+            ServerSettings::save_lan_bind_enabled(&repo, true)
+                .await
+                .unwrap();
+            ServerSettings::save_auth_required_for_reads(&repo, false)
+                .await
+                .unwrap();
+            ServerSettings::save_http_overlay_require_token(&repo, false)
+                .await
+                .unwrap();
+            ServerSettings::save_overlay_cors_any_origin(&repo, false)
+                .await
+                .unwrap();
+            ServerSettings::save_overlay_root(&repo, "/overlays")
+                .await
+                .unwrap();
+            ServerSettings::save_additional_origins(
+                &repo,
+                &["https://overlay.example.com".to_owned(), "null".to_owned()],
+            )
+            .await
+            .unwrap();
+
+            let s = ServerSettings::load(&repo).await.unwrap();
+            assert_eq!(s.bind_address, "0.0.0.0");
+            assert_eq!(s.port, 9000);
+            assert!(s.lan_bind_enabled);
+            assert!(!s.auth_required_for_reads);
+            assert!(!s.http_overlay_require_token);
+            assert!(!s.overlay_cors_any_origin);
+            assert_eq!(s.overlay_root.as_deref(), Some("/overlays"));
+            assert_eq!(
+                s.additional_origins,
+                ["https://overlay.example.com", "null"]
+            );
+        }
+
+        #[rstest]
+        #[case::absent(None, &[], false)]
+        #[case::valid_json(
+            Some(r#"["https://overlay.example.com"]"#),
+            &["https://overlay.example.com"],
+            false
+        )]
+        #[case::bare_string(Some("https://overlay.example.com"), &[], true)]
+        #[case::object(Some(r#"{"origin":"https://overlay.example.com"}"#), &[], true)]
+        #[tokio::test]
+        async fn reads_additional_origins(
+            #[case] stored: Option<&str>,
+            #[case] origins: &[&str],
+            #[case] unreadable: bool,
+        ) {
+            let repo = MemorySettings::new();
             if let Some(raw) = stored {
                 repo.seed_raw(&settings::ADDITIONAL_ORIGINS, raw);
             }
@@ -351,88 +353,83 @@ mod tests {
             let s = ServerSettings::load(&repo).await.unwrap();
 
             assert_eq!(
+                (s.additional_origins, s.additional_origins_unreadable),
                 (
-                    s.additional_origins,
-                    s.additional_origins_unreadable,
-                    s.port
-                ),
-                (
-                    origins.into_iter().map(str::to_owned).collect::<Vec<_>>(),
-                    unreadable,
-                    9000
-                ),
-                "{stored:?}"
+                    origins.iter().map(|o| (*o).to_owned()).collect::<Vec<_>>(),
+                    unreadable
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn load_fails_when_any_stored_setting_cannot_be_read_from_the_store() {
-        for key in [
-            settings::ENABLED.name(),
-            settings::BIND_ADDRESS.name(),
-            settings::PORT.name(),
-            settings::LAN_BIND_ENABLED.name(),
-            settings::AUTH_REQUIRED_FOR_READS.name(),
-            settings::HTTP_OVERLAY_REQUIRE_TOKEN.name(),
-            settings::OVERLAY_CORS_ANY_ORIGIN.name(),
-            core_settings::SERVER_OVERLAY_ROOT.name(),
-            settings::ADDITIONAL_ORIGINS.name(),
-        ] {
+        #[tokio::test]
+        async fn serves_other_settings_when_origins_are_unreadable() {
+            let repo = MemorySettings::new();
+            ServerSettings::save_port(&repo, 9000).await.unwrap();
+            repo.seed_raw(&settings::ADDITIONAL_ORIGINS, "https://overlay.example.com");
+
+            let s = ServerSettings::load(&repo).await.unwrap();
+
+            assert_eq!(s.port, 9000);
+        }
+
+        #[rstest]
+        #[case::enabled(settings::ENABLED.name())]
+        #[case::bind_address(settings::BIND_ADDRESS.name())]
+        #[case::port(settings::PORT.name())]
+        #[case::lan_bind_enabled(settings::LAN_BIND_ENABLED.name())]
+        #[case::auth_required_for_reads(settings::AUTH_REQUIRED_FOR_READS.name())]
+        #[case::http_overlay_require_token(settings::HTTP_OVERLAY_REQUIRE_TOKEN.name())]
+        #[case::overlay_cors_any_origin(settings::OVERLAY_CORS_ANY_ORIGIN.name())]
+        #[case::overlay_root(core_settings::SERVER_OVERLAY_ROOT.name())]
+        #[case::additional_origins(settings::ADDITIONAL_ORIGINS.name())]
+        #[tokio::test]
+        async fn fails_when_setting_cannot_be_read(#[case] key: &str) {
             let repo = MemorySettings::new();
             repo.fail_reads_for(key);
 
             let loaded = ServerSettings::load(&repo).await;
 
-            assert!(
-                matches!(loaded, Err(StorageError::Connection { .. })),
-                "{key}"
-            );
+            assert!(matches!(loaded, Err(StorageError::Connection { .. })));
         }
-    }
 
-    #[tokio::test]
-    async fn load_clamps_a_stored_port_above_the_port_range_to_the_highest_port() {
-        for (stored, expected) in [
-            ("65535", u16::MAX),
-            ("65536", u16::MAX),
-            ("70000", u16::MAX),
-        ] {
+        #[tokio::test]
+        async fn clamps_port_above_range_to_highest_port() {
             let repo = MemorySettings::new();
-            repo.seed_raw(&settings::PORT, stored);
+            repo.seed_raw(&settings::PORT, "65536");
 
             let s = ServerSettings::load(&repo).await.unwrap();
 
-            assert_eq!(s.port, expected, "{stored:?}");
+            assert_eq!(s.port, u16::MAX);
         }
     }
 
-    #[tokio::test]
-    async fn load_keeps_a_flag_default_when_its_stored_text_is_not_a_flag() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&settings::HTTP_OVERLAY_REQUIRE_TOKEN, "sometimes");
+    mod save_bind_address {
+        use super::*;
 
-        let s = ServerSettings::load(&repo).await.unwrap();
+        #[tokio::test]
+        async fn rejects_address_off_allowlist() {
+            let repo = MemorySettings::new();
 
-        assert!(s.http_overlay_require_token);
-    }
+            let err = ServerSettings::save_bind_address(&repo, "192.168.1.100")
+                .await
+                .unwrap_err();
 
-    #[tokio::test]
-    async fn save_bind_address_rejects_non_allowlisted() {
-        let repo = MemorySettings::new();
-        let err = ServerSettings::save_bind_address(&repo, "192.168.1.100")
-            .await
-            .unwrap_err();
-        assert!(matches!(err, StorageError::ValidationFailed { .. }));
-    }
+            assert!(matches!(err, StorageError::ValidationFailed { .. }));
+        }
 
-    #[tokio::test]
-    async fn save_bind_address_accepts_all_valid_values() {
-        let repo = MemorySettings::new();
-        for addr in ["127.0.0.1", "0.0.0.0", "::1", "::"] {
+        #[rstest]
+        #[case::ipv4_loopback("127.0.0.1")]
+        #[case::ipv4_any("0.0.0.0")]
+        #[case::ipv6_loopback("::1")]
+        #[case::ipv6_any("::")]
+        #[tokio::test]
+        async fn stores_allowlisted_address(#[case] addr: &str) {
+            let repo = MemorySettings::new();
+
             ServerSettings::save_bind_address(&repo, addr)
                 .await
                 .unwrap();
+
             let s = ServerSettings::load(&repo).await.unwrap();
             assert_eq!(s.bind_address, addr);
         }

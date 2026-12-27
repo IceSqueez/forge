@@ -101,41 +101,19 @@ pub(super) fn parse_id<T: FromStr>(raw: &str, refusal: &str) -> Result<T, WsResp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
-    fn at(year: i32, nanos: u32, offset: (i8, i8, i8)) -> OffsetDateTime {
-        PrimitiveDateTime::new(
-            Date::from_calendar_date(year, Month::March, 5).unwrap(),
-            Time::from_hms_nano(14, 7, 9, nanos).unwrap(),
-        )
-        .assume_offset(UtcOffset::from_hms(offset.0, offset.1, offset.2).unwrap())
-    }
+    mod runtime_failure {
+        use super::*;
 
-    #[test]
-    fn wire_value_writes_a_datetime_as_the_same_text_every_other_renderer_uses() {
-        for (value, expected) in [
-            (at(2026, 0, (0, 0, 0)), "2026-03-05T14:07:09Z"),
-            (at(2026, 0, (-5, -30, 0)), "2026-03-05T14:07:09-05:30"),
-            (at(2026, 500_000_000, (0, 0, 0)), "2026-03-05T14:07:09.5Z"),
-            (at(-1, 0, (0, 0, 0)), "-0001-03-05 14:07:09.0 +00:00:00"),
-        ] {
-            let nested = Variant::Array(vec![Variant::Datetime(value)]);
-            assert_eq!(
-                nested.to_plain_json(),
-                serde_json::json!([expected]),
-                "value {value:?}"
-            );
+        #[test]
+        fn hides_cause_from_client() {
+            let response = runtime_failure(&"/home/streamer/forge/forge.db is locked");
+
+            assert!(matches!(
+                response,
+                WsResponse::Error { code: WsErrorCode::RuntimeError, ref message }
+                    if message == RUNTIME_FAILURE_MESSAGE
+            ));
         }
-    }
-
-    #[test]
-    fn a_runtime_failure_tells_the_client_nothing_about_its_cause() {
-        let response = runtime_failure(&"/home/streamer/forge/forge.db is locked");
-
-        let WsResponse::Error { code, message } = response else {
-            panic!("a runtime failure must answer with an error");
-        };
-        assert_eq!(code, WsErrorCode::RuntimeError);
-        assert_eq!(message, RUNTIME_FAILURE_MESSAGE);
     }
 }

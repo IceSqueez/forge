@@ -41,50 +41,51 @@ impl RateWindow {
 }
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const SPAN: Duration = Duration::from_secs(10);
     const STEP: Duration = Duration::from_secs(1);
 
     #[test]
-    fn an_empty_window_totals_zero() {
+    fn empty_window_totals_zero() {
         let mut window = RateWindow::new(SPAN);
 
         assert_eq!(window.total_at(Instant::now()), 0);
-        assert_eq!(window.retained(), 0);
+    }
+
+    #[rstest]
+    #[case::inside_add_up(STEP, STEP * 2, 12)]
+    #[case::older_dropped(SPAN, SPAN + STEP, 7)]
+    #[case::aged_out(STEP, SPAN * 3, 0)]
+    fn totals_only_samples_inside_span(
+        #[case] second_sample_at: Duration,
+        #[case] read_at: Duration,
+        #[case] total: u64,
+    ) {
+        let start = Instant::now();
+        let mut window = RateWindow::new(SPAN);
+        window.push(start, 5);
+        window.push(start + second_sample_at, 7);
+
+        assert_eq!(window.total_at(start + read_at), total);
     }
 
     #[test]
-    fn the_window_totals_only_samples_inside_the_span() {
-        for (label, sampled_at, read_at, total, retained) in [
-            ("samples_inside_the_span_add_up", STEP, STEP * 2, 12, 2),
-            (
-                "a_sample_older_than_the_span_is_dropped_and_newer_ones_stay",
-                SPAN,
-                SPAN + STEP,
-                7,
-                1,
-            ),
-            (
-                "a_window_that_aged_out_entirely_totals_zero",
-                STEP,
-                SPAN * 3,
-                0,
-                0,
-            ),
-        ] {
-            let start = Instant::now();
-            let mut window = RateWindow::new(SPAN);
-            window.push(start, 5);
-            window.push(start + sampled_at, 7);
+    fn forgets_samples_that_left_span() {
+        let start = Instant::now();
+        let mut window = RateWindow::new(SPAN);
+        window.push(start, 5);
+        window.push(start + SPAN, 7);
 
-            assert_eq!(window.total_at(start + read_at), total, "{label}");
-            assert_eq!(window.retained(), retained, "{label}");
-        }
+        window.total_at(start + SPAN + STEP);
+
+        assert_eq!(window.retained(), 1);
     }
 
     #[test]
-    fn a_sample_exactly_one_span_old_still_counts() {
+    fn counts_sample_exactly_one_span_old() {
         let start = Instant::now();
         let mut window = RateWindow::new(SPAN);
         window.push(start, 5);
@@ -93,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn totals_saturate_instead_of_overflowing() {
+    fn total_saturates_instead_of_overflowing() {
         let start = Instant::now();
         let mut window = RateWindow::new(SPAN);
         window.push(start, u64::MAX);

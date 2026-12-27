@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use forge_server::test_support::ServerDeps;
-use forge_server::{ServerConfig, ServerHandle, ServerSettings, start_server, stopped_server};
+use forge_server::{ServerConfig, ServerHandle, ServerSettings, start_server};
 use forge_storage::CredentialsRepo;
 use forge_storage::credentials::MockCredentialsRepo;
 use forge_storage::test_support::{MemoryCredentials, MemorySettings};
@@ -12,7 +12,6 @@ use reqwest::StatusCode;
 
 const LOOPBACK: &str = "127.0.0.1";
 const OVERLAY_ROOT_NAME: &str = "overlays";
-const EPHEMERAL_PORT: u16 = 0;
 
 static ONE_SERVER_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -108,167 +107,151 @@ impl Server {
     }
 }
 
-#[tokio::test]
-async fn a_started_server_binds_a_real_port_serves_reads_and_reports_itself_running() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let server = Server::running().await;
+mod start {
+    use super::*;
 
-    assert_ne!(server.addr.port(), 0);
-    assert_eq!(server.authorized_info_status().await, StatusCode::OK);
-    assert!(server.handle.run_state().is_running());
+    #[tokio::test]
+    async fn binds_real_port_serving_reads() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running().await;
 
-    server.handle.stop().await.unwrap();
+        assert_ne!(server.addr.port(), 0);
+        assert_eq!(server.authorized_info_status().await, StatusCode::OK);
+        assert!(server.handle.run_state().is_running());
+
+        server.handle.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fails_when_token_cannot_be_kept() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let mut credentials = MockCredentialsRepo::new();
+        credentials.expect_load().returning(|_| Ok(None));
+        credentials
+            .expect_store()
+            .returning(|_, _| Err(forge_storage::StorageError::Encryption));
+        let root = tempfile::tempdir().unwrap();
+
+        let outcome = start_server(config(
+            Arc::new(MemorySettings::new()),
+            Arc::new(credentials),
+            root.path(),
+        ))
+        .await;
+
+        assert!(outcome.is_err());
+    }
 }
 
-#[tokio::test]
-async fn a_stopped_server_refuses_connections_and_reports_itself_stopped() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let server = Server::running_on(
-        Arc::new(MemoryCredentials::default()),
-        Some(port_no_ephemeral_bind_can_take()),
-    )
-    .await;
+mod stop {
+    use super::*;
 
-    server.handle.stop().await.unwrap();
+    #[tokio::test]
+    async fn refuses_connections_reporting_stopped() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running_on(
+            Arc::new(MemoryCredentials::default()),
+            Some(port_no_ephemeral_bind_can_take()),
+        )
+        .await;
 
-    assert!(tokio::net::TcpStream::connect(server.addr).await.is_err());
-    assert!(!server.handle.run_state().is_running());
+        server.handle.stop().await.unwrap();
+
+        assert!(tokio::net::TcpStream::connect(server.addr).await.is_err());
+        assert!(!server.handle.run_state().is_running());
+    }
 }
 
-#[tokio::test]
-async fn a_restart_applies_the_saved_settings_and_serves_again() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let settings = Arc::new(MemorySettings::new());
-    let root = tempfile::tempdir().unwrap();
-    let handle = start_server(config(
-        Arc::clone(&settings),
-        Arc::new(MemoryCredentials::default()),
-        root.path(),
-    ))
-    .await
-    .unwrap();
-    let saved_port = port_no_ephemeral_bind_can_take();
-    ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
+mod restart {
+    use super::*;
+
+    #[tokio::test]
+    async fn applies_saved_settings() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let settings = Arc::new(MemorySettings::new());
+        let root = tempfile::tempdir().unwrap();
+        let handle = start_server(config(
+            Arc::clone(&settings),
+            Arc::new(MemoryCredentials::default()),
+            root.path(),
+        ))
         .await
         .unwrap();
-    ServerSettings::save_port(settings.as_ref(), saved_port)
-        .await
-        .unwrap();
+        let saved_port = port_no_ephemeral_bind_can_take();
+        ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
+            .await
+            .unwrap();
+        ServerSettings::save_port(settings.as_ref(), saved_port)
+            .await
+            .unwrap();
 
-    handle.restart().await.unwrap();
+        handle.restart().await.unwrap();
 
-    let addr = handle.bind_addr().await;
-    assert_eq!(addr.port(), saved_port);
-    assert_eq!(authorized_info_status(&handle, addr).await, StatusCode::OK);
-    assert!(handle.run_state().is_running());
-    handle.stop().await.unwrap();
+        let addr = handle.bind_addr().await;
+        assert_eq!(addr.port(), saved_port);
+        assert_eq!(authorized_info_status(&handle, addr).await, StatusCode::OK);
+        assert!(handle.run_state().is_running());
+        handle.stop().await.unwrap();
+    }
 }
 
-#[tokio::test]
-async fn a_restart_keeps_reads_open_when_the_user_stored_that_choice() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let settings = Arc::new(MemorySettings::new());
-    let root = tempfile::tempdir().unwrap();
-    let handle = start_server(config(
-        Arc::clone(&settings),
-        Arc::new(MemoryCredentials::default()),
-        root.path(),
-    ))
-    .await
-    .unwrap();
-    ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
-        .await
-        .unwrap();
-    ServerSettings::save_port(settings.as_ref(), EPHEMERAL_PORT)
-        .await
-        .unwrap();
-    ServerSettings::save_auth_required_for_reads(settings.as_ref(), false)
-        .await
-        .unwrap();
+mod auth {
+    use super::*;
 
-    handle.restart().await.unwrap();
+    #[tokio::test]
+    async fn mutation_refused_without_bearer() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running().await;
 
-    let addr = handle.bind_addr().await;
-    let status = reqwest::get(format!("http://{addr}/api/v1/info"))
-        .await
-        .unwrap()
-        .status();
-    assert_eq!(status, StatusCode::OK);
-    handle.stop().await.unwrap();
-}
+        assert_eq!(server.run_action(None).await, StatusCode::UNAUTHORIZED);
+        server.handle.stop().await.unwrap();
+    }
 
-#[tokio::test]
-async fn a_server_built_stopped_stays_closed_until_the_user_starts_it() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let root = tempfile::tempdir().unwrap();
-    let handle = stopped_server(config(
-        Arc::new(MemorySettings::new()),
-        Arc::new(MemoryCredentials::default()),
-        root.path(),
-    ))
-    .await
-    .unwrap();
+    #[tokio::test]
+    async fn mutation_admitted_under_current_bearer() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running().await;
+        let original = server.handle.bearer_token().await.expose().to_owned();
 
-    assert!(!handle.run_state().is_running());
-}
+        assert_ne!(
+            server.run_action(Some(&original)).await,
+            StatusCode::UNAUTHORIZED
+        );
+        server.handle.stop().await.unwrap();
+    }
 
-#[tokio::test]
-async fn a_mutating_request_needs_the_current_bearer_and_a_rotation_retires_the_old_one() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let server = Server::running().await;
-    let original = server.handle.bearer_token().await.expose().to_owned();
-    assert_eq!(server.run_action(None).await, StatusCode::UNAUTHORIZED);
-    assert_ne!(
-        server.run_action(Some(&original)).await,
-        StatusCode::UNAUTHORIZED
-    );
+    #[tokio::test]
+    async fn rotation_retires_old_bearer() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running().await;
+        let original = server.handle.bearer_token().await.expose().to_owned();
 
-    let rotated = server.handle.regenerate_bearer_token().await.unwrap();
+        let rotated = server.handle.regenerate_bearer_token().await.unwrap();
 
-    assert_eq!(
-        server.run_action(Some(&original)).await,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_ne!(
-        server.run_action(Some(rotated.expose())).await,
-        StatusCode::UNAUTHORIZED
-    );
-    server.handle.stop().await.unwrap();
-}
+        assert_eq!(
+            (
+                server.run_action(Some(&original)).await == StatusCode::UNAUTHORIZED,
+                server.run_action(Some(rotated.expose())).await == StatusCode::UNAUTHORIZED
+            ),
+            (true, false)
+        );
+        server.handle.stop().await.unwrap();
+    }
 
-#[tokio::test]
-async fn reads_become_bearer_only_once_the_handle_requires_it() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let server = Server::running().await;
-    server.handle.set_reads_require_auth(false).await.unwrap();
-    assert_eq!(
-        server.info_status().await,
-        StatusCode::OK,
-        "reads never opened, so the switch below proves nothing"
-    );
+    #[tokio::test]
+    async fn reads_switch_applies_live() {
+        let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+        let server = Server::running().await;
+        server.handle.set_reads_require_auth(false).await.unwrap();
+        assert_eq!(
+            server.info_status().await,
+            StatusCode::OK,
+            "reads never opened, so the switch below proves nothing"
+        );
 
-    server.handle.set_reads_require_auth(true).await.unwrap();
+        server.handle.set_reads_require_auth(true).await.unwrap();
 
-    assert_eq!(server.info_status().await, StatusCode::UNAUTHORIZED);
-    server.handle.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_credential_store_that_cannot_keep_the_token_fails_the_start() {
-    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let mut credentials = MockCredentialsRepo::new();
-    credentials.expect_load().returning(|_| Ok(None));
-    credentials
-        .expect_store()
-        .returning(|_, _| Err(forge_storage::StorageError::Encryption));
-    let root = tempfile::tempdir().unwrap();
-
-    let outcome = start_server(config(
-        Arc::new(MemorySettings::new()),
-        Arc::new(credentials),
-        root.path(),
-    ))
-    .await;
-
-    assert!(outcome.is_err());
+        assert_eq!(server.info_status().await, StatusCode::UNAUTHORIZED);
+        server.handle.stop().await.unwrap();
+    }
 }

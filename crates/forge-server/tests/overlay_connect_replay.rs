@@ -162,7 +162,7 @@ async fn connect_page(url: &str) -> (Page, Value) {
 }
 
 #[tokio::test]
-async fn a_connecting_page_receives_its_replay_as_a_plain_content_frame() {
+async fn sends_content_frame() {
     let running = server_replaying_through_the_runtime().await;
 
     let (_page, replay) = connect_page(&running.url).await;
@@ -178,7 +178,7 @@ async fn a_connecting_page_receives_its_replay_as_a_plain_content_frame() {
 }
 
 #[tokio::test]
-async fn a_second_page_connecting_to_the_same_overlay_does_not_replay_to_the_first_page() {
+async fn skips_already_connected_page() {
     let running = server_replaying_through_the_runtime().await;
     let (mut first, _first_replay) = connect_page(&running.url).await;
 

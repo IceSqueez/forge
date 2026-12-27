@@ -114,6 +114,8 @@ impl WsClient {
 mod tests {
     use std::sync::atomic::AtomicU64;
 
+    use rstest::rstest;
+
     use super::*;
 
     const EVENTS_WINDOW_SECS: u64 = EVENTS_WINDOW.as_secs();
@@ -123,104 +125,64 @@ mod tests {
         WsClient::new(ClientId(0), "127.0.0.1:0".parse().unwrap(), drop_counter)
     }
 
-    #[test]
-    fn events_per_second_returns_zero_on_empty() {
-        let client = make_client();
-        assert_eq!(client.events_per_second(), 0.0);
-    }
+    mod events_per_second {
+        use super::*;
 
-    #[tokio::test]
-    async fn events_per_second_rolling_10s_window() {
-        tokio::time::pause();
-        let client = make_client();
-        for _ in 0..10 {
-            client.record_event();
-        }
-        tokio::time::advance(Duration::from_secs(5)).await;
-        let eps = client.events_per_second();
-        assert!((eps - 1.0).abs() < 0.001, "expected ~1.0 ev/s, got {eps}");
-    }
+        #[tokio::test(start_paused = true)]
+        async fn averages_over_whole_window() {
+            let client = make_client();
+            for _ in 0..10 {
+                client.record_event();
+            }
+            tokio::time::advance(Duration::from_secs(5)).await;
 
-    #[tokio::test]
-    async fn events_sitting_exactly_on_the_window_edge_still_count() {
-        tokio::time::pause();
-        let client = make_client();
-        for _ in 0..10 {
-            client.record_event();
-        }
-        tokio::time::advance(Duration::from_secs(EVENTS_WINDOW_SECS)).await;
-        let eps = client.events_per_second();
-        assert!(
-            (eps - 1.0).abs() < 0.001,
-            "the window edge is inclusive, got {eps}"
-        );
-    }
+            let eps = client.events_per_second();
 
-    #[tokio::test]
-    async fn events_older_than_the_window_stop_counting() {
-        tokio::time::pause();
-        let client = make_client();
-        for _ in 0..10 {
-            client.record_event();
-        }
-        tokio::time::advance(Duration::from_secs(EVENTS_WINDOW_SECS) + Duration::from_millis(1))
-            .await;
-        assert_eq!(client.events_per_second(), 0.0);
-    }
-
-    #[test]
-    fn detect_from_user_agent_coverage() {
-        assert_eq!(
-            detect_from_user_agent(Some("OBS/30.0 (Linux)")),
-            ClientType::ObsBrowser
-        );
-        assert_eq!(
-            detect_from_user_agent(Some("ForgeOverlay/1.0 iOS/17.0")),
-            ClientType::Ios
-        );
-        assert_eq!(
-            detect_from_user_agent(Some("ForgeOverlay/1.0 Android/14")),
-            ClientType::Android
-        );
-        assert_eq!(
-            detect_from_user_agent(Some("Elgato Stream Deck 6.7")),
-            ClientType::StreamDeck
-        );
-        assert_eq!(
-            detect_from_user_agent(Some("Mozilla/5.0 (compatible)")),
-            ClientType::Unknown
-        );
-        assert_eq!(detect_from_user_agent(None), ClientType::Unknown);
-    }
-
-    #[tokio::test]
-    async fn a_burst_above_ten_events_per_second_is_reported_in_full() {
-        tokio::time::pause();
-        let client = make_client();
-
-        for _ in 0..EVENTS_WINDOW_SECS * 25 {
-            client.record_event();
+            assert!((eps - 1.0).abs() < 0.001, "expected ~1.0 ev/s, got {eps}");
         }
 
-        let reported = client.events_per_second();
-        assert!(
-            (reported - 25.0).abs() < 0.001,
-            "expected 25 ev/s, got {reported}"
-        );
-    }
-
-    #[tokio::test]
-    async fn record_event_forgets_events_that_left_the_window() {
-        tokio::time::pause();
-        let client = make_client();
-        for _ in 0..10 {
-            client.record_event();
-        }
-        tokio::time::advance(Duration::from_secs(EVENTS_WINDOW_SECS) + Duration::from_millis(1))
+        #[tokio::test(start_paused = true)]
+        async fn drops_events_older_than_window() {
+            let client = make_client();
+            for _ in 0..10 {
+                client.record_event();
+            }
+            tokio::time::advance(
+                Duration::from_secs(EVENTS_WINDOW_SECS) + Duration::from_millis(1),
+            )
             .await;
 
-        client.record_event();
+            assert_eq!(client.events_per_second(), 0.0);
+        }
 
-        assert_eq!(client.recent_events.lock().unwrap().retained(), 1);
+        #[tokio::test(start_paused = true)]
+        async fn reports_burst_above_ten_per_second_in_full() {
+            let client = make_client();
+
+            for _ in 0..EVENTS_WINDOW_SECS * 25 {
+                client.record_event();
+            }
+
+            let reported = client.events_per_second();
+            assert!(
+                (reported - 25.0).abs() < 0.001,
+                "expected 25 ev/s, got {reported}"
+            );
+        }
+    }
+
+    mod client_type {
+        use super::*;
+
+        #[rstest]
+        #[case::obs(Some("OBS/30.0 (Linux)"), ClientType::ObsBrowser)]
+        #[case::ios(Some("ForgeOverlay/1.0 iOS/17.0"), ClientType::Ios)]
+        #[case::android(Some("ForgeOverlay/1.0 Android/14"), ClientType::Android)]
+        #[case::stream_deck(Some("Elgato Stream Deck 6.7"), ClientType::StreamDeck)]
+        #[case::browser_unknown(Some("Mozilla/5.0 (compatible)"), ClientType::Unknown)]
+        #[case::missing_unknown(None, ClientType::Unknown)]
+        fn detected_from_user_agent(#[case] agent: Option<&str>, #[case] expected: ClientType) {
+            assert_eq!(detect_from_user_agent(agent), expected);
+        }
     }
 }

@@ -283,6 +283,8 @@ fn serve_on(listener: TcpListener, state: AppState) -> ServerHandle {
 pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
+    use rstest::rstest;
+
     use async_trait::async_trait;
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_storage::{CredentialsRepo, SettingsRepo};
@@ -434,22 +436,6 @@ pub(crate) mod tests {
         config.overlay_root = std::path::PathBuf::new();
         config.additional_origins = additional_origins;
         config
-    }
-
-    #[tokio::test]
-    async fn a_failed_read_of_the_overlay_token_switch_refuses_to_build_a_server() {
-        let settings = mem_settings();
-        settings.fail_reads_for(crate::settings::HTTP_OVERLAY_REQUIRE_TOKEN.name());
-        let started = start_server(loopback_config(
-            Arc::clone(&settings),
-            EPHEMERAL_PORT,
-            Vec::new(),
-        ))
-        .await;
-        let stopped = stopped_server(loopback_config(settings, EPHEMERAL_PORT, Vec::new())).await;
-
-        assert!(matches!(started, Err(ServerError::Storage(_))));
-        assert!(matches!(stopped, Err(ServerError::Storage(_))));
     }
 
     async fn start_on_an_ephemeral_port(
@@ -608,504 +594,6 @@ pub(crate) mod tests {
     const INTERIM_RESPONSE_CAPACITY: usize = 256;
     const CONTINUE_STATUS_LINE: &str = "100 Continue";
 
-    #[tokio::test]
-    async fn ws_handshake_without_an_origin_header_is_accepted() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        assert!(
-            ws_handshake(addr, None).await.is_ok(),
-            "a non-browser client sends no Origin and must still connect"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn ws_handshake_with_a_derived_loopback_origin_is_accepted() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-        let port = addr.port();
-
-        for origin in [
-            format!("http://127.0.0.1:{port}"),
-            format!("https://localhost:{port}"),
-            format!("http://[::1]:{port}"),
-        ] {
-            assert!(
-                ws_handshake(addr, Some(&origin)).await.is_ok(),
-                "expected accept for {origin}"
-            );
-        }
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn ws_handshake_with_a_configured_additional_origin_is_accepted() {
-        let (handle, addr) = start_on_an_ephemeral_port(
-            mem_settings(),
-            vec!["https://overlay.example.com".to_owned()],
-        )
-        .await;
-
-        assert!(
-            ws_handshake(addr, Some("https://overlay.example.com"))
-                .await
-                .is_ok()
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn ws_handshake_with_a_foreign_origin_is_refused_with_the_origin_not_allowed_code() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        let response = refused_ws_handshake(addr, "https://evil.example.com").await;
-
-        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
-        assert_eq!(origin_rejection_code(&response), ORIGIN_NOT_ALLOWED);
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn ws_handshake_from_a_page_served_at_the_requested_lan_address_is_accepted() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        assert!(
-            ws_handshake_presenting_host(addr, &format!("http://{LAN_AUTHORITY}"), LAN_AUTHORITY)
-                .await
-                .is_ok(),
-            "a browser source dialling the machine's LAN address must upgrade without configuration"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn ws_handshake_from_a_self_consistent_name_authority_is_refused_as_rebinding() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        let response = as_http_refusal(
-            ws_handshake_presenting_host(
-                addr,
-                &format!("http://{REBINDING_AUTHORITY}"),
-                REBINDING_AUTHORITY,
-            )
-            .await
-            .expect_err("a rebound name must not complete the handshake"),
-        );
-
-        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
-        assert_eq!(origin_rejection_code(&response), ORIGIN_NOT_ALLOWED);
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_refused_ws_handshake_never_echoes_the_offending_origin() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-        let foreign = "https://evil.example.com";
-
-        let response = refused_ws_handshake(addr, foreign).await;
-
-        for (name, value) in response.headers() {
-            let rendered = String::from_utf8_lossy(value.as_bytes());
-            assert!(
-                !rendered.contains("evil.example.com"),
-                "header {name} echoed the rejected origin: {rendered}"
-            );
-        }
-        let body = String::from_utf8_lossy(response.body().as_deref().unwrap_or_default());
-        assert!(
-            !body.contains("evil.example.com"),
-            "rejection body echoed the origin: {body}"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_refused_ws_handshake_never_registers_a_client() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        refused_ws_handshake(addr, "https://evil.example.com").await;
-
-        assert!(
-            handle.snapshot().await.connected_clients.is_empty(),
-            "a refused handshake must not reach the socket loop"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn the_derived_allowlist_uses_the_live_port_not_the_requested_zero() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-
-        assert!(
-            ws_handshake(addr, Some(&format!("http://127.0.0.1:{}", addr.port())))
-                .await
-                .is_ok(),
-            "the live port must be on the allowlist"
-        );
-        let response = refused_ws_handshake(addr, "http://127.0.0.1:0").await;
-        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn restart_rebuilds_the_allowlist_from_the_new_bind() {
-        let settings = mem_settings();
-        let (handle, boot_addr) =
-            start_on_an_ephemeral_port(Arc::clone(&settings), Vec::new()).await;
-        let new_port = reserve_a_free_port().await;
-        crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
-            .await
-            .expect("save addr");
-        crate::config::ServerSettings::save_port(&*settings, new_port)
-            .await
-            .expect("save port");
-
-        handle.restart().await.expect("restart");
-
-        let new_addr: std::net::SocketAddr = format!("127.0.0.1:{new_port}").parse().expect("addr");
-        assert!(
-            ws_handshake(new_addr, Some(&format!("http://127.0.0.1:{new_port}")))
-                .await
-                .is_ok(),
-            "the rebound port must be on the rebuilt allowlist"
-        );
-        let stale =
-            refused_ws_handshake(new_addr, &format!("http://127.0.0.1:{}", boot_addr.port())).await;
-        assert_eq!(
-            stale.status(),
-            403,
-            "the pre-restart port must not survive on the allowlist"
-        );
-
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn restart_picks_up_additional_origins_saved_since_boot() {
-        let settings = mem_settings();
-        let (handle, _boot_addr) =
-            start_on_an_ephemeral_port(Arc::clone(&settings), Vec::new()).await;
-        let new_port = reserve_a_free_port().await;
-        crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
-            .await
-            .expect("save addr");
-        crate::config::ServerSettings::save_port(&*settings, new_port)
-            .await
-            .expect("save port");
-        crate::config::ServerSettings::save_additional_origins(
-            &*settings,
-            &["https://dash.test".to_owned()],
-        )
-        .await
-        .expect("save origins");
-
-        handle.restart().await.expect("restart");
-
-        let new_addr: std::net::SocketAddr = format!("127.0.0.1:{new_port}").parse().expect("addr");
-        assert!(
-            ws_handshake(new_addr, Some("https://dash.test"))
-                .await
-                .is_ok(),
-            "an origin saved since boot must be honoured after a restart"
-        );
-
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn get_info_without_auth_returns_200_when_reads_not_required() {
-        let (handle, addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
-        let url = format!("http://{}/api/v1/info", addr);
-        let resp = reqwest::get(&url).await.expect("HTTP request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn post_without_auth_returns_401() {
-        let creds = bearer_creds("fg_secret-token");
-        let (handle, addr) = make_server(false, creds).await;
-        let url = format!("http://{}/api/v1/actions/test-id:do", addr);
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .send()
-            .await
-            .expect("HTTP request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-        let body: serde_json::Value = resp.json().await.expect("JSON body");
-        assert_eq!(body["error"]["code"], "UNAUTHENTICATED");
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn post_with_valid_bearer_passes_auth() {
-        let creds = bearer_creds("fg_secret-token");
-        let (handle, addr) = make_server(false, creds).await;
-        let url = format!("http://{}/api/v1/actions/test-id:do", addr);
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .header("Authorization", "Bearer fg_secret-token")
-            .send()
-            .await
-            .expect("HTTP request");
-        assert!(
-            resp.status() != reqwest::StatusCode::UNAUTHORIZED,
-            "expected auth to pass, got 401"
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn post_with_wrong_bearer_returns_401() {
-        let creds = bearer_creds("fg_secret-token");
-        let (handle, addr) = make_server(false, creds).await;
-        let url = format!("http://{}/api/v1/actions/test-id:do", addr);
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .header("Authorization", "Bearer wrong-token")
-            .send()
-            .await
-            .expect("HTTP request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn get_without_auth_returns_401_when_reads_required() {
-        let creds = bearer_creds("fg_secret-token");
-        let (handle, addr) = make_server(true, creds).await;
-        let url = format!("http://{}/api/v1/info", addr);
-        let resp = reqwest::get(&url).await.expect("HTTP request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn get_with_valid_auth_passes_when_reads_required() {
-        let creds = bearer_creds("fg_secret-token");
-        let (handle, addr) = make_server(true, creds).await;
-        let url = format!("http://{}/api/v1/info", addr);
-        let resp = reqwest::Client::new()
-            .get(&url)
-            .header("Authorization", "Bearer fg_secret-token")
-            .send()
-            .await
-            .expect("HTTP request");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn token_regenerate_rejects_old_and_accepts_new() {
-        let creds = bearer_creds("fg_old-token");
-        let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
-        let url = format!("http://{}/api/v1/actions/test-id:do", addr);
-
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .header("Authorization", "Bearer fg_old-token")
-            .send()
-            .await
-            .expect("request");
-        assert!(
-            resp.status() != reqwest::StatusCode::UNAUTHORIZED,
-            "old token should be accepted before regenerate"
-        );
-
-        let new_token = auth.regenerate(&*creds).await.expect("regenerate");
-
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .header("Authorization", "Bearer fg_old-token")
-            .send()
-            .await
-            .expect("request");
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
-
-        let resp = reqwest::Client::new()
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", new_token.expose()))
-            .send()
-            .await
-            .expect("request");
-        assert!(
-            resp.status() != reqwest::StatusCode::UNAUTHORIZED,
-            "new token should be accepted after regenerate"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn stop_is_idempotent_on_repeated_calls() {
-        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
-        handle.stop().await.expect("first stop");
-        handle.stop().await.expect("second stop must be a no-op Ok");
-    }
-
-    #[tokio::test]
-    async fn restart_rebinds_on_persisted_address() {
-        let (handle, new_port) = make_server_targeting_a_free_port().await;
-
-        handle.restart().await.expect("restart");
-
-        assert_eq!(
-            authorized_info_status(&handle, new_port).await,
-            reqwest::StatusCode::OK
-        );
-        assert_eq!(handle.bind_addr().await.port(), new_port);
-
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn kick_client_removes_only_the_named_client_from_the_snapshot() {
-        let (handle, state) = make_server_exposing_state().await;
-        let (kicked, _kicked_rx) = attach_client(&state, "dashboard-a").await;
-        let (_survivor, _survivor_rx) = attach_client(&state, "dashboard-b").await;
-
-        assert!(handle.kick_client(kicked).await);
-
-        let snapshot = handle.snapshot().await;
-        let remaining: Vec<&str> = snapshot
-            .connected_clients
-            .iter()
-            .map(|c| c.identification.as_str())
-            .collect();
-        assert_eq!(remaining, ["dashboard-b"]);
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn kick_client_closes_the_targeted_socket_and_spares_the_others() {
-        let (handle, state) = make_server_exposing_state().await;
-        let (kicked, mut kicked_rx) = attach_client(&state, "dashboard-a").await;
-        let (_survivor, mut survivor_rx) = attach_client(&state, "dashboard-b").await;
-
-        handle.kick_client(kicked).await;
-
-        assert!(matches!(
-            kicked_rx.try_recv().expect("close frame"),
-            WsFrame::Close
-        ));
-        assert!(
-            survivor_rx.try_recv().is_err(),
-            "an untargeted client must keep its socket open"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn kicking_one_of_two_clients_sharing_an_identification_leaves_the_other_connected() {
-        let (handle, state) = make_server_exposing_state().await;
-        let (first, mut first_rx) = attach_client(&state, SHARED_IDENTIFICATION).await;
-        let (second, mut second_rx) = attach_client(&state, SHARED_IDENTIFICATION).await;
-
-        assert!(handle.kick_client(second).await);
-
-        let snapshot = handle.snapshot().await;
-        let remaining: Vec<ClientId> = snapshot.connected_clients.iter().map(|c| c.id).collect();
-        assert_eq!(remaining, [first]);
-        assert!(matches!(
-            second_rx.try_recv().expect("close frame"),
-            WsFrame::Close
-        ));
-        assert!(
-            first_rx.try_recv().is_err(),
-            "the namesake must keep its socket open"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn kick_client_with_an_unknown_id_returns_false_and_keeps_every_client() {
-        let (handle, state) = make_server_exposing_state().await;
-        let (_client, mut rx) = attach_client(&state, "dashboard-a").await;
-
-        assert!(!handle.kick_client(ClientId(u64::MAX)).await);
-
-        assert_eq!(handle.snapshot().await.connected_clients.len(), 1);
-        assert!(
-            rx.try_recv().is_err(),
-            "a missed lookup must not close anyone"
-        );
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn kicking_the_same_client_twice_misses_the_second_time() {
-        let (handle, state) = make_server_exposing_state().await;
-        let (client, _rx) = attach_client(&state, "dashboard-a").await;
-
-        assert!(handle.kick_client(client).await);
-        assert!(!handle.kick_client(client).await);
-
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn run_state_reports_running_right_after_bind() {
-        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
-        assert!(handle.run_state().is_running());
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn stop_flips_run_state_before_the_drain_finishes() {
-        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
-        let mut run_state = handle.run_state();
-
-        let stopper = {
-            let handle = handle.clone();
-            tokio::spawn(async move { handle.stop().await })
-        };
-
-        tokio::time::timeout(HANG_GUARD, run_state.changed())
-            .await
-            .expect("run state must flip without waiting for the drain")
-            .expect("server handle alive");
-        assert!(!run_state.is_running());
-
-        stopper.await.expect("stop task").expect("stop");
-    }
-
-    #[tokio::test]
-    async fn run_state_subscribed_after_a_stop_reads_stopped() {
-        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
-        handle.stop().await.expect("stop");
-        assert!(
-            !handle.run_state().is_running(),
-            "a late subscriber must read the live state, not a fresh channel"
-        );
-    }
-
-    #[tokio::test]
-    async fn restart_returns_run_state_to_running() {
-        let (handle, _new_port) = make_server_targeting_a_free_port().await;
-        let mut run_state = handle.run_state();
-
-        handle.restart().await.expect("restart");
-
-        assert!(
-            run_state.latest(),
-            "a restarted server must report running again"
-        );
-
-        handle.stop().await.expect("stop after restart");
-    }
-
     struct RecordingListener(Mutex<Vec<forge_storage::OverlayId>>);
 
     #[async_trait]
@@ -1138,349 +626,6 @@ pub(crate) mod tests {
         config.overlays = Arc::new(overlays);
         config.delivery_hub = Some(hub.clone());
         (start_server(config).await.expect("start"), port)
-    }
-
-    #[tokio::test]
-    async fn a_page_registered_on_the_hub_still_receives_content_after_a_server_restart() {
-        let hub = crate::DeliveryHub::new(EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        ));
-        let (handle, _port) = hub_backed_server_on_a_persisted_port(&hub).await;
-        let identity = forge_storage::OverlayId::new(OVERLAY_IDENTITY);
-
-        handle.restart().await.expect("restart");
-        let (client, _initial) = hub
-            .adapter()
-            .register_client(ClientFilterSet::new(std::collections::HashSet::new()))
-            .await;
-        let mut page = hub
-            .adapter()
-            .promote_to_overlay(
-                client.id,
-                identity.clone(),
-                crate::delivery::bus_adapter::OverlayClientClass::BrowserSource,
-            )
-            .await
-            .expect("a just-registered client is still on the registry");
-        let reached = hub
-            .deliver_content(&identity, serde_json::json!({ "value": 3 }), None)
-            .await;
-
-        assert_eq!(reached.sources, 1);
-        assert!(matches!(page.try_recv(), Ok(WsFrame::Text(_))));
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn the_connect_listener_on_the_hub_hears_an_overlay_page_connecting_after_a_restart() {
-        let hub = crate::DeliveryHub::new(EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        ));
-        let listener = Arc::new(RecordingListener(Mutex::new(Vec::new())));
-        hub.set_overlay_connect_listener(listener.clone());
-        let (handle, port) = hub_backed_server_on_a_persisted_port(&hub).await;
-        handle.restart().await.expect("restart");
-
-        let (mut socket, _) =
-            tokio_tungstenite::connect_async(format!("ws://{LOOPBACK}:{port}/ws/v1/"))
-                .await
-                .expect("ws connect");
-        futures_util::SinkExt::send(
-            &mut socket,
-            tokio_tungstenite::tungstenite::Message::Text(
-                serde_json::json!({
-                    "id": "1",
-                    "request": "auth",
-                    "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-                })
-                .to_string()
-                .into(),
-            ),
-        )
-        .await
-        .expect("the page sends its credential");
-        let ack: serde_json::Value =
-            serde_json::from_str(&next_text_frame(&mut socket).await).expect("json response");
-
-        assert_eq!(ack["status"], "ok");
-        assert_eq!(
-            *listener.0.lock().expect("mutex"),
-            vec![forge_storage::OverlayId::new(OVERLAY_IDENTITY)]
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_listener_outliving_a_restart_cannot_report_the_new_one_stopped() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-        let settings = mem_settings();
-        let creds = bearer_creds(BEARER_TOKEN);
-        let auth = AuthState::load(false, &*creds).await.expect("auth load");
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let boot_addr = listener.local_addr().expect("local addr");
-        let state = AppState {
-            settings: Arc::clone(&settings) as Arc<dyn SettingsRepo>,
-            bind_addr: boot_addr,
-            allowed_origins: Arc::new(crate::access::origin::build_allowed_origins(boot_addr, &[])),
-            timing: crate::ServerTiming {
-                connection_drain_budget: SHORT_DRAIN_BUDGET,
-                ..crate::ServerTiming::default()
-            },
-            ..app_state(auth, creds)
-        };
-        let (run_state_tx, _run_state_rx) = tokio::sync::watch::channel(true);
-        let (reported_tx, reported_rx) = tokio::sync::watch::channel(true);
-        let old_listener_reports = reported_tx.clone();
-        let (join, shutdown_tx) =
-            super::serve_on_with_shutdown(listener, state.clone(), reported_tx);
-        let handle = ServerHandle::new(join, shutdown_tx, state, boot_addr, run_state_tx);
-        handle.adopt_generation(reported_rx);
-        let new_port = reserve_a_free_port().await;
-        crate::config::ServerSettings::save_bind_address(&*settings, LOOPBACK)
-            .await
-            .expect("save addr");
-        crate::config::ServerSettings::save_port(&*settings, new_port)
-            .await
-            .expect("save port");
-
-        let mut lingering = tokio::net::TcpStream::connect(boot_addr)
-            .await
-            .expect("connect");
-        let head = format!(
-            "POST /api/v1/globals/score HTTP/1.1\r\nHost: {boot_addr}\r\n\
-             Authorization: Bearer {BEARER_TOKEN}\r\nContent-Type: application/json\r\n\
-             Content-Length: {PROMISED_BODY_BYTES}\r\nExpect: 100-continue\r\n\r\n"
-        );
-        lingering.write_all(head.as_bytes()).await.expect("write");
-        let mut interim = [0_u8; INTERIM_RESPONSE_CAPACITY];
-        let read = tokio::time::timeout(HANG_GUARD, lingering.read(&mut interim))
-            .await
-            .expect("the handler never asked for the body")
-            .expect("read");
-        assert!(
-            String::from_utf8_lossy(&interim[..read]).contains(CONTINUE_STATUS_LINE),
-            "the request never reached a handler waiting on its body"
-        );
-
-        tokio::time::timeout(HANG_GUARD, handle.restart())
-            .await
-            .expect("the restart never finished draining")
-            .expect("restart");
-        assert!(
-            *old_listener_reports.borrow(),
-            "the old listener must still be serving the unfinished request after the drain"
-        );
-        let mut run_state = handle.run_state();
-        assert!(
-            run_state.latest(),
-            "the restarted listener is serving and must report running"
-        );
-
-        drop(lingering);
-        tokio::time::timeout(HANG_GUARD, old_listener_reports.closed())
-            .await
-            .expect("the old listener never reported its end");
-
-        assert!(
-            run_state.latest(),
-            "the previous listener finishing reported the live server stopped"
-        );
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn a_stopped_handle_serves_nothing_until_a_restart_brings_it_up() {
-        let (handle, port) = stopped_awaiting_a_port(mem_settings()).await;
-        let mut run_state = handle.run_state();
-
-        assert!(
-            !run_state.latest(),
-            "a handle built without a listener must not report running"
-        );
-        assert!(
-            !accepts_on(port).await,
-            "nothing may accept on the configured port before the restart"
-        );
-
-        handle.restart().await.expect("restart");
-
-        assert!(run_state.latest());
-        assert_eq!(handle.bind_addr().await.port(), port);
-        assert_eq!(
-            authorized_info_status(&handle, port).await,
-            reqwest::StatusCode::OK
-        );
-
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn stopping_a_handle_that_never_listened_is_an_ok_no_op() {
-        let (handle, _port) = stopped_awaiting_a_port(mem_settings()).await;
-
-        handle
-            .stop()
-            .await
-            .expect("stop must not fail with no listener");
-
-        assert!(!handle.run_state().is_running());
-    }
-
-    #[tokio::test]
-    async fn a_restart_onto_a_taken_port_reports_bind_and_stays_stopped() {
-        let settings = mem_settings();
-        let (handle, port) = stopped_awaiting_a_port(Arc::clone(&settings)).await;
-        let squatter = TcpListener::bind(format!("{LOOPBACK}:{port}"))
-            .await
-            .expect("squatter bind");
-
-        let err = handle
-            .restart()
-            .await
-            .expect_err("a port already held must refuse");
-
-        assert!(matches!(err, ServerError::Bind { .. }));
-        assert!(
-            !handle.run_state().is_running(),
-            "a refused bind must leave the handle stopped, not half started"
-        );
-        drop(squatter);
-    }
-
-    #[tokio::test]
-    async fn a_restart_refused_by_the_settings_switch_leaves_the_port_unserved() {
-        for (listening, case) in [
-            (true, "a server that was serving when the switch went off"),
-            (false, "a handle that never listened"),
-        ] {
-            let settings = mem_settings();
-            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), listening).await;
-            crate::config::ServerSettings::save_enabled(&*settings, false)
-                .await
-                .expect("save enabled");
-
-            let err = handle
-                .restart()
-                .await
-                .expect_err("a switched-off server must refuse to come up");
-
-            assert!(matches!(err, ServerError::Disabled), "{case}");
-            assert!(
-                !handle.run_state().is_running(),
-                "{case} must report stopped after the refusal"
-            );
-            assert!(!accepts_on(port).await, "{case} left a listener behind");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_restart_binds_again_once_the_settings_switch_goes_back_on() {
-        let settings = mem_settings();
-        let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
-        crate::config::ServerSettings::save_enabled(&*settings, false)
-            .await
-            .expect("save enabled");
-        handle
-            .restart()
-            .await
-            .expect_err("the switched-off restart must refuse");
-
-        crate::config::ServerSettings::save_enabled(&*settings, true)
-            .await
-            .expect("save enabled");
-        handle.restart().await.expect("restart once switched on");
-
-        assert!(handle.run_state().is_running());
-        assert_eq!(
-            authorized_info_status(&handle, port).await,
-            reqwest::StatusCode::OK
-        );
-
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[test]
-    fn validate_lan_bind_refuses_every_bind_off_loopback_without_the_flag() {
-        for (addr, enabled, refused) in [
-            ("0.0.0.0:9595", false, true),
-            ("[::]:9595", false, true),
-            ("192.168.1.50:9595", false, true),
-            ("[::ffff:192.168.1.50]:9595", false, true),
-            ("0.0.0.0:9595", true, false),
-            ("192.168.1.50:9595", true, false),
-            ("127.0.0.1:9595", false, false),
-            ("[::1]:9595", false, false),
-            ("[::ffff:127.0.0.1]:9595", false, false),
-        ] {
-            let parsed: std::net::SocketAddr = addr.parse().expect("addr");
-            let result = validate_lan_bind(&parsed, enabled);
-            assert_eq!(
-                matches!(result, Err(ServerError::LanBindNotEnabled { .. })),
-                refused,
-                "{addr} with the flag {enabled}"
-            );
-        }
-    }
-
-    #[test]
-    fn is_lan_bind_tells_loopback_from_every_other_address() {
-        for (address, lan) in [
-            ("192.168.1.50", true),
-            ("::ffff:192.168.1.50", true),
-            ("0.0.0.0", true),
-            ("::", true),
-            ("127.0.0.1", false),
-            ("::1", false),
-            ("::ffff:127.0.0.1", false),
-        ] {
-            let parsed: std::net::IpAddr = address.parse().expect("address");
-            assert_eq!(is_lan_bind(parsed), lan, "{address}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_concrete_address_without_the_flag_refuses_to_start() {
-        let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
-        config.bind_addr =
-            std::net::SocketAddr::new(LAN_ADDRESS.parse().expect("address"), EPHEMERAL_PORT);
-
-        let result = start_server(config).await;
-
-        assert!(matches!(result, Err(ServerError::LanBindNotEnabled { .. })));
-    }
-
-    #[tokio::test]
-    async fn only_an_address_off_loopback_demands_a_token_for_reads() {
-        for (address, required) in [
-            (LAN_ADDRESS, true),
-            ("127.0.0.1", false),
-            ("::ffff:127.0.0.1", false),
-        ] {
-            let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
-            config.auth_required_for_reads = false;
-            let bind_addr =
-                std::net::SocketAddr::new(address.parse().expect("address"), EPHEMERAL_PORT);
-
-            let state = build_state(config, bind_addr).await.expect("state");
-
-            assert_eq!(state.auth.reads_required(), required, "{address}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_loopback_bind_with_no_stored_choice_demands_a_token_for_reads() {
-        let config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
-        let bind_addr = std::net::SocketAddr::new(
-            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-            EPHEMERAL_PORT,
-        );
-
-        let state = build_state(config, bind_addr).await.expect("state");
-
-        assert!(state.auth.reads_required());
     }
 
     const OVERLAY_IDENTITY: &str = "goal-box";
@@ -1541,56 +686,6 @@ pub(crate) mod tests {
             _ => None,
         }
         .expect("the page received a frame that is not text")
-    }
-
-    #[tokio::test]
-    async fn content_delivered_to_an_overlay_page_arrives_as_a_plain_content_frame() {
-        let (handle, addr, adapter) = make_server_serving_one_overlay().await;
-        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/v1/"))
-            .await
-            .expect("ws connect");
-
-        futures_util::SinkExt::send(
-            &mut socket,
-            tokio_tungstenite::tungstenite::Message::Text(
-                serde_json::json!({
-                    "id": "1",
-                    "request": "auth",
-                    "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-                })
-                .to_string()
-                .into(),
-            ),
-        )
-        .await
-        .expect("the page sends its credential");
-        let ack: serde_json::Value =
-            serde_json::from_str(&next_text_frame(&mut socket).await).expect("json response");
-        assert_eq!(
-            ack["status"], "ok",
-            "the page never became an overlay connection, so nothing below is proven"
-        );
-
-        adapter
-            .deliver_overlay_content(
-                &forge_storage::OverlayId::new(OVERLAY_IDENTITY),
-                &serde_json::json!({ "label": "Sub goal", "value": 42, "live": true }),
-                None,
-            )
-            .await;
-
-        let delivered: serde_json::Value =
-            serde_json::from_str(&next_text_frame(&mut socket).await).expect("json frame");
-        assert_eq!(
-            delivered,
-            serde_json::json!({
-                "frame": "content",
-                "content": { "label": "Sub goal", "value": 42, "live": true },
-            }),
-            "the page's runtime reads frame and content exactly as written here"
-        );
-
-        handle.stop().await.expect("stop");
     }
 
     const WILDCARD_EPHEMERAL_BIND: &str = "0.0.0.0:0";
@@ -1710,207 +805,6 @@ pub(crate) mod tests {
         .await
         .expect("send frame");
         serde_json::from_str(&next_text_frame(socket).await).expect("json response")
-    }
-
-    #[tokio::test]
-    async fn an_overlay_link_loads_every_page_file_on_a_lan_bind_without_a_bearer_token() {
-        let server = LanOverlayServer::start().await;
-
-        for (file, expected_body) in [
-            (format!("{OVERLAY_IDENTITY}/"), OVERLAY_PAGE_BODY.to_owned()),
-            (
-                format!("{OVERLAY_IDENTITY}/config.json"),
-                serde_json::json!({ "credential": OVERLAY_PAGE_CREDENTIAL }).to_string(),
-            ),
-            (
-                "forge-shared/runtime-v1.js".to_owned(),
-                OVERLAY_RUNTIME_BODY.to_owned(),
-            ),
-        ] {
-            let (status, body) = server.lan_get(server.link(&file)).await;
-            assert_eq!(
-                status,
-                reqwest::StatusCode::OK,
-                "{file} must load for the browser source"
-            );
-            assert_eq!(body, expected_body, "{file}");
-        }
-
-        server.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn an_overlay_page_connects_and_receives_content_on_a_lan_bind_without_a_bearer_token() {
-        let server = LanOverlayServer::start().await;
-        let mut socket = server.lan_socket().await;
-
-        let ack = request_frame(
-            &mut socket,
-            serde_json::json!({
-                "id": "1",
-                "request": "auth",
-                "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-            }),
-        )
-        .await;
-        assert_eq!(ack["status"], "ok", "the page was refused: {ack}");
-
-        let reached = server
-            .hub
-            .deliver_content(
-                &forge_storage::OverlayId::new(OVERLAY_IDENTITY),
-                serde_json::json!({ "value": 42 }),
-                None,
-            )
-            .await;
-        assert_eq!(reached.sources, 1);
-        let delivered: serde_json::Value =
-            serde_json::from_str(&next_text_frame(&mut socket).await).expect("json frame");
-        assert_eq!(
-            delivered,
-            serde_json::json!({ "frame": "content", "content": { "value": 42 } })
-        );
-
-        server.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_lan_bind_refuses_anonymous_api_reads_even_with_the_reads_switch_off() {
-        let server = LanOverlayServer::start().await;
-        let url = format!("http://127.0.0.1:{}/api/v1/info", server.port);
-
-        let (anonymous, _) = server.lan_get(url.clone()).await;
-        let bearer = server.handle.bearer_token().await;
-        let authorized = reqwest::Client::new()
-            .get(url)
-            .bearer_auth(bearer.expose())
-            .send()
-            .await
-            .expect("HTTP request")
-            .status();
-
-        assert_eq!(anonymous, reqwest::StatusCode::UNAUTHORIZED);
-        assert_eq!(authorized, reqwest::StatusCode::OK);
-        server.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_lan_bind_refuses_anonymous_socket_reads_until_the_bearer_is_presented() {
-        let server = LanOverlayServer::start().await;
-        let mut socket = server.lan_socket().await;
-        let info = serde_json::json!({ "id": "1", "request": "getInfo" });
-
-        let refused = request_frame(&mut socket, info.clone()).await;
-        let auth = request_frame(
-            &mut socket,
-            serde_json::json!({
-                "id": "2",
-                "request": "auth",
-                "token": server.handle.bearer_token().await.expose(),
-            }),
-        )
-        .await;
-        let allowed = request_frame(&mut socket, info).await;
-
-        assert_eq!(refused["error"]["code"], "UNAUTHENTICATED");
-        assert_eq!(auth["status"], "ok");
-        assert_eq!(allowed["status"], "ok");
-        server.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_restart_applies_the_lan_read_gate_of_the_address_it_binds() {
-        let settings = mem_settings();
-        store_reads_open(&settings).await;
-        let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
-        handle.restart().await.expect("restart onto loopback");
-        assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
-
-        crate::config::ServerSettings::save_lan_bind_enabled(&*settings, true)
-            .await
-            .expect("save flag");
-        crate::config::ServerSettings::save_bind_address(&*settings, "0.0.0.0")
-            .await
-            .expect("save addr");
-        handle.restart().await.expect("restart onto the LAN");
-        let on_the_lan = info_status(port).await;
-
-        crate::config::ServerSettings::save_bind_address(&*settings, LOOPBACK)
-            .await
-            .expect("save addr");
-        handle.restart().await.expect("restart back to loopback");
-        let back_on_loopback = info_status(port).await;
-
-        assert_eq!(on_the_lan, reqwest::StatusCode::UNAUTHORIZED);
-        assert_eq!(back_on_loopback, reqwest::StatusCode::OK);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn concurrent_restarts_both_finish_and_leave_one_serve_task_a_stop_can_end() {
-        let (handle, new_port) = make_server_targeting_a_free_port().await;
-
-        let (first, second) = tokio::join!(handle.restart(), handle.restart());
-
-        first.expect("first restart");
-        second.expect("second restart");
-        assert!(
-            accepts_on(new_port).await,
-            "a restart must leave a listener"
-        );
-        handle.stop().await.expect("stop");
-        assert!(
-            !accepts_on(new_port).await,
-            "a serve task survived the stop, so a restart orphaned it"
-        );
-    }
-
-    #[test]
-    fn a_refused_handshake_logs_one_warning_and_withholds_a_malformed_origin() {
-        const WELL_FORMED: &str = "https://evil.example.com";
-
-        for (case, origin, logged_verbatim) in [
-            ("a bare scheme and authority", WELL_FORMED, true),
-            (
-                "userinfo in the authority",
-                "http://user:pass@evil.example",
-                false,
-            ),
-            (
-                "a path past the authority",
-                "http://evil.example/overlays/a",
-                false,
-            ),
-            ("a scheme the rule never allows", "ws://evil.example", false),
-        ] {
-            let (port, lines) = log_capture::capture_blocking(Level::WARN, async move {
-                let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-                refused_ws_handshake(addr, origin).await;
-                handle.stop().await.expect("stop");
-                addr.port()
-            });
-
-            let warnings = log_capture::forge_warnings(&lines);
-            assert_eq!(warnings.len(), 1, "{case}: one refusal, one warning");
-            let warning = warnings[0];
-            assert_eq!(
-                warning.field("host"),
-                Some(format!("127.0.0.1:{port}").as_str()),
-                "{case}: the warning names the authority the page dialled"
-            );
-            if logged_verbatim {
-                assert_eq!(
-                    warning.field("origin"),
-                    Some(origin),
-                    "{case}: a well formed origin is what the user pastes into Settings"
-                );
-            } else {
-                assert!(
-                    !lines.iter().any(|line| line.mentions("evil.example")),
-                    "{case}: the refusal put attacker-controlled text in the log"
-                );
-            }
-        }
     }
 
     type ClientSocket<S = tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> =
@@ -2072,122 +966,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn turning_reads_required_on_closes_an_anonymous_session_with_the_policy_code() {
-        let (handle, addr, auth) =
-            make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
-        let mut anonymous = open_ws(addr).await;
-        assert_eq!(
-            ask(&mut anonymous, get_info_request()).await["status"],
-            "ok"
-        );
-
-        auth.set_reads_required(true);
-
-        assert_eq!(
-            close_code_of(next_message(&mut anonymous).await),
-            Some(close_code::POLICY)
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn once_reads_are_required_a_new_anonymous_reader_is_refused_on_ws_and_http() {
-        let (handle, addr, auth) =
-            make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
-
-        auth.set_reads_required(true);
-
-        let mut late = open_ws(addr).await;
-        let refused = ask(&mut late, get_info_request()).await;
-        assert_eq!(refused["error"]["code"], "UNAUTHENTICATED");
-        let http = reqwest::get(format!("http://{addr}/api/v1/globals"))
-            .await
-            .expect("HTTP request");
-        assert_eq!(http.status(), reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn turning_reads_required_on_keeps_bearer_and_overlay_sessions_open() {
-        let (handle, addr, _) = make_server_serving_one_overlay().await;
-        let mut bearer = authenticated_ws(addr, BEARER_TOKEN).await;
-        let mut page = open_ws(addr).await;
-        let ack = ask(
-            &mut page,
-            serde_json::json!({
-                "id": "1",
-                "request": "auth",
-                "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-            }),
-        )
-        .await;
-        assert_eq!(
-            ack["status"], "ok",
-            "the page never became an overlay session"
-        );
-        let mut sentinel = open_ws(addr).await;
-        assert_eq!(ask(&mut sentinel, get_info_request()).await["status"], "ok");
-
-        handle.auth.set_reads_required(true);
-        assert_eq!(
-            close_code_of(next_message(&mut sentinel).await),
-            Some(close_code::POLICY),
-            "the policy change never reached the sockets, so nothing below is proven"
-        );
-
-        assert_still_serving(&mut bearer, "a bearer session").await;
-        assert_still_serving(&mut page, "an overlay page").await;
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_restart_applies_a_saved_reads_required_setting() {
-        let settings = mem_settings();
-        store_reads_open(&settings).await;
-        let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
-        handle.restart().await.expect("restart with reads open");
-        assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
-        crate::config::ServerSettings::save_auth_required_for_reads(&*settings, true)
-            .await
-            .expect("save reads required");
-
-        handle.restart().await.expect("restart");
-
-        assert_eq!(info_status(port).await, reqwest::StatusCode::UNAUTHORIZED);
-        handle.stop().await.expect("stop after restart");
-    }
-
-    #[tokio::test]
-    async fn regenerating_the_token_closes_a_session_authenticated_with_the_old_one() {
-        let creds = bearer_creds(BEARER_TOKEN);
-        let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
-        let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
-
-        auth.regenerate(&*creds).await.expect("regenerate");
-
-        assert_eq!(
-            close_code_of(next_message(&mut session).await),
-            Some(close_code::POLICY)
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_session_presenting_the_regenerated_token_may_mutate() {
-        let creds = bearer_creds(BEARER_TOKEN);
-        let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
-        let fresh = auth.regenerate(&*creds).await.expect("regenerate");
-
-        let mut session = authenticated_ws(addr, fresh.expose()).await;
-
-        assert_eq!(
-            ask(&mut session, code_event_request()).await["status"],
-            "ok"
-        );
-        handle.stop().await.expect("stop");
-    }
-
     async fn raw_exchange(
         addr: std::net::SocketAddr,
         head: String,
@@ -2259,439 +1037,49 @@ pub(crate) mod tests {
         (handle, addr)
     }
 
-    #[tokio::test]
-    async fn an_overlay_page_on_another_machine_fetches_its_clip_and_reports_on_an_all_interfaces_bind()
-     {
-        let (handle, bound) = start_on_all_interfaces().await;
-        let dial = std::net::SocketAddr::new(
-            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-            bound.port(),
-        );
-        let page_host = format!("{LAN_ADDRESS}:{}", bound.port());
-        let (ticket, outcome) = handle
-            .offer_audio_clip(
-                &forge_storage::OverlayId::new(AUDIO_OWNER),
-                audio_clip_offer(),
-            )
-            .expect("offer");
-
-        let (clip_status, clip_body) =
-            raw_request_naming(dial, ticket.clip_path(), Some(&page_host)).await;
-        let report_status = raw_report_naming(dial, ticket.report_path(), &page_host).await;
-
-        assert_eq!(clip_status, reqwest::StatusCode::OK);
-        assert_eq!(clip_body.as_bytes(), AUDIO_CLIP_BYTES);
-        assert_eq!(report_status, reqwest::StatusCode::NO_CONTENT);
-        assert_eq!(
-            tokio::time::timeout(HANG_GUARD, outcome.recv())
-                .await
-                .expect("the clip outcome never settled"),
-            ClipOutcome::Played
-        );
-        handle.stop().await.expect("stop");
+    #[derive(Clone, Copy)]
+    enum NamedHost {
+        Ipv4,
+        Ipv6,
+        Localhost,
+        AddedOrigin,
+        Absent,
     }
 
-    #[tokio::test]
-    async fn an_all_interfaces_bind_demands_a_token_for_reads_while_the_clip_route_stays_on_its_capability()
-     {
-        let (handle, bound) = start_on_all_interfaces().await;
-        let dial = std::net::SocketAddr::new(
-            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-            bound.port(),
-        );
-        let page_host = format!("{LAN_ADDRESS}:{}", bound.port());
-        let (ticket, _outcome) = handle
-            .offer_audio_clip(
-                &forge_storage::OverlayId::new(AUDIO_OWNER),
-                audio_clip_offer(),
-            )
-            .expect("offer");
+    mod build {
+        use super::*;
 
-        let (api, _) = raw_request_naming(dial, "/api/v1/info", Some(&page_host)).await;
-        let (clip, _) = raw_request_naming(dial, ticket.clip_path(), Some(&page_host)).await;
+        #[rstest]
+        #[case::started(true)]
+        #[case::stopped(false)]
+        #[tokio::test]
+        async fn refuses_on_unreadable_overlay_token_switch(#[case] listening: bool) {
+            let settings = mem_settings();
+            settings.fail_reads_for(crate::settings::HTTP_OVERLAY_REQUIRE_TOKEN.name());
+            let config = loopback_config(settings, EPHEMERAL_PORT, Vec::new());
 
-        assert_eq!(api, reqwest::StatusCode::UNAUTHORIZED);
-        assert_eq!(clip, reqwest::StatusCode::OK);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_foreign_host_cannot_spend_a_clip_or_settle_its_report() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-        let foreign = format!("{FOREIGN_HOST}:{}", addr.port());
-        let addressed = addr.to_string();
-        let (ticket, outcome) = handle
-            .offer_audio_clip(
-                &forge_storage::OverlayId::new(AUDIO_OWNER),
-                audio_clip_offer(),
-            )
-            .expect("offer");
-
-        let (refused_clip, refused_body) =
-            raw_request_naming(addr, ticket.clip_path(), Some(&foreign)).await;
-        let json: serde_json::Value = serde_json::from_str(&refused_body).expect("json body");
-        let (served_clip, served_body) =
-            raw_request_naming(addr, ticket.clip_path(), Some(&addressed)).await;
-        let refused_report = raw_report_naming(addr, ticket.report_path(), &foreign).await;
-        let accepted_report = raw_report_naming(addr, ticket.report_path(), &addressed).await;
-
-        let misdirected = reqwest::StatusCode::MISDIRECTED_REQUEST;
-        assert_eq!(refused_clip, misdirected);
-        assert_eq!(json["error"]["code"], "HOST_NOT_ALLOWED");
-        assert_eq!(served_clip, reqwest::StatusCode::OK);
-        assert_eq!(served_body.as_bytes(), AUDIO_CLIP_BYTES);
-        assert_eq!(refused_report, misdirected);
-        assert_eq!(accepted_report, reqwest::StatusCode::NO_CONTENT);
-        assert_eq!(
-            tokio::time::timeout(HANG_GUARD, outcome.recv())
-                .await
-                .expect("the clip outcome never settled"),
-            ClipOutcome::Played
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_request_naming_a_foreign_host_is_misdirected_on_every_host_guarded_route() {
-        let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
-        let foreign = format!("{FOREIGN_HOST}:{}", addr.port());
-
-        for target in [
-            "/api/v1/info",
-            "/overlays/alerts/config.json",
-            crate::routes::overlays::FAVICON_PATH,
-        ] {
-            let (status, body) = raw_request_naming(addr, target, Some(&foreign)).await;
-            assert_eq!(status, reqwest::StatusCode::MISDIRECTED_REQUEST, "{target}");
-            let json: serde_json::Value = serde_json::from_str(&body).expect("json body");
-            assert_eq!(json["error"]["code"], "HOST_NOT_ALLOWED", "{target}");
-        }
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn requests_naming_an_address_localhost_an_allowed_origin_or_no_host_are_served() {
-        let mut config = loopback_config(
-            mem_settings(),
-            EPHEMERAL_PORT,
-            vec![format!("https://{ADDED_ORIGIN_HOST}")],
-        );
-        config.auth_required_for_reads = false;
-        let handle = start_server(config).await.expect("start");
-        let addr = handle.bind_addr().await;
-        let port = addr.port();
-
-        for host in [
-            Some(format!("127.0.0.1:{port}")),
-            Some(format!("[::1]:{port}")),
-            Some(format!("localhost:{port}")),
-            Some(format!("{ADDED_ORIGIN_HOST}:{port}")),
-            None,
-        ] {
-            let (status, _) = raw_request_naming(addr, "/api/v1/info", host.as_deref()).await;
-            assert_eq!(status, reqwest::StatusCode::OK, "host {host:?}");
-        }
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn an_anonymous_frame_past_the_pre_auth_limit_closes_with_the_size_code() {
-        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
-        let mut anonymous = open_ws(addr).await;
-
-        send_text(&mut anonymous, "x".repeat(PRE_AUTH_LIMIT)).await;
-        assert!(
-            matches!(
-                next_message(&mut anonymous).await,
-                Some(ClientMessage::Text(_))
-            ),
-            "a frame exactly at the limit must still be answered"
-        );
-
-        send_text(&mut anonymous, "x".repeat(PRE_AUTH_LIMIT + 1)).await;
-        assert_eq!(
-            close_code_of(next_message(&mut anonymous).await),
-            Some(close_code::SIZE)
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn an_authenticated_session_may_send_frames_past_the_pre_auth_limit() {
-        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
-        let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
-
-        send_text(&mut session, "x".repeat(PAST_PRE_AUTH_PAYLOAD)).await;
-
-        assert!(matches!(
-            next_message(&mut session).await,
-            Some(ClientMessage::Text(_))
-        ));
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_frame_past_the_protocol_limit_is_refused_before_the_socket_loop_sees_it() {
-        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
-        let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
-
-        let sent = futures_util::SinkExt::send(
-            &mut session,
-            ClientMessage::Binary(vec![0_u8; PROTOCOL_LIMIT + 1].into()),
-        )
-        .await;
-        let ending = match sent {
-            Ok(()) => next_message(&mut session).await,
-            Err(refused_mid_write) => {
-                assert!(
-                    matches!(
-                        refused_mid_write,
-                        tokio_tungstenite::tungstenite::Error::Io(_)
-                            | tokio_tungstenite::tungstenite::Error::ConnectionClosed
-                            | tokio_tungstenite::tungstenite::Error::AlreadyClosed
-                    ),
-                    "the oversized frame failed to send for a reason other than the refusal"
-                );
-                None
-            }
-        };
-
-        assert!(
-            !matches!(ending, Some(ClientMessage::Text(_))),
-            "the oversized frame was answered"
-        );
-        assert_ne!(
-            close_code_of(ending),
-            Some(close_code::UNSUPPORTED),
-            "the oversized frame reached the socket loop"
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_connection_that_never_sends_a_request_is_closed_exactly_at_the_read_deadline() {
-        use tokio::io::AsyncReadExt as _;
-
-        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
-        let mut silent = dialer.dial();
-        let opened = tokio::time::Instant::now();
-
-        let mut buf = [0_u8; 1];
-        let outcome = silent.read(&mut buf).await;
-
-        assert!(
-            matches!(outcome, Ok(0) | Err(_)),
-            "the server answered nothing yet sent bytes"
-        );
-        assert_eq!(opened.elapsed(), READ_TIMEOUT);
-    }
-
-    #[tokio::test]
-    async fn the_configured_read_timeout_reaches_the_listener() {
-        use tokio::io::AsyncReadExt as _;
-
-        let (handle, addr) = make_server_with_timing(crate::ServerTiming {
-            request_read_timeout: SHORT_READ_TIMEOUT,
-            ..crate::ServerTiming::default()
-        })
-        .await;
-        let mut silent = tokio::net::TcpStream::connect(addr).await.expect("connect");
-        let opened = tokio::time::Instant::now();
-
-        let mut buf = [0_u8; 1];
-        let outcome = tokio::time::timeout(HANG_GUARD, silent.read(&mut buf))
-            .await
-            .expect("the silent connection outlived the configured read deadline");
-
-        assert!(
-            matches!(outcome, Ok(0) | Err(_)),
-            "the server answered nothing yet sent bytes"
-        );
-        assert!(opened.elapsed() >= SHORT_READ_TIMEOUT);
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_upgraded_websocket_outlives_the_read_deadline() {
-        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
-        let mut socket = open_duplex_ws(&dialer).await;
-        assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
-
-        tokio::time::sleep(READ_TIMEOUT + PRE_AUTH_MARGIN).await;
-
-        assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_silent_socket_is_closed_with_policy_exactly_at_the_pre_auth_window() {
-        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
-        let mut socket = open_duplex_ws(&dialer).await;
-        let opened = tokio::time::Instant::now();
-
-        let closed = futures_util::StreamExt::next(&mut socket).await;
-
-        assert_eq!(
-            close_code_of(closed.and_then(Result::ok)),
-            Some(close_code::POLICY),
-            "a socket that never spoke must be closed once the window passes"
-        );
-        assert_eq!(opened.elapsed(), PRE_AUTH_WINDOW);
-    }
-
-    #[tokio::test]
-    async fn the_configured_pre_auth_window_reaches_the_socket() {
-        let (handle, addr) = make_server_with_timing(crate::ServerTiming {
-            pre_auth_window: SHORT_PRE_AUTH_WINDOW,
-            ..crate::ServerTiming::default()
-        })
-        .await;
-        let mut socket = open_ws(addr).await;
-
-        let closed = tokio::time::timeout(HANG_GUARD, futures_util::StreamExt::next(&mut socket))
-            .await
-            .expect("the silent socket outlived the configured window");
-
-        assert_eq!(
-            close_code_of(closed.and_then(Result::ok)),
-            Some(close_code::POLICY)
-        );
-        handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_socket_that_spoke_once_stays_open_past_the_window_when_reads_are_open() {
-        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
-        let mut socket = open_duplex_ws(&dialer).await;
-
-        assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
-        tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
-
-        assert_still_serving(&mut socket, "a reader that had spoken while reads are open").await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_unauthenticated_socket_that_spoke_is_still_closed_at_the_window_when_reads_are_required()
-     {
-        let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
-        let mut socket = open_duplex_ws(&dialer).await;
-
-        assert_eq!(
-            ask(&mut socket, get_info_request()).await["error"]["code"],
-            "UNAUTHENTICATED",
-            "an unauthenticated request must be answered, not silently dropped"
-        );
-        tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
-
-        assert_eq!(
-            close_code_of(next_message(&mut socket).await),
-            Some(close_code::POLICY),
-            "having sent a message must not exempt an unauthenticated socket at the window"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_bearer_authenticated_socket_stays_open_past_the_window_when_reads_are_required() {
-        let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
-        let mut session = authenticated_duplex_ws(&dialer, BEARER_TOKEN).await;
-
-        tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
-
-        assert_still_serving(&mut session, "a bearer-authenticated session").await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_overlay_session_stays_open_past_the_window_when_reads_are_required() {
-        let state = state_serving_one_overlay().await;
-        state.auth.set_reads_required(true);
-        let dialer = serve_over_duplex(state).await;
-        let mut page = open_duplex_ws(&dialer).await;
-        let ack = ask(
-            &mut page,
-            serde_json::json!({
-                "id": "1",
-                "request": "auth",
-                "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-            }),
-        )
-        .await;
-        assert_eq!(
-            ack["status"], "ok",
-            "the page never became an overlay session"
-        );
-
-        tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
-
-        assert_still_serving(&mut page, "an overlay session").await;
-    }
-
-    #[tokio::test]
-    async fn a_socket_that_joins_after_shutdown_is_signalled_is_closed_at_once() {
-        let creds = Arc::new(MemoryCredentials::default());
-        let auth = AuthState::load(false, &*creds).await.expect("auth load");
-        let state = app_state(auth, creds as Arc<dyn CredentialsRepo>);
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(true);
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let addr = listener.local_addr().expect("local addr");
-        let app = super::build_router(state, shutdown_rx)
-            .into_make_service_with_connect_info::<crate::lifecycle::listener::PeerInfo>();
-        let serving = tokio::spawn(async move {
-            axum::serve(
-                crate::lifecycle::listener::GuardedListener::new(listener),
-                app,
-            )
-            .await
-        });
-        let mut late = open_ws(addr).await;
-
-        let first = next_message(&mut late).await;
-
-        assert!(
-            matches!(first, Some(ClientMessage::Close(_))),
-            "a socket admitted after shutdown was left open: {first:?}"
-        );
-        serving.abort();
-    }
-
-    #[tokio::test]
-    async fn stop_and_restart_close_every_connected_socket() {
-        for (lifecycle, restart) in [("stop", false), ("restart", true)] {
-            let (handle, _new_port) = make_server_targeting_a_free_port().await;
-            let boot_addr = handle.bind_addr().await;
-            let mut first = open_ws(boot_addr).await;
-            let mut second = open_ws(boot_addr).await;
-
-            if restart {
-                handle.restart().await.expect("restart");
+            let built = if listening {
+                start_server(config).await.map(drop)
             } else {
-                handle.stop().await.expect("stop");
-            }
+                stopped_server(config).await.map(drop)
+            };
 
-            for (who, socket) in [("first", &mut first), ("second", &mut second)] {
-                assert!(
-                    matches!(next_message(socket).await, Some(ClientMessage::Close(_))),
-                    "{lifecycle} left the {who} socket open"
-                );
-            }
-            handle.stop().await.expect("stop");
+            assert!(matches!(built, Err(ServerError::Storage(_))));
         }
-    }
 
-    #[tokio::test]
-    async fn a_started_server_gates_tokenless_overlay_files_unless_the_stored_setting_opts_out() {
-        let root = tempfile::tempdir().expect("tempdir");
-        tokio::fs::write(root.path().join("page.html"), b"<p>page</p>")
-            .await
-            .expect("write page");
-
-        for (stored, tokenless_status, case) in [
-            (
-                None,
-                reqwest::StatusCode::NOT_FOUND,
-                "setting never written",
-            ),
-            (Some(true), reqwest::StatusCode::NOT_FOUND, "setting on"),
-            (Some(false), reqwest::StatusCode::OK, "setting off"),
-        ] {
+        #[rstest]
+        #[case::unset_gated(None, reqwest::StatusCode::NOT_FOUND)]
+        #[case::on_gated(Some(true), reqwest::StatusCode::NOT_FOUND)]
+        #[case::off_open(Some(false), reqwest::StatusCode::OK)]
+        #[tokio::test]
+        async fn gates_tokenless_overlay_files_by_stored_setting(
+            #[case] stored: Option<bool>,
+            #[case] tokenless_status: reqwest::StatusCode,
+        ) {
+            let root = tempfile::tempdir().expect("tempdir");
+            tokio::fs::write(root.path().join("page.html"), b"<p>page</p>")
+                .await
+                .expect("write page");
             let settings = mem_settings();
             if let Some(required) = stored {
                 crate::config::ServerSettings::save_http_overlay_require_token(
@@ -2710,8 +1098,1559 @@ pub(crate) mod tests {
                 .expect("request")
                 .status();
 
-            assert_eq!(status, tokenless_status, "{case}");
+            assert_eq!(status, tokenless_status);
             handle.stop().await.expect("stop");
+        }
+    }
+
+    mod ws_origin {
+        use super::*;
+
+        #[tokio::test]
+        async fn accepts_missing_origin() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            assert!(
+                ws_handshake(addr, None).await.is_ok(),
+                "a non-browser client sends no Origin and must still connect"
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn accepts_configured_origin() {
+            let (handle, addr) = start_on_an_ephemeral_port(
+                mem_settings(),
+                vec!["https://overlay.example.com".to_owned()],
+            )
+            .await;
+
+            assert!(
+                ws_handshake(addr, Some("https://overlay.example.com"))
+                    .await
+                    .is_ok()
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_foreign_origin_with_code() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            let response = refused_ws_handshake(addr, "https://evil.example.com").await;
+
+            assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+            assert_eq!(origin_rejection_code(&response), ORIGIN_NOT_ALLOWED);
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn accepts_page_served_at_requested_lan_address() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            assert!(
+                ws_handshake_presenting_host(
+                    addr,
+                    &format!("http://{LAN_AUTHORITY}"),
+                    LAN_AUTHORITY
+                )
+                .await
+                .is_ok(),
+                "a browser source dialling the machine's LAN address must upgrade without configuration"
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_self_consistent_name_authority() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            let response = as_http_refusal(
+                ws_handshake_presenting_host(
+                    addr,
+                    &format!("http://{REBINDING_AUTHORITY}"),
+                    REBINDING_AUTHORITY,
+                )
+                .await
+                .expect_err("a rebound name must not complete the handshake"),
+            );
+
+            assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+            assert_eq!(origin_rejection_code(&response), ORIGIN_NOT_ALLOWED);
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refusal_never_echoes_origin() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+            let foreign = "https://evil.example.com";
+
+            let response = refused_ws_handshake(addr, foreign).await;
+
+            for (name, value) in response.headers() {
+                let rendered = String::from_utf8_lossy(value.as_bytes());
+                assert!(
+                    !rendered.contains("evil.example.com"),
+                    "header {name} echoed the rejected origin: {rendered}"
+                );
+            }
+            let body = String::from_utf8_lossy(response.body().as_deref().unwrap_or_default());
+            assert!(
+                !body.contains("evil.example.com"),
+                "rejection body echoed the origin: {body}"
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refusal_registers_no_client() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            refused_ws_handshake(addr, "https://evil.example.com").await;
+
+            assert!(
+                handle.snapshot().await.connected_clients.is_empty(),
+                "a refused handshake must not reach the socket loop"
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn accepts_origin_on_live_port() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            assert!(
+                ws_handshake(addr, Some(&format!("http://127.0.0.1:{}", addr.port())))
+                    .await
+                    .is_ok()
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_origin_on_requested_zero_port() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+
+            let response = refused_ws_handshake(addr, "http://127.0.0.1:0").await;
+
+            assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+            handle.stop().await.expect("stop");
+        }
+
+        fn warnings_for_refused(origin: &'static str) -> (u16, Vec<log_capture::CapturedLine>) {
+            log_capture::capture_blocking(Level::WARN, async move {
+                let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+                refused_ws_handshake(addr, origin).await;
+                handle.stop().await.expect("stop");
+                addr.port()
+            })
+        }
+
+        #[rstest]
+        #[case::well_formed("https://evil.example.com")]
+        #[case::userinfo("http://user:pass@evil.example")]
+        #[case::path("http://evil.example/overlays/a")]
+        #[case::ws_scheme("ws://evil.example")]
+        fn refusal_logs_one_warning_naming_dialled_host(#[case] origin: &'static str) {
+            let (port, lines) = warnings_for_refused(origin);
+
+            let warnings = log_capture::forge_warnings(&lines);
+
+            assert_eq!(
+                warnings
+                    .iter()
+                    .map(|warning| warning.field("host"))
+                    .collect::<Vec<_>>(),
+                [Some(format!("127.0.0.1:{port}").as_str())]
+            );
+        }
+
+        #[test]
+        fn refusal_logs_well_formed_origin_verbatim() {
+            let (_port, lines) = warnings_for_refused("https://evil.example.com");
+
+            assert_eq!(
+                log_capture::forge_warnings(&lines)[0].field("origin"),
+                Some("https://evil.example.com")
+            );
+        }
+
+        #[rstest]
+        #[case::userinfo("http://user:pass@evil.example")]
+        #[case::path("http://evil.example/overlays/a")]
+        #[case::ws_scheme("ws://evil.example")]
+        fn refusal_withholds_malformed_origin_from_log(#[case] origin: &'static str) {
+            let (_port, lines) = warnings_for_refused(origin);
+
+            assert!(!lines.iter().any(|line| line.mentions("evil.example")));
+        }
+    }
+
+    mod restart {
+        use super::*;
+
+        #[tokio::test]
+        async fn rebuilds_allowlist_for_new_bind() {
+            let settings = mem_settings();
+            let (handle, boot_addr) =
+                start_on_an_ephemeral_port(Arc::clone(&settings), Vec::new()).await;
+            let new_port = reserve_a_free_port().await;
+            crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
+                .await
+                .expect("save addr");
+            crate::config::ServerSettings::save_port(&*settings, new_port)
+                .await
+                .expect("save port");
+
+            handle.restart().await.expect("restart");
+
+            let new_addr: std::net::SocketAddr =
+                format!("127.0.0.1:{new_port}").parse().expect("addr");
+            assert!(
+                ws_handshake(new_addr, Some(&format!("http://127.0.0.1:{new_port}")))
+                    .await
+                    .is_ok(),
+                "the rebound port must be on the rebuilt allowlist"
+            );
+            let stale =
+                refused_ws_handshake(new_addr, &format!("http://127.0.0.1:{}", boot_addr.port()))
+                    .await;
+            assert_eq!(
+                stale.status(),
+                403,
+                "the pre-restart port must not survive on the allowlist"
+            );
+
+            handle.stop().await.expect("stop after restart");
+        }
+
+        #[tokio::test]
+        async fn reloads_additional_origins() {
+            let settings = mem_settings();
+            let (handle, _boot_addr) =
+                start_on_an_ephemeral_port(Arc::clone(&settings), Vec::new()).await;
+            let new_port = reserve_a_free_port().await;
+            crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
+                .await
+                .expect("save addr");
+            crate::config::ServerSettings::save_port(&*settings, new_port)
+                .await
+                .expect("save port");
+            crate::config::ServerSettings::save_additional_origins(
+                &*settings,
+                &["https://dash.test".to_owned()],
+            )
+            .await
+            .expect("save origins");
+
+            handle.restart().await.expect("restart");
+
+            let new_addr: std::net::SocketAddr =
+                format!("127.0.0.1:{new_port}").parse().expect("addr");
+            assert!(
+                ws_handshake(new_addr, Some("https://dash.test"))
+                    .await
+                    .is_ok(),
+                "an origin saved since boot must be honoured after a restart"
+            );
+
+            handle.stop().await.expect("stop after restart");
+        }
+
+        #[tokio::test]
+        async fn hub_page_keeps_receiving_content() {
+            let hub = crate::DeliveryHub::new(EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ));
+            let (handle, _port) = hub_backed_server_on_a_persisted_port(&hub).await;
+            let identity = forge_storage::OverlayId::new(OVERLAY_IDENTITY);
+
+            handle.restart().await.expect("restart");
+            let (client, _initial) = hub
+                .adapter()
+                .register_client(ClientFilterSet::new(std::collections::HashSet::new()))
+                .await;
+            let mut page = hub
+                .adapter()
+                .promote_to_overlay(
+                    client.id,
+                    identity.clone(),
+                    crate::delivery::bus_adapter::OverlayClientClass::BrowserSource,
+                )
+                .await
+                .expect("a just-registered client is still on the registry");
+            let reached = hub
+                .deliver_content(&identity, serde_json::json!({ "value": 3 }), None)
+                .await;
+
+            assert_eq!(reached.sources, 1);
+            assert!(matches!(page.try_recv(), Ok(WsFrame::Text(_))));
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn connect_listener_hears_page_after_restart() {
+            let hub = crate::DeliveryHub::new(EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ));
+            let listener = Arc::new(RecordingListener(Mutex::new(Vec::new())));
+            hub.set_overlay_connect_listener(listener.clone());
+            let (handle, port) = hub_backed_server_on_a_persisted_port(&hub).await;
+            handle.restart().await.expect("restart");
+
+            let (mut socket, _) =
+                tokio_tungstenite::connect_async(format!("ws://{LOOPBACK}:{port}/ws/v1/"))
+                    .await
+                    .expect("ws connect");
+            futures_util::SinkExt::send(
+                &mut socket,
+                tokio_tungstenite::tungstenite::Message::Text(
+                    serde_json::json!({
+                        "id": "1",
+                        "request": "auth",
+                        "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+                    })
+                    .to_string()
+                    .into(),
+                ),
+            )
+            .await
+            .expect("the page sends its credential");
+            let ack: serde_json::Value =
+                serde_json::from_str(&next_text_frame(&mut socket).await).expect("json response");
+
+            assert_eq!(ack["status"], "ok");
+            assert_eq!(
+                *listener.0.lock().expect("mutex"),
+                vec![forge_storage::OverlayId::new(OVERLAY_IDENTITY)]
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn lingering_listener_cannot_report_stopped() {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+            let settings = mem_settings();
+            let creds = bearer_creds(BEARER_TOKEN);
+            let auth = AuthState::load(false, &*creds).await.expect("auth load");
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let boot_addr = listener.local_addr().expect("local addr");
+            let state = AppState {
+                settings: Arc::clone(&settings) as Arc<dyn SettingsRepo>,
+                bind_addr: boot_addr,
+                allowed_origins: Arc::new(crate::access::origin::build_allowed_origins(
+                    boot_addr,
+                    &[],
+                )),
+                timing: crate::ServerTiming {
+                    connection_drain_budget: SHORT_DRAIN_BUDGET,
+                    ..crate::ServerTiming::default()
+                },
+                ..app_state(auth, creds)
+            };
+            let (run_state_tx, _run_state_rx) = tokio::sync::watch::channel(true);
+            let (reported_tx, reported_rx) = tokio::sync::watch::channel(true);
+            let old_listener_reports = reported_tx.clone();
+            let (join, shutdown_tx) =
+                super::super::serve_on_with_shutdown(listener, state.clone(), reported_tx);
+            let handle = ServerHandle::new(join, shutdown_tx, state, boot_addr, run_state_tx);
+            handle.adopt_generation(reported_rx);
+            let new_port = reserve_a_free_port().await;
+            crate::config::ServerSettings::save_bind_address(&*settings, LOOPBACK)
+                .await
+                .expect("save addr");
+            crate::config::ServerSettings::save_port(&*settings, new_port)
+                .await
+                .expect("save port");
+
+            let mut lingering = tokio::net::TcpStream::connect(boot_addr)
+                .await
+                .expect("connect");
+            let head = format!(
+                "POST /api/v1/globals/score HTTP/1.1\r\nHost: {boot_addr}\r\n\
+                 Authorization: Bearer {BEARER_TOKEN}\r\nContent-Type: application/json\r\n\
+                 Content-Length: {PROMISED_BODY_BYTES}\r\nExpect: 100-continue\r\n\r\n"
+            );
+            lingering.write_all(head.as_bytes()).await.expect("write");
+            let mut interim = [0_u8; INTERIM_RESPONSE_CAPACITY];
+            let read = tokio::time::timeout(HANG_GUARD, lingering.read(&mut interim))
+                .await
+                .expect("the handler never asked for the body")
+                .expect("read");
+            assert!(
+                String::from_utf8_lossy(&interim[..read]).contains(CONTINUE_STATUS_LINE),
+                "the request never reached a handler waiting on its body"
+            );
+
+            tokio::time::timeout(HANG_GUARD, handle.restart())
+                .await
+                .expect("the restart never finished draining")
+                .expect("restart");
+            assert!(
+                *old_listener_reports.borrow(),
+                "the old listener must still be serving the unfinished request after the drain"
+            );
+            let mut run_state = handle.run_state();
+            assert!(
+                run_state.latest(),
+                "the restarted listener is serving and must report running"
+            );
+
+            drop(lingering);
+            tokio::time::timeout(HANG_GUARD, old_listener_reports.closed())
+                .await
+                .expect("the old listener never reported its end");
+
+            assert!(
+                run_state.latest(),
+                "the previous listener finishing reported the live server stopped"
+            );
+            handle.stop().await.expect("stop after restart");
+        }
+
+        #[tokio::test]
+        async fn stopped_handle_serves_nothing() {
+            let (handle, port) = stopped_awaiting_a_port(mem_settings()).await;
+
+            assert_eq!(
+                (handle.run_state().latest(), accepts_on(port).await),
+                (false, false)
+            );
+        }
+
+        #[tokio::test]
+        async fn brings_stopped_handle_up() {
+            let (handle, port) = stopped_awaiting_a_port(mem_settings()).await;
+
+            handle.restart().await.expect("restart");
+
+            assert_eq!(
+                authorized_info_status(&handle, port).await,
+                reqwest::StatusCode::OK
+            );
+            handle.stop().await.expect("stop after restart");
+        }
+
+        #[tokio::test]
+        async fn taken_port_reports_bind_error() {
+            let settings = mem_settings();
+            let (handle, port) = stopped_awaiting_a_port(Arc::clone(&settings)).await;
+            let squatter = TcpListener::bind(format!("{LOOPBACK}:{port}"))
+                .await
+                .expect("squatter bind");
+
+            let err = handle
+                .restart()
+                .await
+                .expect_err("a port already held must refuse");
+
+            assert!(matches!(err, ServerError::Bind { .. }));
+            assert!(
+                !handle.run_state().is_running(),
+                "a refused bind must leave the handle stopped, not half started"
+            );
+            drop(squatter);
+        }
+
+        #[rstest]
+        #[case::was_serving(true)]
+        #[case::never_listened(false)]
+        #[tokio::test]
+        async fn disabled_switch_refuses_restart(#[case] listening: bool) {
+            let settings = mem_settings();
+            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), listening).await;
+            crate::config::ServerSettings::save_enabled(&*settings, false)
+                .await
+                .expect("save enabled");
+
+            let err = handle
+                .restart()
+                .await
+                .expect_err("a switched-off server must refuse to come up");
+
+            assert!(matches!(err, ServerError::Disabled));
+            assert_eq!(
+                (handle.run_state().is_running(), accepts_on(port).await),
+                (false, false)
+            );
+        }
+
+        #[tokio::test]
+        async fn reenabled_switch_binds_again() {
+            let settings = mem_settings();
+            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+            crate::config::ServerSettings::save_enabled(&*settings, false)
+                .await
+                .expect("save enabled");
+            handle
+                .restart()
+                .await
+                .expect_err("the switched-off restart must refuse");
+
+            crate::config::ServerSettings::save_enabled(&*settings, true)
+                .await
+                .expect("save enabled");
+            handle.restart().await.expect("restart once switched on");
+
+            assert!(handle.run_state().is_running());
+            assert_eq!(
+                authorized_info_status(&handle, port).await,
+                reqwest::StatusCode::OK
+            );
+
+            handle.stop().await.expect("stop after restart");
+        }
+
+        #[tokio::test]
+        async fn applies_lan_read_gate_of_new_bind() {
+            let settings = mem_settings();
+            store_reads_open(&settings).await;
+            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+            crate::config::ServerSettings::save_lan_bind_enabled(&*settings, true)
+                .await
+                .expect("save flag");
+            crate::config::ServerSettings::save_bind_address(&*settings, "0.0.0.0")
+                .await
+                .expect("save addr");
+
+            handle.restart().await.expect("restart onto the LAN");
+
+            assert_eq!(info_status(port).await, reqwest::StatusCode::UNAUTHORIZED);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn lifts_lan_read_gate_back_on_loopback() {
+            let settings = mem_settings();
+            store_reads_open(&settings).await;
+            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+            crate::config::ServerSettings::save_lan_bind_enabled(&*settings, true)
+                .await
+                .expect("save flag");
+            crate::config::ServerSettings::save_bind_address(&*settings, "0.0.0.0")
+                .await
+                .expect("save addr");
+            handle.restart().await.expect("restart onto the LAN");
+            crate::config::ServerSettings::save_bind_address(&*settings, LOOPBACK)
+                .await
+                .expect("save addr");
+
+            handle.restart().await.expect("restart back to loopback");
+
+            assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn concurrent_restarts_leave_one_serve_task() {
+            let (handle, new_port) = make_server_targeting_a_free_port().await;
+
+            let (first, second) = tokio::join!(handle.restart(), handle.restart());
+
+            first.expect("first restart");
+            second.expect("second restart");
+            assert!(
+                accepts_on(new_port).await,
+                "a restart must leave a listener"
+            );
+            handle.stop().await.expect("stop");
+            assert!(
+                !accepts_on(new_port).await,
+                "a serve task survived the stop, so a restart orphaned it"
+            );
+        }
+
+        #[rstest]
+        #[case::open(false, reqwest::StatusCode::OK)]
+        #[case::required(true, reqwest::StatusCode::UNAUTHORIZED)]
+        #[tokio::test]
+        async fn applies_saved_reads_choice(
+            #[case] required: bool,
+            #[case] anonymous_status: reqwest::StatusCode,
+        ) {
+            let settings = mem_settings();
+            crate::config::ServerSettings::save_auth_required_for_reads(&*settings, !required)
+                .await
+                .expect("save reads choice");
+            let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+            crate::config::ServerSettings::save_auth_required_for_reads(&*settings, required)
+                .await
+                .expect("save reads choice");
+
+            handle.restart().await.expect("restart");
+
+            assert_eq!(info_status(port).await, anonymous_status);
+            handle.stop().await.expect("stop after restart");
+        }
+    }
+
+    mod http_auth {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_anonymous_mutation() {
+            let creds = bearer_creds("fg_secret-token");
+            let (handle, addr) = make_server(false, creds).await;
+            let url = format!("http://{}/api/v1/actions/test-id:do", addr);
+            let resp = reqwest::Client::new()
+                .post(&url)
+                .send()
+                .await
+                .expect("HTTP request");
+            assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+            let body: serde_json::Value = resp.json().await.expect("JSON body");
+            assert_eq!(body["error"]["code"], "UNAUTHENTICATED");
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_mutation_under_wrong_bearer() {
+            let creds = bearer_creds("fg_secret-token");
+            let (handle, addr) = make_server(false, creds).await;
+            let url = format!("http://{}/api/v1/actions/test-id:do", addr);
+            let resp = reqwest::Client::new()
+                .post(&url)
+                .header("Authorization", "Bearer wrong-token")
+                .send()
+                .await
+                .expect("HTTP request");
+            assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn admits_read_under_bearer_when_reads_required() {
+            let creds = bearer_creds("fg_secret-token");
+            let (handle, addr) = make_server(true, creds).await;
+            let url = format!("http://{}/api/v1/info", addr);
+            let resp = reqwest::Client::new()
+                .get(&url)
+                .header("Authorization", "Bearer fg_secret-token")
+                .send()
+                .await
+                .expect("HTTP request");
+            assert_eq!(resp.status(), reqwest::StatusCode::OK);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn regenerate_closes_old_bearer_session() {
+            let creds = bearer_creds(BEARER_TOKEN);
+            let (handle, addr, auth) =
+                make_server_with_shared_auth(false, Arc::clone(&creds)).await;
+            let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
+
+            auth.regenerate(&*creds).await.expect("regenerate");
+
+            assert_eq!(
+                close_code_of(next_message(&mut session).await),
+                Some(close_code::POLICY)
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn regenerated_bearer_session_may_mutate() {
+            let creds = bearer_creds(BEARER_TOKEN);
+            let (handle, addr, auth) =
+                make_server_with_shared_auth(false, Arc::clone(&creds)).await;
+            let fresh = auth.regenerate(&*creds).await.expect("regenerate");
+
+            let mut session = authenticated_ws(addr, fresh.expose()).await;
+
+            assert_eq!(
+                ask(&mut session, code_event_request()).await["status"],
+                "ok"
+            );
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn repeated_stop_is_ok() {
+            let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
+            handle.stop().await.expect("first stop");
+            handle.stop().await.expect("second stop must be a no-op Ok");
+        }
+
+        #[tokio::test]
+        async fn stop_without_listener_is_ok() {
+            let (handle, _port) = stopped_awaiting_a_port(mem_settings()).await;
+
+            handle
+                .stop()
+                .await
+                .expect("stop must not fail with no listener");
+
+            assert!(!handle.run_state().is_running());
+        }
+
+        #[tokio::test]
+        async fn late_socket_closed_immediately() {
+            let creds = Arc::new(MemoryCredentials::default());
+            let auth = AuthState::load(false, &*creds).await.expect("auth load");
+            let state = app_state(auth, creds as Arc<dyn CredentialsRepo>);
+            let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(true);
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = listener.local_addr().expect("local addr");
+            let app = super::super::build_router(state, shutdown_rx)
+                .into_make_service_with_connect_info::<crate::lifecycle::listener::PeerInfo>(
+            );
+            let serving = tokio::spawn(async move {
+                axum::serve(
+                    crate::lifecycle::listener::GuardedListener::new(listener),
+                    app,
+                )
+                .await
+            });
+            let mut late = open_ws(addr).await;
+
+            let first = next_message(&mut late).await;
+
+            assert!(
+                matches!(first, Some(ClientMessage::Close(_))),
+                "a socket admitted after shutdown was left open: {first:?}"
+            );
+            serving.abort();
+        }
+
+        #[rstest]
+        #[case::stop(false)]
+        #[case::restart(true)]
+        #[tokio::test]
+        async fn closes_every_connected_socket(#[case] restart: bool) {
+            let (handle, _new_port) = make_server_targeting_a_free_port().await;
+            let boot_addr = handle.bind_addr().await;
+            let mut first = open_ws(boot_addr).await;
+            let mut second = open_ws(boot_addr).await;
+
+            if restart {
+                handle.restart().await.expect("restart");
+            } else {
+                handle.stop().await.expect("stop");
+            }
+
+            assert!(matches!(
+                (
+                    next_message(&mut first).await,
+                    next_message(&mut second).await
+                ),
+                (Some(ClientMessage::Close(_)), Some(ClientMessage::Close(_)))
+            ));
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod kick {
+        use super::*;
+
+        #[tokio::test]
+        async fn removes_only_named_client() {
+            let (handle, state) = make_server_exposing_state().await;
+            let (kicked, _kicked_rx) = attach_client(&state, "dashboard-a").await;
+            let (_survivor, _survivor_rx) = attach_client(&state, "dashboard-b").await;
+
+            assert!(handle.kick_client(kicked).await);
+
+            let snapshot = handle.snapshot().await;
+            let remaining: Vec<&str> = snapshot
+                .connected_clients
+                .iter()
+                .map(|c| c.identification.as_str())
+                .collect();
+            assert_eq!(remaining, ["dashboard-b"]);
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn spares_namesake_client() {
+            let (handle, state) = make_server_exposing_state().await;
+            let (first, mut first_rx) = attach_client(&state, SHARED_IDENTIFICATION).await;
+            let (second, mut second_rx) = attach_client(&state, SHARED_IDENTIFICATION).await;
+
+            assert!(handle.kick_client(second).await);
+
+            let snapshot = handle.snapshot().await;
+            let remaining: Vec<ClientId> =
+                snapshot.connected_clients.iter().map(|c| c.id).collect();
+            assert_eq!(remaining, [first]);
+            assert!(matches!(
+                second_rx.try_recv().expect("close frame"),
+                WsFrame::Close
+            ));
+            assert!(
+                first_rx.try_recv().is_err(),
+                "the namesake must keep its socket open"
+            );
+
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn second_kick_misses() {
+            let (handle, state) = make_server_exposing_state().await;
+            let (client, _rx) = attach_client(&state, "dashboard-a").await;
+
+            assert!(handle.kick_client(client).await);
+            assert!(!handle.kick_client(client).await);
+
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod run_state {
+        use super::*;
+
+        #[tokio::test]
+        async fn stop_flips_before_drain() {
+            let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
+            let mut run_state = handle.run_state();
+
+            let stopper = {
+                let handle = handle.clone();
+                tokio::spawn(async move { handle.stop().await })
+            };
+
+            tokio::time::timeout(HANG_GUARD, run_state.changed())
+                .await
+                .expect("run state must flip without waiting for the drain")
+                .expect("server handle alive");
+            assert!(!run_state.is_running());
+
+            stopper.await.expect("stop task").expect("stop");
+        }
+
+        #[tokio::test]
+        async fn late_subscriber_reads_stopped() {
+            let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
+            handle.stop().await.expect("stop");
+            assert!(
+                !handle.run_state().is_running(),
+                "a late subscriber must read the live state, not a fresh channel"
+            );
+        }
+
+        #[tokio::test]
+        async fn restart_reports_running() {
+            let (handle, _new_port) = make_server_targeting_a_free_port().await;
+            let mut run_state = handle.run_state();
+
+            handle.restart().await.expect("restart");
+
+            assert!(
+                run_state.latest(),
+                "a restarted server must report running again"
+            );
+
+            handle.stop().await.expect("stop after restart");
+        }
+    }
+
+    mod lan_bind {
+        use super::*;
+
+        #[rstest]
+        #[case::ipv4_wildcard_without_flag("0.0.0.0:9595", false, true)]
+        #[case::ipv6_wildcard_without_flag("[::]:9595", false, true)]
+        #[case::lan_without_flag("192.168.1.50:9595", false, true)]
+        #[case::mapped_lan_without_flag("[::ffff:192.168.1.50]:9595", false, true)]
+        #[case::wildcard_with_flag("0.0.0.0:9595", true, false)]
+        #[case::lan_with_flag("192.168.1.50:9595", true, false)]
+        #[case::loopback("127.0.0.1:9595", false, false)]
+        #[case::ipv6_loopback("[::1]:9595", false, false)]
+        #[case::mapped_loopback("[::ffff:127.0.0.1]:9595", false, false)]
+        fn validate_refuses_off_loopback_without_flag(
+            #[case] addr: &str,
+            #[case] enabled: bool,
+            #[case] refused: bool,
+        ) {
+            let parsed: std::net::SocketAddr = addr.parse().expect("addr");
+
+            assert_eq!(
+                matches!(
+                    validate_lan_bind(&parsed, enabled),
+                    Err(ServerError::LanBindNotEnabled { .. })
+                ),
+                refused
+            );
+        }
+
+        #[rstest]
+        #[case::lan("192.168.1.50", true)]
+        #[case::mapped_lan("::ffff:192.168.1.50", true)]
+        #[case::ipv4_wildcard("0.0.0.0", true)]
+        #[case::ipv6_wildcard("::", true)]
+        #[case::loopback("127.0.0.1", false)]
+        #[case::ipv6_loopback("::1", false)]
+        #[case::mapped_loopback("::ffff:127.0.0.1", false)]
+        fn is_lan_off_loopback_only(#[case] address: &str, #[case] lan: bool) {
+            assert_eq!(is_lan_bind(address.parse().expect("address")), lan);
+        }
+
+        #[tokio::test]
+        async fn start_refuses_lan_address_without_flag() {
+            let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+            config.bind_addr =
+                std::net::SocketAddr::new(LAN_ADDRESS.parse().expect("address"), EPHEMERAL_PORT);
+
+            let result = start_server(config).await;
+
+            assert!(matches!(result, Err(ServerError::LanBindNotEnabled { .. })));
+        }
+
+        #[rstest]
+        #[case::page(format!("{OVERLAY_IDENTITY}/"), OVERLAY_PAGE_BODY.to_owned())]
+        #[case::config(
+            format!("{OVERLAY_IDENTITY}/config.json"),
+            serde_json::json!({ "credential": OVERLAY_PAGE_CREDENTIAL }).to_string()
+        )]
+        #[case::runtime("forge-shared/runtime-v1.js".to_owned(), OVERLAY_RUNTIME_BODY.to_owned())]
+        #[tokio::test]
+        async fn overlay_file_loads_without_bearer(
+            #[case] file: String,
+            #[case] expected_body: String,
+        ) {
+            let server = LanOverlayServer::start().await;
+
+            let served = server.lan_get(server.link(&file)).await;
+
+            assert_eq!(served, (reqwest::StatusCode::OK, expected_body));
+            server.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn overlay_page_receives_content_without_bearer() {
+            let server = LanOverlayServer::start().await;
+            let mut socket = server.lan_socket().await;
+
+            let ack = request_frame(
+                &mut socket,
+                serde_json::json!({
+                    "id": "1",
+                    "request": "auth",
+                    "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+                }),
+            )
+            .await;
+            assert_eq!(ack["status"], "ok", "the page was refused: {ack}");
+
+            let reached = server
+                .hub
+                .deliver_content(
+                    &forge_storage::OverlayId::new(OVERLAY_IDENTITY),
+                    serde_json::json!({ "value": 42 }),
+                    None,
+                )
+                .await;
+            assert_eq!(reached.sources, 1);
+            let delivered: serde_json::Value =
+                serde_json::from_str(&next_text_frame(&mut socket).await).expect("json frame");
+            assert_eq!(
+                delivered,
+                serde_json::json!({ "frame": "content", "content": { "value": 42 } })
+            );
+
+            server.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_anonymous_api_read_with_reads_switch_off() {
+            let server = LanOverlayServer::start().await;
+
+            let (anonymous, _) = server
+                .lan_get(format!("http://127.0.0.1:{}/api/v1/info", server.port))
+                .await;
+
+            assert_eq!(anonymous, reqwest::StatusCode::UNAUTHORIZED);
+            server.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn serves_api_read_under_bearer() {
+            let server = LanOverlayServer::start().await;
+            let bearer = server.handle.bearer_token().await;
+
+            let authorized = reqwest::Client::new()
+                .get(format!("http://127.0.0.1:{}/api/v1/info", server.port))
+                .bearer_auth(bearer.expose())
+                .send()
+                .await
+                .expect("HTTP request")
+                .status();
+
+            assert_eq!(authorized, reqwest::StatusCode::OK);
+            server.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_anonymous_socket_reads_until_bearer() {
+            let server = LanOverlayServer::start().await;
+            let mut socket = server.lan_socket().await;
+            let info = serde_json::json!({ "id": "1", "request": "getInfo" });
+
+            let refused = request_frame(&mut socket, info.clone()).await;
+            let auth = request_frame(
+                &mut socket,
+                serde_json::json!({
+                    "id": "2",
+                    "request": "auth",
+                    "token": server.handle.bearer_token().await.expose(),
+                }),
+            )
+            .await;
+            let allowed = request_frame(&mut socket, info).await;
+
+            assert_eq!(refused["error"]["code"], "UNAUTHENTICATED");
+            assert_eq!(auth["status"], "ok");
+            assert_eq!(allowed["status"], "ok");
+            server.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn remote_page_fetches_and_reports_clip() {
+            let (handle, bound) = start_on_all_interfaces().await;
+            let dial = std::net::SocketAddr::new(
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                bound.port(),
+            );
+            let page_host = format!("{LAN_ADDRESS}:{}", bound.port());
+            let (ticket, outcome) = handle
+                .offer_audio_clip(
+                    &forge_storage::OverlayId::new(AUDIO_OWNER),
+                    audio_clip_offer(),
+                )
+                .expect("offer");
+
+            let (clip_status, clip_body) =
+                raw_request_naming(dial, ticket.clip_path(), Some(&page_host)).await;
+            let report_status = raw_report_naming(dial, ticket.report_path(), &page_host).await;
+
+            assert_eq!(clip_status, reqwest::StatusCode::OK);
+            assert_eq!(clip_body.as_bytes(), AUDIO_CLIP_BYTES);
+            assert_eq!(report_status, reqwest::StatusCode::NO_CONTENT);
+            assert_eq!(
+                tokio::time::timeout(HANG_GUARD, outcome.recv())
+                    .await
+                    .expect("the clip outcome never settled"),
+                ClipOutcome::Played
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn clip_route_skips_read_gate_on_all_interfaces() {
+            let (handle, bound) = start_on_all_interfaces().await;
+            let dial = std::net::SocketAddr::new(
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                bound.port(),
+            );
+            let page_host = format!("{LAN_ADDRESS}:{}", bound.port());
+            let (ticket, _outcome) = handle
+                .offer_audio_clip(
+                    &forge_storage::OverlayId::new(AUDIO_OWNER),
+                    audio_clip_offer(),
+                )
+                .expect("offer");
+            let (api, _) = raw_request_naming(dial, "/api/v1/info", Some(&page_host)).await;
+            assert_eq!(
+                api,
+                reqwest::StatusCode::UNAUTHORIZED,
+                "the read gate never engaged, so nothing below is proven"
+            );
+
+            let (clip, _) = raw_request_naming(dial, ticket.clip_path(), Some(&page_host)).await;
+
+            assert_eq!(clip, reqwest::StatusCode::OK);
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod reads_gate {
+        use super::*;
+
+        #[rstest]
+        #[case::lan(LAN_ADDRESS, true)]
+        #[case::loopback("127.0.0.1", false)]
+        #[case::mapped_loopback("::ffff:127.0.0.1", false)]
+        #[tokio::test]
+        async fn lan_forces_token_for_reads(#[case] address: &str, #[case] required: bool) {
+            let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+            config.auth_required_for_reads = false;
+            let bind_addr =
+                std::net::SocketAddr::new(address.parse().expect("address"), EPHEMERAL_PORT);
+
+            let state = build_state(config, bind_addr).await.expect("state");
+
+            assert_eq!(state.auth.reads_required(), required);
+        }
+
+        #[tokio::test]
+        async fn loopback_default_requires_token() {
+            let config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+            let bind_addr = std::net::SocketAddr::new(
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                EPHEMERAL_PORT,
+            );
+
+            let state = build_state(config, bind_addr).await.expect("state");
+
+            assert!(state.auth.reads_required());
+        }
+
+        #[tokio::test]
+        async fn enabling_closes_anonymous_session() {
+            let (handle, addr, auth) =
+                make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
+            let mut anonymous = open_ws(addr).await;
+            assert_eq!(
+                ask(&mut anonymous, get_info_request()).await["status"],
+                "ok"
+            );
+
+            auth.set_reads_required(true);
+
+            assert_eq!(
+                close_code_of(next_message(&mut anonymous).await),
+                Some(close_code::POLICY)
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_new_anonymous_socket_reader() {
+            let (handle, addr, auth) =
+                make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
+            auth.set_reads_required(true);
+
+            let mut late = open_ws(addr).await;
+
+            assert_eq!(
+                ask(&mut late, get_info_request()).await["error"]["code"],
+                "UNAUTHENTICATED"
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_new_anonymous_http_reader() {
+            let (handle, addr, auth) =
+                make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
+            auth.set_reads_required(true);
+
+            let http = reqwest::get(format!("http://{addr}/api/v1/globals"))
+                .await
+                .expect("HTTP request");
+
+            assert_eq!(http.status(), reqwest::StatusCode::UNAUTHORIZED);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn enabling_keeps_bearer_and_overlay_sessions() {
+            let (handle, addr, _) = make_server_serving_one_overlay().await;
+            let mut bearer = authenticated_ws(addr, BEARER_TOKEN).await;
+            let mut page = open_ws(addr).await;
+            let ack = ask(
+                &mut page,
+                serde_json::json!({
+                    "id": "1",
+                    "request": "auth",
+                    "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+                }),
+            )
+            .await;
+            assert_eq!(
+                ack["status"], "ok",
+                "the page never became an overlay session"
+            );
+            let mut sentinel = open_ws(addr).await;
+            assert_eq!(ask(&mut sentinel, get_info_request()).await["status"], "ok");
+
+            handle.auth.set_reads_required(true);
+            assert_eq!(
+                close_code_of(next_message(&mut sentinel).await),
+                Some(close_code::POLICY),
+                "the policy change never reached the sockets, so nothing below is proven"
+            );
+
+            assert_still_serving(&mut bearer, "a bearer session").await;
+            assert_still_serving(&mut page, "an overlay page").await;
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod host_guard {
+        use super::*;
+
+        #[tokio::test]
+        async fn foreign_host_cannot_spend_clip() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+            let foreign = format!("{FOREIGN_HOST}:{}", addr.port());
+            let (ticket, _outcome) = handle
+                .offer_audio_clip(
+                    &forge_storage::OverlayId::new(AUDIO_OWNER),
+                    audio_clip_offer(),
+                )
+                .expect("offer");
+
+            let (refused, _) = raw_request_naming(addr, ticket.clip_path(), Some(&foreign)).await;
+            let served =
+                raw_request_naming(addr, ticket.clip_path(), Some(&addr.to_string())).await;
+
+            assert_eq!(
+                (refused, served.0, served.1.into_bytes()),
+                (
+                    reqwest::StatusCode::MISDIRECTED_REQUEST,
+                    reqwest::StatusCode::OK,
+                    AUDIO_CLIP_BYTES.to_vec()
+                )
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn foreign_host_cannot_settle_report() {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+            let foreign = format!("{FOREIGN_HOST}:{}", addr.port());
+            let addressed = addr.to_string();
+            let (ticket, outcome) = handle
+                .offer_audio_clip(
+                    &forge_storage::OverlayId::new(AUDIO_OWNER),
+                    audio_clip_offer(),
+                )
+                .expect("offer");
+            raw_request_naming(addr, ticket.clip_path(), Some(&addressed)).await;
+
+            let refused = raw_report_naming(addr, ticket.report_path(), &foreign).await;
+            let accepted = raw_report_naming(addr, ticket.report_path(), &addressed).await;
+
+            assert_eq!(
+                (refused, accepted),
+                (
+                    reqwest::StatusCode::MISDIRECTED_REQUEST,
+                    reqwest::StatusCode::NO_CONTENT
+                )
+            );
+            assert_eq!(
+                tokio::time::timeout(HANG_GUARD, outcome.recv())
+                    .await
+                    .expect("the clip outcome never settled"),
+                ClipOutcome::Played
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[case::api("/api/v1/info")]
+        #[case::overlay_config("/overlays/alerts/config.json")]
+        #[case::favicon(crate::routes::overlays::FAVICON_PATH)]
+        #[tokio::test]
+        async fn misdirects_foreign_host_on_guarded_route(#[case] target: &str) {
+            let (handle, addr) = start_on_an_ephemeral_port(mem_settings(), Vec::new()).await;
+            let foreign = format!("{FOREIGN_HOST}:{}", addr.port());
+
+            let (status, body) = raw_request_naming(addr, target, Some(&foreign)).await;
+
+            let json: serde_json::Value = serde_json::from_str(&body).expect("json body");
+            assert_eq!(
+                (status, json["error"]["code"].as_str()),
+                (
+                    reqwest::StatusCode::MISDIRECTED_REQUEST,
+                    Some("HOST_NOT_ALLOWED")
+                )
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[case::ipv4(NamedHost::Ipv4)]
+        #[case::ipv6(NamedHost::Ipv6)]
+        #[case::localhost(NamedHost::Localhost)]
+        #[case::added_origin(NamedHost::AddedOrigin)]
+        #[case::absent(NamedHost::Absent)]
+        #[tokio::test]
+        async fn serves_host_rebinding_page_cannot_present(#[case] named: NamedHost) {
+            let mut config = loopback_config(
+                mem_settings(),
+                EPHEMERAL_PORT,
+                vec![format!("https://{ADDED_ORIGIN_HOST}")],
+            );
+            config.auth_required_for_reads = false;
+            let handle = start_server(config).await.expect("start");
+            let addr = handle.bind_addr().await;
+            let port = addr.port();
+            let host = match named {
+                NamedHost::Ipv4 => Some(format!("127.0.0.1:{port}")),
+                NamedHost::Ipv6 => Some(format!("[::1]:{port}")),
+                NamedHost::Localhost => Some(format!("localhost:{port}")),
+                NamedHost::AddedOrigin => Some(format!("{ADDED_ORIGIN_HOST}:{port}")),
+                NamedHost::Absent => None,
+            };
+
+            let (status, _) = raw_request_naming(addr, "/api/v1/info", host.as_deref()).await;
+
+            assert_eq!(status, reqwest::StatusCode::OK);
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod frame_limits {
+        use super::*;
+
+        #[tokio::test]
+        async fn answers_anonymous_frame_at_pre_auth_limit() {
+            let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
+            let mut anonymous = open_ws(addr).await;
+
+            send_text(&mut anonymous, "x".repeat(PRE_AUTH_LIMIT)).await;
+
+            assert!(matches!(
+                next_message(&mut anonymous).await,
+                Some(ClientMessage::Text(_))
+            ));
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn closes_anonymous_frame_past_pre_auth_limit_with_size_code() {
+            let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
+            let mut anonymous = open_ws(addr).await;
+
+            send_text(&mut anonymous, "x".repeat(PRE_AUTH_LIMIT + 1)).await;
+
+            assert_eq!(
+                close_code_of(next_message(&mut anonymous).await),
+                Some(close_code::SIZE)
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn authenticated_session_exceeds_pre_auth_limit() {
+            let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
+            let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
+
+            send_text(&mut session, "x".repeat(PAST_PRE_AUTH_PAYLOAD)).await;
+
+            assert!(matches!(
+                next_message(&mut session).await,
+                Some(ClientMessage::Text(_))
+            ));
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn refuses_frame_past_protocol_limit_before_socket_loop() {
+            let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
+            let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
+
+            let sent = futures_util::SinkExt::send(
+                &mut session,
+                ClientMessage::Binary(vec![0_u8; PROTOCOL_LIMIT + 1].into()),
+            )
+            .await;
+            let ending = match sent {
+                Ok(()) => next_message(&mut session).await,
+                Err(refused_mid_write) => {
+                    assert!(
+                        matches!(
+                            refused_mid_write,
+                            tokio_tungstenite::tungstenite::Error::Io(_)
+                                | tokio_tungstenite::tungstenite::Error::ConnectionClosed
+                                | tokio_tungstenite::tungstenite::Error::AlreadyClosed
+                        ),
+                        "the oversized frame failed to send for a reason other than the refusal"
+                    );
+                    None
+                }
+            };
+
+            assert!(
+                !matches!(ending, Some(ClientMessage::Text(_))),
+                "the oversized frame was answered"
+            );
+            assert_ne!(
+                close_code_of(ending),
+                Some(close_code::UNSUPPORTED),
+                "the oversized frame reached the socket loop"
+            );
+            handle.stop().await.expect("stop");
+        }
+    }
+
+    mod deadlines {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn silent_connection_closed_at_read_deadline() {
+            use tokio::io::AsyncReadExt as _;
+
+            let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
+            let mut silent = dialer.dial();
+            let opened = tokio::time::Instant::now();
+
+            let mut buf = [0_u8; 1];
+            let outcome = silent.read(&mut buf).await;
+
+            assert!(
+                matches!(outcome, Ok(0) | Err(_)),
+                "the server answered nothing yet sent bytes"
+            );
+            assert_eq!(opened.elapsed(), READ_TIMEOUT);
+        }
+
+        #[tokio::test]
+        async fn configured_read_timeout_applies() {
+            use tokio::io::AsyncReadExt as _;
+
+            let (handle, addr) = make_server_with_timing(crate::ServerTiming {
+                request_read_timeout: SHORT_READ_TIMEOUT,
+                ..crate::ServerTiming::default()
+            })
+            .await;
+            let mut silent = tokio::net::TcpStream::connect(addr).await.expect("connect");
+            let opened = tokio::time::Instant::now();
+
+            let mut buf = [0_u8; 1];
+            let outcome = tokio::time::timeout(HANG_GUARD, silent.read(&mut buf))
+                .await
+                .expect("the silent connection outlived the configured read deadline");
+
+            assert!(
+                matches!(outcome, Ok(0) | Err(_)),
+                "the server answered nothing yet sent bytes"
+            );
+            assert!(opened.elapsed() >= SHORT_READ_TIMEOUT);
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn upgraded_websocket_outlives_read_deadline() {
+            let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
+            let mut socket = open_duplex_ws(&dialer).await;
+            assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
+
+            tokio::time::sleep(READ_TIMEOUT + PRE_AUTH_MARGIN).await;
+
+            assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn silent_socket_closed_at_pre_auth_window() {
+            let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
+            let mut socket = open_duplex_ws(&dialer).await;
+            let opened = tokio::time::Instant::now();
+
+            let closed = futures_util::StreamExt::next(&mut socket).await;
+
+            assert_eq!(
+                close_code_of(closed.and_then(Result::ok)),
+                Some(close_code::POLICY),
+                "a socket that never spoke must be closed once the window passes"
+            );
+            assert_eq!(opened.elapsed(), PRE_AUTH_WINDOW);
+        }
+
+        #[tokio::test]
+        async fn configured_pre_auth_window_applies() {
+            let (handle, addr) = make_server_with_timing(crate::ServerTiming {
+                pre_auth_window: SHORT_PRE_AUTH_WINDOW,
+                ..crate::ServerTiming::default()
+            })
+            .await;
+            let mut socket = open_ws(addr).await;
+
+            let closed =
+                tokio::time::timeout(HANG_GUARD, futures_util::StreamExt::next(&mut socket))
+                    .await
+                    .expect("the silent socket outlived the configured window");
+
+            assert_eq!(
+                close_code_of(closed.and_then(Result::ok)),
+                Some(close_code::POLICY)
+            );
+            handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn spoken_socket_stays_open_past_window_when_reads_are_open() {
+            let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
+            let mut socket = open_duplex_ws(&dialer).await;
+
+            assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
+            tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
+
+            assert_still_serving(&mut socket, "a reader that had spoken while reads are open")
+                .await;
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn anonymous_socket_closed_at_window_when_reads_required() {
+            let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
+            let mut socket = open_duplex_ws(&dialer).await;
+
+            assert_eq!(
+                ask(&mut socket, get_info_request()).await["error"]["code"],
+                "UNAUTHENTICATED",
+                "an unauthenticated request must be answered, not silently dropped"
+            );
+            tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
+
+            assert_eq!(
+                close_code_of(next_message(&mut socket).await),
+                Some(close_code::POLICY),
+                "having sent a message must not exempt an unauthenticated socket at the window"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn bearer_socket_stays_open_past_window_when_reads_required() {
+            let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
+            let mut session = authenticated_duplex_ws(&dialer, BEARER_TOKEN).await;
+
+            tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
+
+            assert_still_serving(&mut session, "a bearer-authenticated session").await;
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn overlay_socket_stays_open_past_window_when_reads_required() {
+            let state = state_serving_one_overlay().await;
+            state.auth.set_reads_required(true);
+            let dialer = serve_over_duplex(state).await;
+            let mut page = open_duplex_ws(&dialer).await;
+            let ack = ask(
+                &mut page,
+                serde_json::json!({
+                    "id": "1",
+                    "request": "auth",
+                    "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+                }),
+            )
+            .await;
+            assert_eq!(
+                ack["status"], "ok",
+                "the page never became an overlay session"
+            );
+
+            tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
+
+            assert_still_serving(&mut page, "an overlay session").await;
         }
     }
 }

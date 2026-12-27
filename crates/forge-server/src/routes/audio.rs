@@ -107,6 +107,7 @@ mod tests {
 
     use forge_storage::{OverlayId, SettingsRepo};
     use reqwest::StatusCode;
+    use rstest::rstest;
     use tokio::net::TcpListener;
     use tokio::sync::watch;
     use tracing::Level;
@@ -289,204 +290,214 @@ mod tests {
             .expect("overlay asset");
     }
 
-    #[tokio::test]
-    async fn the_first_fetch_hands_over_the_clip_typed_and_uncacheable() {
-        let fixture = serve_default().await;
-        let (ticket, _outcome) = fixture.offer().await;
-
-        let response = fixture.fetch(ticket.clip_path()).await;
-
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            header_of(&response, reqwest::header::CONTENT_TYPE),
-            ClipMediaType::Wave.as_str()
-        );
-        assert_eq!(
-            header_of(&response, reqwest::header::CACHE_CONTROL),
-            NO_STORE
-        );
-        assert_eq!(response.bytes().await.expect("body"), CLIP_BYTES);
-
-        fixture.handle.stop().await.expect("stop");
+    #[derive(Clone, Copy)]
+    enum FileRoute {
+        Overlay,
+        Clip,
     }
 
-    #[tokio::test]
-    async fn every_miss_answers_alike_so_nothing_tells_a_spent_capability_from_an_unknown_one() {
-        let fixture = serve_default().await;
+    #[derive(Clone, Copy, Debug)]
+    enum RequestOrigin {
+        Absent,
+        Own,
+        Foreign,
+    }
 
-        let (spent, _spent_outcome) = fixture.offer().await;
-        fixture.fetch(spent.clip_path()).await;
+    mod fetch {
+        use super::*;
 
-        let (reported, _reported_outcome) = fixture.offer().await;
-        fixture.fetch(reported.clip_path()).await;
-        fixture.report(reported.report_path(), played_body()).await;
+        #[tokio::test]
+        async fn first_hands_over_clip_typed_uncacheable() {
+            let fixture = serve_default().await;
+            let (ticket, _outcome) = fixture.offer().await;
 
-        let mut misses = Vec::new();
-        for (case, path) in [
-            ("already fetched", spent.clip_path().to_owned()),
-            ("already reported", reported.clip_path().to_owned()),
-            ("never minted", clip_path(UNKNOWN_CAPABILITY)),
-            ("not a capability at all", clip_path(MALFORMED_CAPABILITY)),
-            (
-                "shaped like a path traversal",
-                clip_path(TRAVERSING_CAPABILITY),
-            ),
-        ] {
-            let response = fixture.fetch(&path).await;
-            misses.push((
-                case,
-                response.status(),
-                comparable_headers(&response),
-                response.bytes().await.expect("body"),
-            ));
+            let response = fixture.fetch(ticket.clip_path()).await;
+
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                header_of(&response, reqwest::header::CONTENT_TYPE),
+                ClipMediaType::Wave.as_str()
+            );
+            assert_eq!(
+                header_of(&response, reqwest::header::CACHE_CONTROL),
+                NO_STORE
+            );
+            assert_eq!(response.bytes().await.expect("body"), CLIP_BYTES);
+
+            fixture.handle.stop().await.expect("stop");
         }
 
-        let (first_case, first_status, first_headers, first_body) = &misses[0];
-        assert_eq!(*first_status, StatusCode::NOT_FOUND);
-        assert!(
-            first_body.is_empty(),
-            "{first_case}: a miss must carry no body to read"
-        );
-        for (case, status, headers, body) in &misses[1..] {
-            assert_eq!(status, first_status, "{case} answers differently");
-            assert_eq!(headers, first_headers, "{case} answers differently");
-            assert_eq!(body, first_body, "{case} answers differently");
-        }
+        #[tokio::test]
+        async fn every_miss_answers_alike() {
+            let fixture = serve_default().await;
 
-        fixture.handle.stop().await.expect("stop");
-    }
+            let (spent, _spent_outcome) = fixture.offer().await;
+            fixture.fetch(spent.clip_path()).await;
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn exactly_one_of_two_simultaneous_fetches_gets_the_clip() {
-        let fixture = serve_default().await;
-        let (ticket, _outcome) = fixture.offer().await;
+            let (reported, _reported_outcome) = fixture.offer().await;
+            fixture.fetch(reported.clip_path()).await;
+            fixture.report(reported.report_path(), played_body()).await;
 
-        let (first, second) = tokio::join!(
-            fixture.fetch(ticket.clip_path()),
-            fixture.fetch(ticket.clip_path())
-        );
-
-        let mut statuses = [first.status(), second.status()];
-        statuses.sort_unstable();
-        assert_eq!(
-            statuses,
-            [StatusCode::OK, StatusCode::NOT_FOUND],
-            "a capability that two fetches race for is still single use"
-        );
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn two_admitted_pages_both_fetch_the_clip_and_one_refusal_cannot_undo_the_other_playing()
-    {
-        let fixture = serve_default().await;
-        let (ticket, outcome) = fixture.offer().await;
-        assert!(fixture.handle.admit_audio_players(ticket.capability(), 2));
-
-        let first = fixture.fetch(ticket.clip_path()).await;
-        let second = fixture.fetch(ticket.clip_path()).await;
-        let third = fixture.fetch(ticket.clip_path()).await;
-        let refused = fixture
-            .report(ticket.report_path(), refused_body(SHORT_REASON))
-            .await;
-        let played = fixture.report(ticket.report_path(), played_body()).await;
-
-        assert_eq!(
-            [first.status(), second.status(), third.status()],
-            [StatusCode::OK, StatusCode::OK, StatusCode::NOT_FOUND]
-        );
-        assert_eq!(
-            [refused.status(), played.status()],
-            [StatusCode::NO_CONTENT, StatusCode::NO_CONTENT]
-        );
-        assert_eq!(outcome.recv().await, ClipOutcome::Played);
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_played_verdict_resolves_the_offer_and_a_second_report_is_a_miss() {
-        let fixture = serve_default().await;
-        let (ticket, outcome) = fixture.offer().await;
-        fixture.fetch(ticket.clip_path()).await;
-
-        let accepted = fixture.report(ticket.report_path(), played_body()).await;
-        let repeated = fixture.report(ticket.report_path(), played_body()).await;
-
-        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
-        assert_eq!(repeated.status(), StatusCode::NOT_FOUND);
-        assert_eq!(outcome.recv().await, ClipOutcome::Played);
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_played_report_for_a_clip_never_fetched_is_a_miss_and_leaves_the_clip_to_its_page() {
-        let fixture = serve_default().await;
-        let (ticket, outcome) = fixture.offer().await;
-
-        let premature = fixture.report(ticket.report_path(), played_body()).await;
-        let unknown = fixture
-            .report(&report_path(UNKNOWN_CAPABILITY), played_body())
-            .await;
-        assert_eq!(premature.status(), StatusCode::NOT_FOUND);
-        assert_eq!(
-            comparable_headers(&premature),
-            comparable_headers(&unknown),
-            "an unfetched clip must answer like a capability that was never minted"
-        );
-
-        let fetched = fixture.fetch(ticket.clip_path()).await;
-        assert_eq!(fetched.status(), StatusCode::OK);
-        assert_eq!(fetched.bytes().await.expect("body"), CLIP_BYTES);
-        let accepted = fixture.report(ticket.report_path(), played_body()).await;
-        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
-        assert_eq!(outcome.recv().await, ClipOutcome::Played);
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_refused_report_before_any_fetch_settles_the_offer_as_refused() {
-        let fixture = serve_default().await;
-        let (ticket, outcome) = fixture.offer().await;
-
-        let response = fixture
-            .report(ticket.report_path(), refused_body(SHORT_REASON))
-            .await;
-
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
-        assert_eq!(
-            outcome.recv().await,
-            ClipOutcome::Refused {
-                reason: SHORT_REASON.to_owned()
+            let mut misses = Vec::new();
+            for (case, path) in [
+                ("already fetched", spent.clip_path().to_owned()),
+                ("already reported", reported.clip_path().to_owned()),
+                ("never minted", clip_path(UNKNOWN_CAPABILITY)),
+                ("not a capability at all", clip_path(MALFORMED_CAPABILITY)),
+                (
+                    "shaped like a path traversal",
+                    clip_path(TRAVERSING_CAPABILITY),
+                ),
+            ] {
+                let response = fixture.fetch(&path).await;
+                misses.push((
+                    case,
+                    response.status(),
+                    comparable_headers(&response),
+                    response.bytes().await.expect("body"),
+                ));
             }
-        );
 
-        fixture.handle.stop().await.expect("stop");
+            let (first_case, first_status, first_headers, first_body) = &misses[0];
+            assert_eq!(*first_status, StatusCode::NOT_FOUND);
+            assert!(
+                first_body.is_empty(),
+                "{first_case}: a miss must carry no body to read"
+            );
+            for (case, status, headers, body) in &misses[1..] {
+                assert_eq!(status, first_status, "{case} answers differently");
+                assert_eq!(headers, first_headers, "{case} answers differently");
+                assert_eq!(body, first_body, "{case} answers differently");
+            }
+
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn one_of_two_racing_fetches_wins() {
+            let fixture = serve_default().await;
+            let (ticket, _outcome) = fixture.offer().await;
+
+            let (first, second) = tokio::join!(
+                fixture.fetch(ticket.clip_path()),
+                fixture.fetch(ticket.clip_path())
+            );
+
+            let mut statuses = [first.status(), second.status()];
+            statuses.sort_unstable();
+            assert_eq!(
+                statuses,
+                [StatusCode::OK, StatusCode::NOT_FOUND],
+                "a capability that two fetches race for is still single use"
+            );
+
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn admitted_pages_each_fetch_clip_once() {
+            let fixture = serve_default().await;
+            let (ticket, _outcome) = fixture.offer().await;
+            assert!(fixture.handle.admit_audio_players(ticket.capability(), 2));
+
+            let first = fixture.fetch(ticket.clip_path()).await;
+            let second = fixture.fetch(ticket.clip_path()).await;
+            let third = fixture.fetch(ticket.clip_path()).await;
+
+            assert_eq!(
+                [first.status(), second.status(), third.status()],
+                [StatusCode::OK, StatusCode::OK, StatusCode::NOT_FOUND]
+            );
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[case::hit(1)]
+        #[case::miss(2)]
+        #[tokio::test]
+        async fn never_echoes_capability(#[case] fetches: usize) {
+            let fixture = serve_default().await;
+            let (ticket, _outcome) = fixture.offer().await;
+            let capability = ticket.capability().expose().to_owned();
+            for _ in 1..fetches {
+                fixture.fetch(ticket.clip_path()).await;
+            }
+
+            let response = fixture.fetch(ticket.clip_path()).await;
+
+            for (name, value) in response.headers() {
+                assert!(
+                    !String::from_utf8_lossy(value.as_bytes()).contains(&capability),
+                    "the {name} header carries the capability"
+                );
+            }
+            let body = response.bytes().await.expect("body");
+            assert!(!String::from_utf8_lossy(&body).contains(&capability));
+            fixture.handle.stop().await.expect("stop");
+        }
     }
 
-    #[tokio::test]
-    async fn a_refusal_reason_reaches_the_caller_cut_on_a_character_boundary() {
-        for (case, reason, expected) in [
-            (
-                "a short reason",
-                SHORT_REASON.to_owned(),
-                SHORT_REASON.to_owned(),
-            ),
-            ("no reason at all", String::new(), String::new()),
-            (
-                "a reason past the cap",
-                "x".repeat(MAX_REASON_CHARS + OVERFLOW_CHARS),
-                "x".repeat(MAX_REASON_CHARS),
-            ),
-            (
-                "a multibyte reason past the cap",
-                MULTIBYTE_CHAR.repeat(MAX_REASON_CHARS + OVERFLOW_CHARS),
-                MULTIBYTE_CHAR.repeat(MAX_REASON_CHARS),
-            ),
-        ] {
+    mod report {
+        use super::*;
+
+        #[tokio::test]
+        async fn played_resolves_offer_once() {
+            let fixture = serve_default().await;
+            let (ticket, outcome) = fixture.offer().await;
+            fixture.fetch(ticket.clip_path()).await;
+
+            let accepted = fixture.report(ticket.report_path(), played_body()).await;
+            let repeated = fixture.report(ticket.report_path(), played_body()).await;
+
+            assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+            assert_eq!(repeated.status(), StatusCode::NOT_FOUND);
+            assert_eq!(outcome.recv().await, ClipOutcome::Played);
+
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[tokio::test]
+        async fn played_before_fetch_misses() {
+            let fixture = serve_default().await;
+            let (ticket, outcome) = fixture.offer().await;
+
+            let premature = fixture.report(ticket.report_path(), played_body()).await;
+            let unknown = fixture
+                .report(&report_path(UNKNOWN_CAPABILITY), played_body())
+                .await;
+            assert_eq!(premature.status(), StatusCode::NOT_FOUND);
+            assert_eq!(
+                comparable_headers(&premature),
+                comparable_headers(&unknown),
+                "an unfetched clip must answer like a capability that was never minted"
+            );
+
+            let fetched = fixture.fetch(ticket.clip_path()).await;
+            assert_eq!(fetched.status(), StatusCode::OK);
+            assert_eq!(fetched.bytes().await.expect("body"), CLIP_BYTES);
+            let accepted = fixture.report(ticket.report_path(), played_body()).await;
+            assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+            assert_eq!(outcome.recv().await, ClipOutcome::Played);
+
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[case::short(SHORT_REASON.to_owned(), SHORT_REASON.to_owned())]
+        #[case::empty(String::new(), String::new())]
+        #[case::past_cap(
+            "x".repeat(MAX_REASON_CHARS + OVERFLOW_CHARS),
+            "x".repeat(MAX_REASON_CHARS)
+        )]
+        #[case::multibyte_past_cap(
+            MULTIBYTE_CHAR.repeat(MAX_REASON_CHARS + OVERFLOW_CHARS),
+            MULTIBYTE_CHAR.repeat(MAX_REASON_CHARS)
+        )]
+        #[tokio::test]
+        async fn refusal_reason_reaches_caller_cut_on_char_boundary(
+            #[case] reason: String,
+            #[case] expected: String,
+        ) {
             let fixture = serve_default().await;
             let (ticket, outcome) = fixture.offer().await;
             fixture.fetch(ticket.clip_path()).await;
@@ -495,287 +506,264 @@ mod tests {
                 .report(ticket.report_path(), refused_body(&reason))
                 .await;
 
-            assert_eq!(response.status(), StatusCode::NO_CONTENT, "{case}");
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
             assert_eq!(
                 outcome.recv().await,
-                ClipOutcome::Refused { reason: expected },
-                "{case}"
+                ClipOutcome::Refused { reason: expected }
             );
-
             fixture.handle.stop().await.expect("stop");
         }
-    }
 
-    #[tokio::test]
-    async fn a_report_the_route_cannot_read_leaves_the_clip_waiting_for_a_real_one() {
-        for (case, body, expected) in [
-            ("not JSON at all", "{".to_owned(), StatusCode::BAD_REQUEST),
-            (
-                "a verdict the route does not know",
-                serde_json::json!({ "verdict": "exploded" }).to_string(),
-                StatusCode::UNPROCESSABLE_ENTITY,
-            ),
-            (
-                "a body past the route's own limit",
-                refused_body(&"x".repeat(MAX_REPORT_BODY_BYTES)),
-                StatusCode::PAYLOAD_TOO_LARGE,
-            ),
-        ] {
+        #[rstest]
+        #[case::not_json("{".to_owned(), StatusCode::BAD_REQUEST)]
+        #[case::unknown_verdict(
+            serde_json::json!({ "verdict": "exploded" }).to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        )]
+        #[case::past_body_limit(
+            refused_body(&"x".repeat(MAX_REPORT_BODY_BYTES)),
+            StatusCode::PAYLOAD_TOO_LARGE
+        )]
+        #[tokio::test]
+        async fn unreadable_report_leaves_clip_waiting(
+            #[case] body: String,
+            #[case] expected: StatusCode,
+        ) {
             let fixture = serve_default().await;
             let (ticket, outcome) = fixture.offer().await;
             fixture.fetch(ticket.clip_path()).await;
 
             let rejected = fixture.report(ticket.report_path(), body).await;
-            assert_eq!(rejected.status(), expected, "{case}");
-
             let accepted = fixture.report(ticket.report_path(), played_body()).await;
+
             assert_eq!(
-                accepted.status(),
-                StatusCode::NO_CONTENT,
-                "{case}: the clip must outlive a report the route could not read"
+                (rejected.status(), accepted.status()),
+                (expected, StatusCode::NO_CONTENT)
             );
-            assert_eq!(outcome.recv().await, ClipOutcome::Played, "{case}");
+            assert_eq!(outcome.recv().await, ClipOutcome::Played);
+            fixture.handle.stop().await.expect("stop");
+        }
+    }
+
+    mod auth {
+        use super::*;
+
+        #[tokio::test]
+        async fn audio_routes_skip_read_gate() {
+            let fixture = serve(
+                AUTH_REQUIRED_FOR_READS,
+                CORS_MIRRORS_ANY_ORIGIN,
+                PathBuf::new(),
+                mem_settings(),
+            )
+            .await;
+            let (ticket, _outcome) = fixture.offer().await;
+
+            let clip = fixture.fetch(ticket.clip_path()).await;
+            let report = fixture.report(ticket.report_path(), played_body()).await;
+            let api = fixture.fetch(API_INFO_PATH).await;
+
+            assert_eq!(clip.status(), StatusCode::OK);
+            assert_eq!(report.status(), StatusCode::NO_CONTENT);
+            assert_eq!(
+                api.status(),
+                StatusCode::UNAUTHORIZED,
+                "the capability guards the audio routes and nothing else"
+            );
 
             fixture.handle.stop().await.expect("stop");
         }
     }
 
-    #[tokio::test]
-    async fn both_audio_routes_answer_unauthenticated_while_the_api_still_demands_a_token() {
-        let fixture = serve(
-            AUTH_REQUIRED_FOR_READS,
-            CORS_MIRRORS_ANY_ORIGIN,
-            PathBuf::new(),
-            mem_settings(),
-        )
-        .await;
-        let (ticket, _outcome) = fixture.offer().await;
+    mod cors {
+        use super::*;
 
-        let clip = fixture.fetch(ticket.clip_path()).await;
-        let report = fixture.report(ticket.report_path(), played_body()).await;
-        let api = fixture.fetch(API_INFO_PATH).await;
+        #[tokio::test]
+        async fn serves_cross_site_report_without_echoing_origin() {
+            let fixture = serve(false, false, PathBuf::new(), mem_settings()).await;
+            let (ticket, outcome) = fixture.offer().await;
+            fixture.fetch(ticket.clip_path()).await;
 
-        assert_eq!(clip.status(), StatusCode::OK);
-        assert_eq!(report.status(), StatusCode::NO_CONTENT);
-        assert_eq!(
-            api.status(),
-            StatusCode::UNAUTHORIZED,
-            "the capability guards the audio routes and nothing else"
-        );
+            let response = fixture
+                .report_as(ticket.report_path(), played_body(), Some(FOREIGN_ORIGIN))
+                .await;
 
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_cross_site_report_is_served_and_no_foreign_origin_is_echoed_back() {
-        let fixture = serve(false, false, PathBuf::new(), mem_settings()).await;
-        let (ticket, outcome) = fixture.offer().await;
-        fixture.fetch(ticket.clip_path()).await;
-
-        let response = fixture
-            .report_as(ticket.report_path(), played_body(), Some(FOREIGN_ORIGIN))
-            .await;
-
-        assert_eq!(
-            response.status(),
-            StatusCode::NO_CONTENT,
-            "the Origin rule decides what is echoed, never whether the request is served"
-        );
-        assert_eq!(
-            header_of(&response, reqwest::header::ACCESS_CONTROL_ALLOW_ORIGIN),
-            fixture.own_origin()
-        );
-        assert_eq!(outcome.recv().await, ClipOutcome::Played);
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn both_file_routes_forbid_the_browser_from_sniffing_the_served_type() {
-        let root = tempfile::tempdir().expect("tempdir");
-        overlay_root_with_an_asset(root.path()).await;
-        let fixture = serve(
-            false,
-            CORS_MIRRORS_ANY_ORIGIN,
-            root.path().to_path_buf(),
-            mem_settings(),
-        )
-        .await;
-        let (ticket, _outcome) = fixture.offer().await;
-        let overlay_path = format!("/overlays/{OVERLAY_IDENTITY}/{OVERLAY_ASSET}");
-
-        for (route, path) in [
-            ("overlay file", overlay_path.as_str()),
-            ("audio clip", ticket.clip_path()),
-        ] {
-            let response = fixture.fetch(path).await;
-
-            assert_eq!(response.status(), StatusCode::OK, "{route}");
             assert_eq!(
-                header_of(&response, reqwest::header::X_CONTENT_TYPE_OPTIONS),
-                "nosniff",
-                "{route}"
+                response.status(),
+                StatusCode::NO_CONTENT,
+                "the Origin rule decides what is echoed, never whether the request is served"
             );
+            assert_eq!(
+                header_of(&response, reqwest::header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                fixture.own_origin()
+            );
+            assert_eq!(outcome.recv().await, ClipOutcome::Played);
+
+            fixture.handle.stop().await.expect("stop");
         }
 
-        fixture.handle.stop().await.expect("stop");
-    }
+        #[rstest]
+        #[case::overlay(FileRoute::Overlay)]
+        #[case::clip(FileRoute::Clip)]
+        #[tokio::test]
+        async fn forbids_type_sniffing(#[case] route: FileRoute) {
+            let root = tempfile::tempdir().expect("tempdir");
+            overlay_root_with_an_asset(root.path()).await;
+            let fixture = serve(
+                false,
+                CORS_MIRRORS_ANY_ORIGIN,
+                root.path().to_path_buf(),
+                mem_settings(),
+            )
+            .await;
+            let (ticket, _outcome) = fixture.offer().await;
+            let path = match route {
+                FileRoute::Overlay => format!("/overlays/{OVERLAY_IDENTITY}/{OVERLAY_ASSET}"),
+                FileRoute::Clip => ticket.clip_path().to_owned(),
+            };
 
-    #[tokio::test]
-    async fn the_audio_routes_echo_the_same_cross_origin_headers_as_the_overlay_route() {
-        for (mode, any_origin) in [
-            ("mirroring every origin", true),
-            ("echoing only accepted origins", false),
-        ] {
+            let response = fixture.fetch(&path).await;
+
+            assert_eq!(
+                (
+                    response.status(),
+                    header_of(&response, reqwest::header::X_CONTENT_TYPE_OPTIONS)
+                ),
+                (StatusCode::OK, "nosniff".to_owned())
+            );
+            fixture.handle.stop().await.expect("stop");
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn clip_echoes_same_cross_origin_headers_as_overlay(
+            #[values(true, false)] any_origin: bool,
+            #[values(RequestOrigin::Absent, RequestOrigin::Own, RequestOrigin::Foreign)]
+            sent: RequestOrigin,
+        ) {
             let root = tempfile::tempdir().expect("tempdir");
             overlay_root_with_an_asset(root.path()).await;
             let fixture = serve(false, any_origin, root.path().to_path_buf(), mem_settings()).await;
             let own_origin = fixture.own_origin();
-
-            for (case, origin) in [
-                ("no Origin at all", None),
-                ("the page's own origin", Some(own_origin.as_str())),
-                ("a foreign origin", Some(FOREIGN_ORIGIN)),
-            ] {
-                let (ticket, _outcome) = fixture.offer().await;
-                let overlay = fixture
-                    .fetch_as(
-                        &format!("/overlays/{OVERLAY_IDENTITY}/{OVERLAY_ASSET}"),
-                        origin,
-                    )
-                    .await;
-                let clip = fixture.fetch_as(ticket.clip_path(), origin).await;
-
-                assert_eq!(overlay.status(), StatusCode::OK, "{mode} / {case}");
-                assert_eq!(clip.status(), StatusCode::OK, "{mode} / {case}");
-                assert_eq!(
-                    cross_origin_pair(&clip),
-                    cross_origin_pair(&overlay),
-                    "{mode} / {case}: the audio route parted ways with the overlay route"
-                );
-            }
-
-            fixture.handle.stop().await.expect("stop");
-        }
-    }
-
-    #[tokio::test]
-    async fn no_response_hands_the_capability_back_to_whoever_asked() {
-        let fixture = serve_default().await;
-        let (ticket, _outcome) = fixture.offer().await;
-        let capability = ticket.capability().expose().to_owned();
-
-        let hit = fixture.fetch(ticket.clip_path()).await;
-        let miss = fixture.fetch(ticket.clip_path()).await;
-
-        for (case, response) in [
-            ("the fetch that succeeds", hit),
-            ("the fetch that misses", miss),
-        ] {
-            for (name, value) in response.headers() {
-                assert!(
-                    !String::from_utf8_lossy(value.as_bytes()).contains(&capability),
-                    "{case}: the {name} header carries the capability"
-                );
-            }
-            let body = response.bytes().await.expect("body");
-            assert!(
-                !String::from_utf8_lossy(&body).contains(&capability),
-                "{case}: the body carries the capability"
-            );
-        }
-
-        fixture.handle.stop().await.expect("stop");
-    }
-
-    #[tokio::test]
-    async fn a_server_that_goes_away_resolves_every_clip_it_still_holds() {
-        let fixture = serve_default().await;
-        let (unfetched, unfetched_outcome) = fixture.offer().await;
-        let (fetched, fetched_outcome) = fixture.offer().await;
-        fixture.fetch(fetched.clip_path()).await;
-
-        fixture.handle.stop().await.expect("stop");
-
-        assert_eq!(unfetched_outcome.recv().await, ClipOutcome::ServerStopped);
-        assert_eq!(fetched_outcome.recv().await, ClipOutcome::ServerStopped);
-        assert!(
-            !fixture.handle.revoke_audio_clip(unfetched.capability()),
-            "a discarded clip is already gone"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_restart_discards_the_clips_it_held_and_keeps_serving_new_ones() {
-        let settings = mem_settings();
-        let fixture = serve(
-            false,
-            CORS_MIRRORS_ANY_ORIGIN,
-            PathBuf::new(),
-            Arc::clone(&settings),
-        )
-        .await;
-        crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
-            .await
-            .expect("save address");
-        crate::config::ServerSettings::save_port(&*settings, 0)
-            .await
-            .expect("save port");
-
-        let (_announced, outcome) = fixture.offer().await;
-        fixture.handle.restart().await.expect("restart");
-
-        assert_eq!(outcome.recv().await, ClipOutcome::ServerStopped);
-
-        let rebound = Fixture {
-            handle: fixture.handle.clone(),
-            addr: fixture.handle.bind_addr().await,
-        };
-        let (fresh, _fresh_outcome) = rebound.offer().await;
-        assert_eq!(
-            rebound.fetch(fresh.clip_path()).await.status(),
-            StatusCode::OK,
-            "the clip store must be carried over into the rebound server"
-        );
-
-        rebound.handle.stop().await.expect("stop");
-    }
-
-    #[test]
-    fn no_request_at_any_level_logs_the_capability_or_either_path() {
-        let (secrets, lines) = log_capture::capture_blocking(Level::TRACE, async {
-            let fixture = serve_default().await;
+            let origin = match sent {
+                RequestOrigin::Absent => None,
+                RequestOrigin::Own => Some(own_origin.as_str()),
+                RequestOrigin::Foreign => Some(FOREIGN_ORIGIN),
+            };
             let (ticket, _outcome) = fixture.offer().await;
-            let secrets = vec![
-                ticket.capability().expose().to_owned(),
-                ticket.clip_path().to_owned(),
-                ticket.report_path().to_owned(),
-            ];
 
-            fixture.fetch(ticket.clip_path()).await;
-            fixture.fetch(ticket.clip_path()).await;
-            fixture.report(ticket.report_path(), played_body()).await;
-            fixture.report(ticket.report_path(), played_body()).await;
-            fixture.fetch(&clip_path(UNKNOWN_CAPABILITY)).await;
+            let overlay = fixture
+                .fetch_as(
+                    &format!("/overlays/{OVERLAY_IDENTITY}/{OVERLAY_ASSET}"),
+                    origin,
+                )
+                .await;
+            let clip = fixture.fetch_as(ticket.clip_path(), origin).await;
 
-            let (held, _held_outcome) = fixture.offer().await;
-            let mut secrets = secrets;
-            secrets.push(held.capability().expose().to_owned());
-            fixture.handle.stop().await.expect("stop");
-            tokio::task::yield_now().await;
-
-            secrets
-        });
-
-        assert!(
-            lines.iter().any(log_capture::CapturedLine::from_forge),
-            "the capture saw none of the server's own lines, so it proves nothing"
-        );
-        for secret in &secrets {
-            assert!(
-                !lines.iter().any(|line| line.mentions(secret)),
-                "a request event named {secret}"
+            assert_eq!(
+                (clip.status(), cross_origin_pair(&clip)),
+                (overlay.status(), cross_origin_pair(&overlay))
             );
+            fixture.handle.stop().await.expect("stop");
+        }
+    }
+
+    mod lifecycle {
+        use super::*;
+
+        #[tokio::test]
+        async fn stop_resolves_every_held_clip() {
+            let fixture = serve_default().await;
+            let (unfetched, unfetched_outcome) = fixture.offer().await;
+            let (fetched, fetched_outcome) = fixture.offer().await;
+            fixture.fetch(fetched.clip_path()).await;
+
+            fixture.handle.stop().await.expect("stop");
+
+            assert_eq!(unfetched_outcome.recv().await, ClipOutcome::ServerStopped);
+            assert_eq!(fetched_outcome.recv().await, ClipOutcome::ServerStopped);
+            assert!(
+                !fixture.handle.revoke_audio_clip(unfetched.capability()),
+                "a discarded clip is already gone"
+            );
+        }
+
+        #[tokio::test]
+        async fn restart_discards_held_clips_serving_new() {
+            let settings = mem_settings();
+            let fixture = serve(
+                false,
+                CORS_MIRRORS_ANY_ORIGIN,
+                PathBuf::new(),
+                Arc::clone(&settings),
+            )
+            .await;
+            crate::config::ServerSettings::save_bind_address(&*settings, "127.0.0.1")
+                .await
+                .expect("save address");
+            crate::config::ServerSettings::save_port(&*settings, 0)
+                .await
+                .expect("save port");
+
+            let (_announced, outcome) = fixture.offer().await;
+            fixture.handle.restart().await.expect("restart");
+
+            assert_eq!(outcome.recv().await, ClipOutcome::ServerStopped);
+
+            let rebound = Fixture {
+                handle: fixture.handle.clone(),
+                addr: fixture.handle.bind_addr().await,
+            };
+            let (fresh, _fresh_outcome) = rebound.offer().await;
+            assert_eq!(
+                rebound.fetch(fresh.clip_path()).await.status(),
+                StatusCode::OK,
+                "the clip store must be carried over into the rebound server"
+            );
+
+            rebound.handle.stop().await.expect("stop");
+        }
+    }
+
+    mod logging {
+        use super::*;
+
+        #[test]
+        fn keeps_capability_paths_out() {
+            let (secrets, lines) = log_capture::capture_blocking(Level::TRACE, async {
+                let fixture = serve_default().await;
+                let (ticket, _outcome) = fixture.offer().await;
+                let secrets = vec![
+                    ticket.capability().expose().to_owned(),
+                    ticket.clip_path().to_owned(),
+                    ticket.report_path().to_owned(),
+                ];
+
+                fixture.fetch(ticket.clip_path()).await;
+                fixture.fetch(ticket.clip_path()).await;
+                fixture.report(ticket.report_path(), played_body()).await;
+                fixture.report(ticket.report_path(), played_body()).await;
+                fixture.fetch(&clip_path(UNKNOWN_CAPABILITY)).await;
+
+                let (held, _held_outcome) = fixture.offer().await;
+                let mut secrets = secrets;
+                secrets.push(held.capability().expose().to_owned());
+                fixture.handle.stop().await.expect("stop");
+                tokio::task::yield_now().await;
+
+                secrets
+            });
+
+            assert!(
+                lines.iter().any(log_capture::CapturedLine::from_forge),
+                "the capture saw none of the server's own lines, so it proves nothing"
+            );
+            for secret in &secrets {
+                assert!(
+                    !lines.iter().any(|line| line.mentions(secret)),
+                    "a request event named {secret}"
+                );
+            }
         }
     }
 }

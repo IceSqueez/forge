@@ -83,7 +83,10 @@ impl RunState {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+    use Step::{Claim, ReportRunning, ReportStopped, Stop};
 
     const RUNNING: bool = true;
     const STOPPED: bool = false;
@@ -111,49 +114,26 @@ mod tests {
         *rx.borrow()
     }
 
-    #[test]
-    fn only_the_newest_claim_may_move_the_run_state() {
-        use Step::{Claim, ReportRunning, ReportStopped, Stop};
-
-        for (case, initial, script, expected) in [
-            (
-                "the newest claim reports running",
-                STOPPED,
-                &[Claim, ReportRunning(0)][..],
-                RUNNING,
-            ),
-            (
-                "the newest claim reports stopped",
-                RUNNING,
-                &[Claim, ReportStopped(0)][..],
-                STOPPED,
-            ),
-            (
-                "a superseded claim cannot report stopped",
-                RUNNING,
-                &[Claim, ReportRunning(0), Claim, ReportStopped(0)][..],
-                RUNNING,
-            ),
-            (
-                "a superseded claim cannot report running",
-                STOPPED,
-                &[Claim, Claim, ReportRunning(0)][..],
-                STOPPED,
-            ),
-            (
-                "an explicit stop supersedes the claim that was live when it ran",
-                RUNNING,
-                &[Claim, ReportRunning(0), Stop, ReportRunning(0)][..],
-                STOPPED,
-            ),
-            (
-                "a claim taken after a stop reports again",
-                RUNNING,
-                &[Claim, Stop, Claim, ReportRunning(1)][..],
-                RUNNING,
-            ),
-        ] {
-            assert_eq!(replay(initial, script), expected, "{case}");
-        }
+    #[rstest]
+    #[case::newest_claim_reports_running(STOPPED, &[Claim, ReportRunning(0)], RUNNING)]
+    #[case::newest_claim_reports_stopped(RUNNING, &[Claim, ReportStopped(0)], STOPPED)]
+    #[case::superseded_claim_cannot_report_stopped(
+        RUNNING,
+        &[Claim, ReportRunning(0), Claim, ReportStopped(0)],
+        RUNNING
+    )]
+    #[case::superseded_claim_cannot_report_running(STOPPED, &[Claim, Claim, ReportRunning(0)], STOPPED)]
+    #[case::stop_supersedes_live_claim(
+        RUNNING,
+        &[Claim, ReportRunning(0), Stop, ReportRunning(0)],
+        STOPPED
+    )]
+    #[case::claim_after_stop_reports(RUNNING, &[Claim, Stop, Claim, ReportRunning(1)], RUNNING)]
+    fn only_newest_claim_moves_run_state(
+        #[case] initial: bool,
+        #[case] script: &[Step],
+        #[case] expected: bool,
+    ) {
+        assert_eq!(replay(initial, script), expected);
     }
 }

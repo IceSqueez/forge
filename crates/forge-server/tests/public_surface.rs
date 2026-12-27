@@ -12,6 +12,7 @@ use forge_storage::{
 use forge_types::OverlayCredential;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::StatusCode;
+use rstest::rstest;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tokio_tungstenite::tungstenite::Message;
@@ -144,122 +145,127 @@ async fn ask(socket: &mut Socket, request: Value) -> Value {
     .unwrap()
 }
 
-#[tokio::test]
-async fn an_overlay_page_is_served_under_the_overlay_token() {
-    let server = running().await;
+mod overlay_page {
+    use super::*;
 
-    let response = reqwest::get(server.overlay_url(PAGE_NAME).await)
+    #[tokio::test]
+    async fn served_under_overlay_token() {
+        let server = running().await;
+
+        let response = reqwest::get(server.overlay_url(PAGE_NAME).await)
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), PAGE_BODY);
+        server.handle.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refused_without_token() {
+        let server = running().await;
+
+        let response = reqwest::get(format!(
+            "http://{}/{OVERLAY_ROUTE}/not-the-token/{PAGE_NAME}",
+            server.addr
+        ))
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.text().await.unwrap(), PAGE_BODY);
-    server.handle.stop().await.unwrap();
+        assert_ne!(response.status(), StatusCode::OK);
+        assert_ne!(response.text().await.unwrap(), PAGE_BODY);
+        server.handle.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn socket_authenticates_by_credential() {
+        let server = running_with_one_overlay().await;
+
+        let answer = server
+            .ws_answer(json!({
+                "id": REQUEST_ID,
+                "request": "auth",
+                "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+            }))
+            .await;
+
+        assert_eq!(answer["status"], "ok");
+        server.handle.stop().await.unwrap();
+    }
 }
 
-#[tokio::test]
-async fn an_overlay_page_is_refused_without_the_token() {
-    let server = running().await;
+mod websocket {
+    use super::*;
 
-    let response = reqwest::get(format!(
-        "http://{}/{OVERLAY_ROUTE}/not-the-token/{PAGE_NAME}",
-        server.addr
-    ))
-    .await
-    .unwrap();
+    #[tokio::test]
+    async fn answers_authenticated_request() {
+        let server = running().await;
+        let mut socket = server.ws_socket().await;
+        let auth = ask(&mut socket, server.bearer_auth_request().await).await;
+        assert_eq!(auth["status"], "ok");
 
-    assert_ne!(response.status(), StatusCode::OK);
-    assert_ne!(response.text().await.unwrap(), PAGE_BODY);
-    server.handle.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_websocket_client_is_answered_under_its_request_id() {
-    let server = running().await;
-    let mut socket = server.ws_socket().await;
-    let auth = ask(&mut socket, server.bearer_auth_request().await).await;
-    assert_eq!(auth["status"], "ok");
-
-    let answer = ask(
-        &mut socket,
-        json!({ "id": REQUEST_ID, "request": "getInfo" }),
-    )
-    .await;
-
-    assert_eq!(answer["status"], "ok");
-    server.handle.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_websocket_mutation_without_authentication_is_refused() {
-    let server = running().await;
-
-    let answer = server
-        .ws_answer(json!({
-            "id": REQUEST_ID,
-            "request": "setGlobal",
-            "name": "score",
-            "value": 1,
-        }))
+        let answer = ask(
+            &mut socket,
+            json!({ "id": REQUEST_ID, "request": "getInfo" }),
+        )
         .await;
 
-    assert_eq!(answer["status"], "error");
-    assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
-    server.handle.stop().await.unwrap();
+        assert_eq!(answer["status"], "ok");
+        server.handle.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refuses_anonymous_mutation() {
+        let server = running().await;
+
+        let answer = server
+            .ws_answer(json!({
+                "id": REQUEST_ID,
+                "request": "setGlobal",
+                "name": "score",
+                "value": 1,
+            }))
+            .await;
+
+        assert_eq!(answer["status"], "error");
+        assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
+        server.handle.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refuses_anonymous_subscribe() {
+        let server = running().await;
+
+        let answer = server
+            .ws_answer(json!({
+                "id": REQUEST_ID,
+                "request": "subscribe",
+                "events": [{ "type": "chat.message" }],
+            }))
+            .await;
+
+        assert_eq!(answer["status"], "error");
+        assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
+        server.handle.stop().await.unwrap();
+    }
 }
 
-#[tokio::test]
-async fn a_default_loopback_server_refuses_an_anonymous_api_read() {
-    let server = running().await;
+mod api {
+    use super::*;
 
-    let status = server.api_get_status("/api/v1/globals", None).await;
+    #[rstest]
+    #[case::anonymous_refused(false, StatusCode::UNAUTHORIZED)]
+    #[case::bearer_served(true, StatusCode::OK)]
+    #[tokio::test]
+    async fn default_server_read(#[case] with_bearer: bool, #[case] expected: StatusCode) {
+        let server = running().await;
+        let bearer = server.handle.bearer_token().await;
 
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    server.handle.stop().await.unwrap();
-}
+        let status = server
+            .api_get_status("/api/v1/globals", with_bearer.then(|| bearer.expose()))
+            .await;
 
-#[tokio::test]
-async fn a_default_loopback_server_serves_an_api_read_under_the_bearer() {
-    let server = running().await;
-    let bearer = server.handle.bearer_token().await;
-
-    let status = server
-        .api_get_status("/api/v1/globals", Some(bearer.expose()))
-        .await;
-
-    assert_eq!(status, StatusCode::OK);
-    server.handle.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_default_loopback_server_refuses_an_anonymous_websocket_subscribe() {
-    let server = running().await;
-
-    let answer = server
-        .ws_answer(json!({
-            "id": REQUEST_ID,
-            "request": "subscribe",
-            "events": [{ "type": "chat.message" }],
-        }))
-        .await;
-
-    assert_eq!(answer["status"], "error");
-    assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
-    server.handle.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn an_overlay_page_authenticates_its_socket_by_credential_on_a_default_server() {
-    let server = running_with_one_overlay().await;
-
-    let answer = server
-        .ws_answer(json!({
-            "id": REQUEST_ID,
-            "request": "auth",
-            "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
-        }))
-        .await;
-
-    assert_eq!(answer["status"], "ok");
-    server.handle.stop().await.unwrap();
+        assert_eq!(status, expected);
+        server.handle.stop().await.unwrap();
+    }
 }

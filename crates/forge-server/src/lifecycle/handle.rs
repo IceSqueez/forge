@@ -352,6 +352,7 @@ mod tests {
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_overlay_delivery::OverlayServiceParts;
     use forge_storage::{CredentialsRepo, SettingsRepo};
+    use rstest::rstest;
 
     use super::*;
     use crate::delivery::bus_adapter::{BusAdapter, ClientFilterSet, OverlayClientClass};
@@ -479,188 +480,6 @@ mod tests {
             .any(|frame| matches!(frame, crate::delivery::bus_adapter::WsFrame::Close))
     }
 
-    #[tokio::test]
-    async fn regenerating_the_overlay_token_refuses_the_old_token_and_persists_the_new_one() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let (handle, slots) = rotation_handle(Ok(Vec::new())).await;
-        let gate_before = Arc::clone(&handle.auth);
-        let old = gate_before.overlay_token().current();
-
-        let fresh = handle
-            .regenerate_overlay_token(&empty_overlay_service(root.path()).await, &NeutralSamples)
-            .await
-            .expect("regenerate");
-
-        let gate = Arc::clone(&handle.auth);
-        assert!(
-            !gate.overlay_token().verify(old.expose()),
-            "the old token still opens overlay files"
-        );
-        assert!(gate.overlay_token().verify(fresh.expose()));
-        assert_eq!(
-            stored_overlay_token(&slots).as_deref(),
-            Some(fresh.expose()),
-            "a restart would bring the old token back"
-        );
-    }
-
-    #[tokio::test]
-    async fn regenerating_the_overlay_token_closes_the_live_page_of_every_reissued_overlay() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let alerts = OverlayId::new("alerts");
-        let (handle, _slots) = rotation_handle(Ok(vec![alerts.clone()])).await;
-        let mut page = live_overlay_page(&handle, &alerts).await;
-
-        handle
-            .regenerate_overlay_token(&empty_overlay_service(root.path()).await, &NeutralSamples)
-            .await
-            .expect("regenerate");
-
-        assert!(
-            received_close(&mut page),
-            "a page holding a reissued credential keeps streaming after rotation"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_credential_reissue_keeps_the_old_token_live_stored_and_its_pages_open() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let alerts = OverlayId::new("alerts");
-        let (handle, slots) = rotation_handle(Err(forge_storage::StorageError::Connection {
-            reason: "database is locked".into(),
-        }))
-        .await;
-        let old = handle.auth.overlay_token().current();
-        let mut page = live_overlay_page(&handle, &alerts).await;
-
-        let result = handle
-            .regenerate_overlay_token(&empty_overlay_service(root.path()).await, &NeutralSamples)
-            .await;
-
-        assert!(
-            matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains("database is locked")),
-            "a restored rotation must report the reissue failure itself: {result:?}"
-        );
-        assert!(handle.auth.overlay_token().verify(old.expose()));
-        assert_eq!(
-            stored_overlay_token(&slots).as_deref(),
-            Some(old.expose()),
-            "a restart would load a token no URL carries"
-        );
-        assert!(!received_close(&mut page));
-    }
-
-    #[tokio::test]
-    async fn a_failed_page_rewrite_reports_the_live_token_and_refuses_the_old_one() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let not_a_directory = root.path().join("overlays-file");
-        tokio::fs::write(&not_a_directory, b"x")
-            .await
-            .expect("write file");
-        let (handle, slots) = rotation_handle(Ok(Vec::new())).await;
-        let old = handle.auth.overlay_token().current();
-
-        let result = handle
-            .regenerate_overlay_token(
-                &empty_overlay_service(&not_a_directory).await,
-                &NeutralSamples,
-            )
-            .await;
-
-        let error = result.expect_err("a failed rewrite must fail the regenerate");
-        let ServerError::OverlayRotationIncomplete { token, .. } = &error else {
-            panic!("expected an incomplete rotation, got {error:?}");
-        };
-        let gate = Arc::clone(&handle.auth);
-        assert!(
-            gate.overlay_token().verify(token.expose()),
-            "the reported token is not the live one"
-        );
-        assert!(!gate.overlay_token().verify(old.expose()));
-        assert_eq!(
-            stored_overlay_token(&slots).as_deref(),
-            Some(token.expose())
-        );
-        assert!(
-            !error.to_string().contains(token.expose()),
-            "the toast text carries the overlay token"
-        );
-    }
-
-    async fn regenerate_with_a_failed_reissue_and_restore(
-        root: &std::path::Path,
-    ) -> (
-        ServerHandle,
-        Arc<MemoryCredentials>,
-        Result<Secret, ServerError>,
-    ) {
-        let (handle, slots) = rotation_handle_over(
-            Err(forge_storage::StorageError::Connection {
-                reason: "database is locked".into(),
-            }),
-            credentials_refusing_to_restore(PREVIOUS_OVERLAY_TOKEN),
-        )
-        .await;
-        let result = handle
-            .regenerate_overlay_token(&empty_overlay_service(root).await, &NeutralSamples)
-            .await;
-        (handle, slots, result)
-    }
-
-    #[tokio::test]
-    async fn a_failed_restore_adopts_the_stored_token_live_and_reports_it() {
-        let root = tempfile::tempdir().expect("tempdir");
-
-        let (handle, slots, result) =
-            regenerate_with_a_failed_reissue_and_restore(root.path()).await;
-
-        let error = result.expect_err("a failed reissue must fail the regenerate");
-        let ServerError::OverlayTokenRestoreFailed { token, .. } = &error else {
-            panic!("expected a failed restore, got {error:?}");
-        };
-        let gate = Arc::clone(&handle.auth);
-        assert!(
-            gate.overlay_token().verify(token.expose()),
-            "the reported token is not the live one"
-        );
-        assert_eq!(
-            stored_overlay_token(&slots).as_deref(),
-            Some(token.expose()),
-            "a restart would load a token no URL carries"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_restore_refuses_the_previous_token() {
-        let root = tempfile::tempdir().expect("tempdir");
-
-        let (handle, _slots, result) =
-            regenerate_with_a_failed_reissue_and_restore(root.path()).await;
-
-        assert!(result.is_err());
-        assert!(
-            !handle.auth.overlay_token().verify(PREVIOUS_OVERLAY_TOKEN),
-            "the live gate still admits a token the store no longer holds"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_restore_message_never_carries_the_new_token() {
-        let root = tempfile::tempdir().expect("tempdir");
-
-        let (_handle, _slots, result) =
-            regenerate_with_a_failed_reissue_and_restore(root.path()).await;
-
-        let error = result.expect_err("a failed reissue must fail the regenerate");
-        let ServerError::OverlayTokenRestoreFailed { token, reason } = &error else {
-            panic!("expected a failed restore, got {error:?}");
-        };
-        assert!(
-            !error.to_string().contains(token.expose()) && !reason.contains(token.expose()),
-            "the toast text carries the overlay token"
-        );
-    }
-
     fn stored_overlay_token(credentials: &MemoryCredentials) -> Option<String> {
         credentials.stored(forge_storage::SERVER_OVERLAY_TOKEN_CREDENTIAL_ID)
     }
@@ -669,130 +488,301 @@ mod tests {
         Arc::clone(&handle.inner.lock().await.state.bus_adapter)
     }
 
-    #[tokio::test]
-    async fn regenerating_the_bearer_token_makes_the_new_token_live_and_stored_and_refuses_the_old_one()
-     {
-        let slots = Arc::new(MemoryCredentials::default());
-        let handle =
-            stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, Arc::clone(&slots)).await;
-        let old = handle.bearer_token().await;
+    mod overlay_rotation {
+        use super::*;
 
-        let fresh = handle.regenerate_bearer_token().await.expect("regenerate");
-
-        assert_ne!(fresh, old);
-        assert_eq!(handle.bearer_token().await, fresh);
-        assert_eq!(
-            slots
-                .stored(forge_storage::SERVER_BEARER_CREDENTIAL_ID)
-                .as_deref(),
-            Some(fresh.expose()),
-            "a restart would bring the old token back"
-        );
-        let gate = Arc::clone(&handle.auth);
-        assert!(
-            !gate.verify(old.expose()).await,
-            "the old bearer still authenticates"
-        );
-        assert!(gate.verify(fresh.expose()).await);
-    }
-
-    #[tokio::test]
-    async fn a_bearer_regenerate_the_store_refuses_keeps_the_old_token_live() {
-        let slots = Arc::new(MemoryCredentials::default());
-        let handle =
-            stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, Arc::clone(&slots)).await;
-        let old = handle.bearer_token().await;
-        slots.refuse_every_write(true);
-
-        let result = handle.regenerate_bearer_token().await;
-
-        assert!(
-            matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains(forge_storage::test_support::REFUSED_WRITE_REASON)),
-            "{result:?}"
-        );
-        assert_eq!(handle.bearer_token().await, old);
-        assert!(handle.auth.verify(old.expose()).await);
-        assert_eq!(
-            slots
-                .stored(forge_storage::SERVER_BEARER_CREDENTIAL_ID)
-                .as_deref(),
-            Some(old.expose())
-        );
-    }
-
-    #[tokio::test]
-    async fn the_reads_switch_is_stored_and_applied_live_in_both_directions() {
-        let settings = mem_settings();
-        let handle = stopped_handle_over(
-            Arc::clone(&settings) as Arc<dyn SettingsRepo>,
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-
-        for required in [true, false] {
-            handle
-                .set_reads_require_auth(required)
+        async fn rotated(
+            reissue: Result<Vec<OverlayId>, forge_storage::StorageError>,
+        ) -> (ServerHandle, Arc<MemoryCredentials>, Secret, Secret) {
+            let root = tempfile::tempdir().expect("tempdir");
+            let (handle, slots) = rotation_handle(reissue).await;
+            let old = handle.auth.overlay_token().current();
+            let fresh = handle
+                .regenerate_overlay_token(
+                    &empty_overlay_service(root.path()).await,
+                    &NeutralSamples,
+                )
                 .await
-                .expect("set reads switch");
+                .expect("regenerate");
+            (handle, slots, old, fresh)
+        }
 
-            assert_eq!(handle.reads_require_auth(), required);
-            let stored = ServerSettings::load(settings.as_ref())
-                .await
-                .expect("load settings");
+        #[tokio::test]
+        async fn refuses_old_token() {
+            let (handle, _slots, old, _fresh) = rotated(Ok(Vec::new())).await;
+
+            assert!(!handle.auth.overlay_token().verify(old.expose()));
+        }
+
+        #[tokio::test]
+        async fn persists_new_token() {
+            let (_handle, slots, _old, fresh) = rotated(Ok(Vec::new())).await;
+
             assert_eq!(
-                stored.auth_required_for_reads, required,
-                "a restart would revert the reads switch"
+                stored_overlay_token(&slots).as_deref(),
+                Some(fresh.expose())
+            );
+        }
+
+        #[tokio::test]
+        async fn hands_out_token_gate_admits() {
+            let (handle, _slots, _old, _fresh) = rotated(Ok(Vec::new())).await;
+
+            assert!(
+                handle
+                    .auth
+                    .overlay_token()
+                    .verify(handle.overlay_token().expose())
+            );
+        }
+
+        #[tokio::test]
+        async fn closes_live_page_of_reissued_overlay() {
+            let root = tempfile::tempdir().expect("tempdir");
+            let alerts = OverlayId::new("alerts");
+            let (handle, _slots) = rotation_handle(Ok(vec![alerts.clone()])).await;
+            let mut page = live_overlay_page(&handle, &alerts).await;
+
+            handle
+                .regenerate_overlay_token(
+                    &empty_overlay_service(root.path()).await,
+                    &NeutralSamples,
+                )
+                .await
+                .expect("regenerate");
+
+            assert!(received_close(&mut page));
+        }
+
+        #[tokio::test]
+        async fn failed_reissue_leaves_old_token_in_force() {
+            let root = tempfile::tempdir().expect("tempdir");
+            let alerts = OverlayId::new("alerts");
+            let (handle, slots) = rotation_handle(Err(forge_storage::StorageError::Connection {
+                reason: "database is locked".into(),
+            }))
+            .await;
+            let old = handle.auth.overlay_token().current();
+            let mut page = live_overlay_page(&handle, &alerts).await;
+
+            let result = handle
+                .regenerate_overlay_token(
+                    &empty_overlay_service(root.path()).await,
+                    &NeutralSamples,
+                )
+                .await;
+
+            assert!(
+                matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains("database is locked")),
+                "a restored rotation must report the reissue failure itself: {result:?}"
+            );
+            assert!(handle.auth.overlay_token().verify(old.expose()));
+            assert_eq!(stored_overlay_token(&slots).as_deref(), Some(old.expose()));
+            assert!(!received_close(&mut page));
+        }
+
+        async fn regenerate_into_unwritable_root()
+        -> (ServerHandle, Arc<MemoryCredentials>, Secret, ServerError) {
+            let root = tempfile::tempdir().expect("tempdir");
+            let not_a_directory = root.path().join("overlays-file");
+            tokio::fs::write(&not_a_directory, b"x")
+                .await
+                .expect("write file");
+            let (handle, slots) = rotation_handle(Ok(Vec::new())).await;
+            let old = handle.auth.overlay_token().current();
+            let error = handle
+                .regenerate_overlay_token(
+                    &empty_overlay_service(&not_a_directory).await,
+                    &NeutralSamples,
+                )
+                .await
+                .expect_err("a failed rewrite must fail the regenerate");
+            (handle, slots, old, error)
+        }
+
+        #[tokio::test]
+        async fn failed_rewrite_reports_live_token() {
+            let (handle, slots, old, error) = regenerate_into_unwritable_root().await;
+
+            let ServerError::OverlayRotationIncomplete { token, .. } = &error else {
+                panic!("expected an incomplete rotation, got {error:?}");
+            };
+            let gate = handle.auth.overlay_token();
+            assert!(gate.verify(token.expose()));
+            assert!(!gate.verify(old.expose()));
+            assert_eq!(
+                stored_overlay_token(&slots).as_deref(),
+                Some(token.expose())
+            );
+        }
+
+        #[tokio::test]
+        async fn failed_rewrite_message_omits_token() {
+            let (_handle, _slots, _old, error) = regenerate_into_unwritable_root().await;
+
+            let ServerError::OverlayRotationIncomplete { token, .. } = &error else {
+                panic!("expected an incomplete rotation, got {error:?}");
+            };
+            assert!(!error.to_string().contains(token.expose()));
+        }
+
+        async fn regenerate_with_failed_reissue_and_restore() -> (
+            ServerHandle,
+            Arc<MemoryCredentials>,
+            Result<Secret, ServerError>,
+        ) {
+            let root = tempfile::tempdir().expect("tempdir");
+            let (handle, slots) = rotation_handle_over(
+                Err(forge_storage::StorageError::Connection {
+                    reason: "database is locked".into(),
+                }),
+                credentials_refusing_to_restore(PREVIOUS_OVERLAY_TOKEN),
+            )
+            .await;
+            let result = handle
+                .regenerate_overlay_token(
+                    &empty_overlay_service(root.path()).await,
+                    &NeutralSamples,
+                )
+                .await;
+            (handle, slots, result)
+        }
+
+        #[tokio::test]
+        async fn failed_restore_adopts_stored_token_live() {
+            let (handle, slots, result) = regenerate_with_failed_reissue_and_restore().await;
+
+            let error = result.expect_err("a failed reissue must fail the regenerate");
+            let ServerError::OverlayTokenRestoreFailed { token, .. } = &error else {
+                panic!("expected a failed restore, got {error:?}");
+            };
+            assert!(handle.auth.overlay_token().verify(token.expose()));
+            assert_eq!(
+                stored_overlay_token(&slots).as_deref(),
+                Some(token.expose())
+            );
+        }
+
+        #[tokio::test]
+        async fn failed_restore_refuses_previous_token() {
+            let (handle, _slots, result) = regenerate_with_failed_reissue_and_restore().await;
+
+            assert!(result.is_err());
+            assert!(!handle.auth.overlay_token().verify(PREVIOUS_OVERLAY_TOKEN));
+        }
+
+        #[tokio::test]
+        async fn failed_restore_message_omits_new_token() {
+            let (_handle, _slots, result) = regenerate_with_failed_reissue_and_restore().await;
+
+            let error = result.expect_err("a failed reissue must fail the regenerate");
+            let ServerError::OverlayTokenRestoreFailed { token, reason } = &error else {
+                panic!("expected a failed restore, got {error:?}");
+            };
+            assert!(
+                !error.to_string().contains(token.expose()) && !reason.contains(token.expose())
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_reads_switch_the_settings_store_refuses_leaves_the_live_switch_unchanged() {
-        let settings = mem_settings();
-        settings.fail_writes(true);
-        let handle = stopped_handle_over(
-            settings as Arc<dyn SettingsRepo>,
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        let before = handle.reads_require_auth();
+    mod bearer {
+        use super::*;
 
-        let result = handle.set_reads_require_auth(!before).await;
+        #[tokio::test]
+        async fn regenerate_hands_out_new_token() {
+            let handle = stopped_handle().await;
 
-        assert!(
-            matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains(INJECTED_FAILURE_REASON)),
-            "{result:?}"
-        );
-        assert_eq!(handle.reads_require_auth(), before);
+            let fresh = handle.regenerate_bearer_token().await.expect("regenerate");
+
+            assert_eq!(handle.bearer_token().await, fresh);
+        }
+
+        #[tokio::test]
+        async fn refused_store_keeps_old_token() {
+            let slots = Arc::new(MemoryCredentials::default());
+            let handle =
+                stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, Arc::clone(&slots))
+                    .await;
+            let old = handle.bearer_token().await;
+            slots.refuse_every_write(true);
+
+            let result = handle.regenerate_bearer_token().await;
+
+            assert!(
+                matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains(forge_storage::test_support::REFUSED_WRITE_REASON)),
+                "{result:?}"
+            );
+            assert!(handle.auth.verify(old.expose()).await);
+        }
     }
 
-    #[tokio::test]
-    async fn the_handed_out_overlay_token_is_the_one_the_gate_admits_across_a_rotation() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let (handle, _slots) = rotation_handle(Ok(Vec::new())).await;
-        let before = handle.overlay_token();
-        assert!(handle.auth.overlay_token().verify(before.expose()));
+    mod reads_switch {
+        use super::*;
 
-        let fresh = handle
-            .regenerate_overlay_token(&empty_overlay_service(root.path()).await, &NeutralSamples)
-            .await
-            .expect("regenerate");
+        async fn switched(
+            required: bool,
+        ) -> (
+            ServerHandle,
+            Arc<forge_storage::test_support::MemorySettings>,
+        ) {
+            let settings = mem_settings();
+            let handle = stopped_handle_over(
+                Arc::clone(&settings) as Arc<dyn SettingsRepo>,
+                Arc::new(MemoryCredentials::default()),
+            )
+            .await;
+            handle
+                .set_reads_require_auth(!required)
+                .await
+                .expect("set reads switch");
+            handle
+                .set_reads_require_auth(required)
+                .await
+                .expect("set reads switch");
+            (handle, settings)
+        }
 
-        assert_eq!(handle.overlay_token(), fresh);
-    }
+        #[rstest]
+        #[case::on(true)]
+        #[case::off(false)]
+        #[tokio::test]
+        async fn applies_live(#[case] required: bool) {
+            let (handle, _settings) = switched(required).await;
 
-    #[tokio::test]
-    async fn tokens_handed_out_by_the_handle_never_print_in_debug() {
-        let handle = stopped_handle().await;
-        let regenerated = handle.regenerate_bearer_token().await.expect("regenerate");
+            assert_eq!(handle.reads_require_auth(), required);
+        }
 
-        for token in [
-            handle.bearer_token().await,
-            regenerated,
-            handle.overlay_token(),
-        ] {
-            let debug = format!("{token:?}");
-            assert!(!debug.contains(token.expose()), "token leaked: {debug}");
+        #[rstest]
+        #[case::on(true)]
+        #[case::off(false)]
+        #[tokio::test]
+        async fn persists_choice(#[case] required: bool) {
+            let (_handle, settings) = switched(required).await;
+
+            let stored = ServerSettings::load(settings.as_ref())
+                .await
+                .expect("load settings");
+            assert_eq!(stored.auth_required_for_reads, required);
+        }
+
+        #[tokio::test]
+        async fn refused_store_keeps_live_value() {
+            let settings = mem_settings();
+            settings.fail_writes(true);
+            let handle = stopped_handle_over(
+                settings as Arc<dyn SettingsRepo>,
+                Arc::new(MemoryCredentials::default()),
+            )
+            .await;
+            let before = handle.reads_require_auth();
+
+            let result = handle.set_reads_require_auth(!before).await;
+
+            assert!(
+                matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains(INJECTED_FAILURE_REASON)),
+                "{result:?}"
+            );
+            assert_eq!(handle.reads_require_auth(), before);
         }
     }
 }

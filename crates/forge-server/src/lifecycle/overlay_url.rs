@@ -39,69 +39,57 @@ pub fn overlay_file_url(origin: &str, token: &str, file_name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const ROUTABLE_HOST: &str = "192.168.1.5";
 
-    #[test]
-    fn overlay_origin_substitutes_the_routable_host_for_a_wildcard_bind_only() {
-        for (bind, routable_host, expected) in [
-            (
-                "0.0.0.0:9515",
-                Some(ROUTABLE_HOST),
-                "http://192.168.1.5:9515",
-            ),
-            ("[::]:9515", Some(ROUTABLE_HOST), "http://192.168.1.5:9515"),
-            ("0.0.0.0:9515", None, "http://127.0.0.1:9515"),
-            ("[::]:9515", None, "http://127.0.0.1:9515"),
-            (
-                "192.168.1.9:9515",
-                Some(ROUTABLE_HOST),
-                "http://192.168.1.9:9515",
-            ),
-            (
-                "127.0.0.1:9515",
-                Some(ROUTABLE_HOST),
-                "http://127.0.0.1:9515",
-            ),
-            ("[::1]:9515", Some(ROUTABLE_HOST), "http://[::1]:9515"),
-        ] {
-            assert_eq!(
-                overlay_origin(bind.parse().unwrap(), routable_host),
-                expected,
-                "bind {bind} with routable host {routable_host:?}"
-            );
-        }
+    #[rstest]
+    #[case::ipv4_wildcard("0.0.0.0:9515", Some(ROUTABLE_HOST), "http://192.168.1.5:9515")]
+    #[case::ipv6_wildcard("[::]:9515", Some(ROUTABLE_HOST), "http://192.168.1.5:9515")]
+    #[case::ipv4_wildcard_no_route("0.0.0.0:9515", None, "http://127.0.0.1:9515")]
+    #[case::ipv6_wildcard_no_route("[::]:9515", None, "http://127.0.0.1:9515")]
+    #[case::lan_bind("192.168.1.9:9515", Some(ROUTABLE_HOST), "http://192.168.1.9:9515")]
+    #[case::loopback("127.0.0.1:9515", Some(ROUTABLE_HOST), "http://127.0.0.1:9515")]
+    #[case::ipv6_loopback("[::1]:9515", Some(ROUTABLE_HOST), "http://[::1]:9515")]
+    fn origin_substitutes_routable_host_for_wildcard_bind_only(
+        #[case] bind: &str,
+        #[case] routable_host: Option<&str>,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(
+            overlay_origin(bind.parse().unwrap(), routable_host),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::loopback("127.0.0.1:9515")]
+    #[case::lan("192.168.1.9:9515")]
+    #[case::ipv6_loopback("[::1]:9515")]
+    #[case::nonzero("0.0.0.1:9515")]
+    fn routable_host_is_none_for_dialable_bind(#[case] bind: &str) {
+        assert!(resolve_routable_host(bind.parse().unwrap()).is_none());
     }
 
     #[test]
-    fn resolve_routable_host_declines_a_bind_that_already_names_a_dialable_host() {
-        for bind in [
-            "127.0.0.1:9515",
-            "192.168.1.9:9515",
-            "[::1]:9515",
-            "0.0.0.1:9515",
-        ] {
-            assert!(
-                resolve_routable_host(bind.parse().unwrap()).is_none(),
-                "bind {bind}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_page_url_trails_a_slash_under_the_same_route_a_file_url_serves_without_one() {
+    fn page_url_trails_slash() {
         let origin = overlay_origin("0.0.0.0:9515".parse().unwrap(), Some(ROUTABLE_HOST));
 
         assert_eq!(
             overlay_page_url(&origin, "fgo_t", "alerts"),
-            "http://192.168.1.5:9515/overlays/fgo_t/alerts/",
-            "without the trailing slash a browser source requests a file, not the entry document"
+            "http://192.168.1.5:9515/overlays/fgo_t/alerts/"
         );
+    }
+
+    #[test]
+    fn file_url_has_no_trailing_slash() {
+        let origin = overlay_origin("0.0.0.0:9515".parse().unwrap(), Some(ROUTABLE_HOST));
+
         assert_eq!(
             overlay_file_url(&origin, "fgo_t", "alerts.html"),
-            "http://192.168.1.5:9515/overlays/fgo_t/alerts.html",
-            "a trailing slash on a file would redirect a browser source to a directory listing"
+            "http://192.168.1.5:9515/overlays/fgo_t/alerts.html"
         );
     }
 }

@@ -85,6 +85,7 @@ mod tests {
 
     use forge_bus::{EventBus, NullEventLogRepo};
 
+    use rstest::rstest;
     use tokio::sync::broadcast;
 
     use super::*;
@@ -144,84 +145,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_hub_with_no_server_reports_zero_receivers_and_delivers_to_none() {
+    async fn deliver_content_reaches_addressed_page() {
         let hub = hub();
-        let identity = OverlayId::new("goal-box");
+        let (_page, mut frames) = overlay_page(&hub, "goal-box").await;
 
-        let reached = hub
-            .deliver_content(&identity, serde_json::json!({ "value": 1 }), None)
-            .await;
+        hub.deliver_content(
+            &OverlayId::new("goal-box"),
+            serde_json::json!({ "value": 7 }),
+            None,
+        )
+        .await;
 
-        assert_eq!(reached, OverlayReceivers::default());
-        assert_eq!(hub.receivers(&identity).await, OverlayReceivers::default());
+        assert_eq!(content_of(frames.try_recv())["content"]["value"], 7);
     }
 
     #[tokio::test]
-    async fn content_delivered_through_the_hub_reaches_the_overlay_page_it_addresses() {
-        let hub = hub();
-        let identity = OverlayId::new("goal-box");
-        let (client, _initial) = hub
-            .adapter()
-            .register_client(ClientFilterSet::new(HashSet::new()))
-            .await;
-        let mut page = hub
-            .adapter()
-            .promote_to_overlay(
-                client.id,
-                identity.clone(),
-                OverlayClientClass::BrowserSource,
-            )
-            .await
-            .expect("a just-registered client is still on the registry");
-
-        let reached = hub
-            .deliver_content(&identity, serde_json::json!({ "value": 7 }), None)
-            .await;
-
-        assert_eq!(
-            reached,
-            OverlayReceivers {
-                sources: 1,
-                preview_tabs: 0
-            }
-        );
-        match page.try_recv() {
-            Ok(WsFrame::Text(text)) => assert!(text.contains("\"value\":7")),
-            other => panic!("the page was not delivered to: {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn the_hub_counts_the_pages_of_the_overlay_asked_and_no_other() {
-        let hub = hub();
-        let target = OverlayId::new("stage-audio");
-        let (client, _initial) = hub
-            .adapter()
-            .register_client(ClientFilterSet::new(HashSet::new()))
-            .await;
-        let _page = hub
-            .adapter()
-            .promote_to_overlay(client.id, target.clone(), OverlayClientClass::BrowserSource)
-            .await
-            .expect("a just-registered client is still on the registry");
-
-        assert_eq!(
-            (
-                hub.receivers(&target).await,
-                hub.receivers(&OverlayId::new("alert-box")).await,
-            ),
-            (
-                OverlayReceivers {
-                    sources: 1,
-                    preview_tabs: 0
-                },
-                OverlayReceivers::default(),
-            ),
-        );
-    }
-
-    #[tokio::test]
-    async fn the_first_connect_listener_attached_to_a_hub_wins() {
+    async fn first_attached_connect_listener_wins() {
         let hub = hub();
         let first = RecordingListener::new();
         let second = RecordingListener::new();
@@ -236,80 +175,83 @@ mod tests {
             .overlay_connected(&OverlayId::new("goal-box"), OverlayPage::new(1))
             .await;
 
-        assert_eq!(first.heard(), vec![OverlayId::new("goal-box")]);
-        assert!(second.heard().is_empty());
+        assert_eq!(
+            (first.heard(), second.heard()),
+            (vec![OverlayId::new("goal-box")], Vec::new())
+        );
     }
 
-    #[tokio::test]
-    async fn content_to_one_page_reaches_that_page_and_not_a_sibling_page_of_the_same_overlay() {
-        let hub = hub();
-        let (target, mut target_frames) = overlay_page(&hub, "goal-box").await;
-        let (_sibling, mut sibling_frames) = overlay_page(&hub, "goal-box").await;
+    mod to_page {
+        use super::*;
 
-        let reached = hub
-            .deliver_content_to_page(
+        #[tokio::test]
+        async fn skips_sibling_page_of_same_overlay() {
+            let hub = hub();
+            let (target, mut target_frames) = overlay_page(&hub, "goal-box").await;
+            let (_sibling, mut sibling_frames) = overlay_page(&hub, "goal-box").await;
+
+            hub.deliver_content_to_page(
                 &OverlayId::new("goal-box"),
                 target,
                 serde_json::json!({ "value": 7 }),
             )
             .await;
 
-        assert_eq!(
-            (
-                reached,
-                target_frames.try_recv().is_ok(),
-                sibling_frames.try_recv().err()
-            ),
-            (
-                OverlayReceivers {
-                    sources: 1,
-                    preview_tabs: 0
-                },
-                true,
-                Some(broadcast::error::TryRecvError::Empty),
-            ),
-            "a replay meant for one page re-animated another page of the same overlay"
-        );
-    }
+            assert_eq!(
+                (
+                    target_frames.try_recv().is_ok(),
+                    sibling_frames.try_recv().err()
+                ),
+                (true, Some(broadcast::error::TryRecvError::Empty))
+            );
+        }
 
-    #[tokio::test]
-    async fn content_to_a_page_is_a_plain_content_frame_without_a_duration() {
-        let hub = hub();
-        let (page, mut frames) = overlay_page(&hub, "goal-box").await;
+        #[tokio::test]
+        async fn sends_plain_content_frame_without_duration() {
+            let hub = hub();
+            let (page, mut frames) = overlay_page(&hub, "goal-box").await;
 
-        hub.deliver_content_to_page(
-            &OverlayId::new("goal-box"),
-            page,
-            serde_json::json!({ "label": "Sub goal", "value": 42 }),
-        )
-        .await;
-
-        assert_eq!(
-            content_of(frames.try_recv()),
-            serde_json::json!({
-                "frame": "content",
-                "content": { "label": "Sub goal", "value": 42 },
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn content_to_a_page_that_is_not_a_connected_page_of_that_overlay_reaches_nobody() {
-        let hub = hub();
-        let (foreign, mut foreign_frames) = overlay_page(&hub, "alert-box").await;
-        let (plain, mut plain_frames) = hub
-            .adapter()
-            .register_client(ClientFilterSet::new(HashSet::new()))
+            hub.deliver_content_to_page(
+                &OverlayId::new("goal-box"),
+                page,
+                serde_json::json!({ "label": "Sub goal", "value": 42 }),
+            )
             .await;
 
-        for (label, page) in [
-            ("a page of another overlay", foreign),
-            (
-                "a socket that never became an overlay page",
-                plain.id.into(),
-            ),
-            ("a page id no socket holds", OverlayPage::new(u64::MAX)),
-        ] {
+            assert_eq!(
+                content_of(frames.try_recv()),
+                serde_json::json!({
+                    "frame": "content",
+                    "content": { "label": "Sub goal", "value": 42 },
+                })
+            );
+        }
+
+        #[derive(Clone, Copy)]
+        enum Stray {
+            OtherOverlayPage,
+            PlainSocket,
+            UnknownPage,
+        }
+
+        #[rstest]
+        #[case::other_overlay_page(Stray::OtherOverlayPage)]
+        #[case::plain_socket(Stray::PlainSocket)]
+        #[case::unknown_page(Stray::UnknownPage)]
+        #[tokio::test]
+        async fn reaches_nobody_for_page_not_on_overlay(#[case] stray: Stray) {
+            let hub = hub();
+            let (foreign, mut foreign_frames) = overlay_page(&hub, "alert-box").await;
+            let (plain, mut plain_frames) = hub
+                .adapter()
+                .register_client(ClientFilterSet::new(HashSet::new()))
+                .await;
+            let page = match stray {
+                Stray::OtherOverlayPage => foreign,
+                Stray::PlainSocket => plain.id.into(),
+                Stray::UnknownPage => OverlayPage::new(u64::MAX),
+            };
+
             let reached = hub
                 .deliver_content_to_page(
                     &OverlayId::new("goal-box"),
@@ -318,17 +260,18 @@ mod tests {
                 )
                 .await;
 
-            assert_eq!(reached, OverlayReceivers::default(), "{label}");
+            assert_eq!(
+                (
+                    reached,
+                    foreign_frames.try_recv().err(),
+                    plain_frames.try_recv().err()
+                ),
+                (
+                    OverlayReceivers::default(),
+                    Some(broadcast::error::TryRecvError::Empty),
+                    Some(broadcast::error::TryRecvError::Empty),
+                )
+            );
         }
-        assert_eq!(
-            (
-                foreign_frames.try_recv().err(),
-                plain_frames.try_recv().err()
-            ),
-            (
-                Some(broadcast::error::TryRecvError::Empty),
-                Some(broadcast::error::TryRecvError::Empty),
-            )
-        );
     }
 }

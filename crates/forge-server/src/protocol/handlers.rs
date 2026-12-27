@@ -433,27 +433,45 @@ mod tests {
         event
     }
 
-    #[test]
-    fn a_viewer_counts_as_active_up_to_the_window_edge_and_not_past_it() {
-        let events = [
-            chat_at("on_the_edge", now() - WINDOW),
-            chat_at("just_expired", now() - WINDOW - Duration::seconds(1)),
-        ];
+    mod active_viewers {
+        use super::*;
 
-        let viewers = active_viewers(&events, now());
+        #[test]
+        fn counts_viewer_up_to_window_edge_only() {
+            let events = [
+                chat_at("on_the_edge", now() - WINDOW),
+                chat_at("just_expired", now() - WINDOW - Duration::seconds(1)),
+            ];
 
-        let ids: Vec<&str> = viewers.iter().filter_map(|v| v["id"].as_str()).collect();
-        assert_eq!(ids, ["on_the_edge"]);
+            let viewers = active_viewers(&events, now());
+
+            let ids: Vec<&str> = viewers.iter().filter_map(|v| v["id"].as_str()).collect();
+            assert_eq!(ids, ["on_the_edge"]);
+        }
     }
 
-    #[test]
-    fn a_global_row_carries_the_timestamp_only_when_one_is_given() {
-        let stamped = global_wire_row(&Variant::Int(5), Some(OffsetDateTime::UNIX_EPOCH));
-        assert_eq!(stamped["value"], 5);
-        assert_eq!(stamped["type"], "int");
-        assert_eq!(stamped["last_modified"], "1970-01-01T00:00:00Z");
+    mod global_wire_row {
+        use super::*;
 
-        let bare = global_wire_row(&Variant::Int(5), None);
-        assert!(!bare.contains_key("last_modified"));
+        #[test]
+        fn carries_given_timestamp() {
+            let stamped = global_wire_row(&Variant::Int(5), Some(OffsetDateTime::UNIX_EPOCH));
+
+            assert_eq!(
+                serde_json::Value::Object(stamped),
+                serde_json::json!({
+                    "value": 5,
+                    "type": "int",
+                    "last_modified": "1970-01-01T00:00:00Z",
+                })
+            );
+        }
+
+        #[test]
+        fn omits_timestamp_when_absent() {
+            let bare = global_wire_row(&Variant::Int(5), None);
+
+            assert!(!bare.contains_key("last_modified"));
+        }
     }
 }

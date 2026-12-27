@@ -781,6 +781,89 @@ mod forget {
     }
 }
 
+mod rejected_field {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    enum Attempt {
+        Test,
+        Connect,
+    }
+
+    fn start(cx: &mut TestAppContext, mounted: &Mounted, attempt: Attempt) {
+        mounted.page.update(cx, |page, cx| match attempt {
+            Attempt::Test => page.on_test(cx),
+            Attempt::Connect => page.on_submit(cx),
+        });
+        settle(cx, &mounted.rt);
+    }
+
+    fn marked(cx: &mut TestAppContext, mounted: &Mounted) -> Option<String> {
+        mounted
+            .page
+            .read_with(cx, |page, _| page.rejected_field().map(str::to_owned))
+    }
+
+    fn rejected_by(cx: &mut TestAppContext, setup: ScriptedSetup, attempt: Attempt) -> Mounted {
+        let mounted = mounted(cx, setup);
+        start(cx, &mounted, attempt);
+        mounted
+    }
+
+    fn connect_rejecting_host() -> ScriptedSetup {
+        ScriptedSetup::declaring(endpoint_declaration()).commits([failed_on(Some(HOST))])
+    }
+
+    #[rstest]
+    #[case::by_probe(with_probe_failing_on(Some(HOST)), Attempt::Test)]
+    #[case::by_commit(connect_rejecting_host(), Attempt::Connect)]
+    fn failure_marks_named_field(#[case] setup: ScriptedSetup, #[case] attempt: Attempt) {
+        let mut cx = TestAppContext::single();
+
+        let mounted = rejected_by(&mut cx, setup, attempt);
+
+        assert_eq!(marked(&mut cx, &mounted).as_deref(), Some(HOST));
+    }
+
+    #[gpui::test]
+    fn editing_marked_field_clears_mark(cx: &mut TestAppContext) {
+        let mounted = rejected_by(cx, with_probe_failing_on(Some(HOST)), Attempt::Test);
+
+        typed(cx, &mounted, HOST, "studio.lan");
+
+        assert_eq!(marked(cx, &mounted), None);
+    }
+
+    #[gpui::test]
+    fn editing_other_field_keeps_mark(cx: &mut TestAppContext) {
+        let mounted = rejected_by(cx, with_probe_failing_on(Some(HOST)), Attempt::Test);
+
+        typed(cx, &mounted, PORT, "4455");
+
+        assert_eq!(marked(cx, &mounted).as_deref(), Some(HOST));
+    }
+
+    #[rstest]
+    #[case::test_after_failed_connect(connect_rejecting_host(), Attempt::Connect, Attempt::Test)]
+    #[case::connect_after_failed_test(
+        with_probe_failing_on(Some(HOST)),
+        Attempt::Test,
+        Attempt::Connect
+    )]
+    fn new_attempt_clears_mark(
+        #[case] setup: ScriptedSetup,
+        #[case] failing: Attempt,
+        #[case] next: Attempt,
+    ) {
+        let mut cx = TestAppContext::single();
+        let mounted = rejected_by(&mut cx, setup, failing);
+
+        start(&mut cx, &mounted, next);
+
+        assert_eq!(marked(&mut cx, &mounted), None);
+    }
+}
+
 mod stored_read_back {
     use super::*;
 

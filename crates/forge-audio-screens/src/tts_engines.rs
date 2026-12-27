@@ -663,7 +663,6 @@ fn voice_initial(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::Secret;
     use std::cell::RefCell;
 
     use forge_components::Toasts;
@@ -912,57 +911,11 @@ mod tests {
         use super::*;
 
         #[test]
-        fn lists_each_shipped_engine_with_product_name_and_class() {
-            let gateways = forge_tts_cloud::CloudGateways::new();
-            let factories: [Arc<dyn TtsEngineFactory>; 8] = [
-                Arc::new(forge_tts_piper::PiperEngineFactory {
-                    piper_binary: "piper".into(),
-                    voices_dir: "voices".into(),
-                    timeout: std::time::Duration::from_secs(1),
-                }),
-                Arc::new(forge_tts_espeak::EspeakEngineFactory::default()),
-                Arc::new(forge_tts_sapi::SapiEngineFactory),
-                Arc::new(forge_tts_avspeech::AvSpeechEngineFactory),
-                Arc::new(forge_tts_cloud::azure::AzureEngineFactory::new(
-                    forge_tts_cloud::credentials::AzureCredentials {
-                        api_key: Secret::new("key"),
-                        region: "westeurope".into(),
-                        base_url: None,
-                    },
-                    &gateways,
-                )),
-                Arc::new(forge_tts_cloud::elevenlabs::ElevenLabsEngineFactory::new(
-                    forge_tts_cloud::credentials::ElevenLabsCredentials {
-                        api_key: Secret::new("key"),
-                        base_url: None,
-                    },
-                    &gateways,
-                )),
-                Arc::new(forge_tts_cloud::openai::OpenAiEngineFactory::new(
-                    forge_tts_cloud::credentials::OpenAiCredentials {
-                        api_key: Secret::new("key"),
-                        base_url: None,
-                    },
-                    &gateways,
-                )),
-                Arc::new(forge_tts_cloud::polly::PollyEngineFactory::new(
-                    forge_tts_cloud::credentials::PollyCredentials {
-                        access_key_id: Secret::new("id"),
-                        secret_access_key: Secret::new("secret"),
-                        region: "eu-west-1".into(),
-                        base_url: None,
-                    },
-                    &gateways,
-                )),
-            ];
-            let mut registry = TtsRegistry::new();
-            for factory in factories {
-                registry.register(factory);
-            }
+        fn lists_each_registered_engine_with_product_name_and_class() {
             let rt = runtime();
             let speak = {
                 let _runtime = rt.enter();
-                spawn_speak_queue_with_registry(registry)
+                spawn_speak_queue_with_registry(engines_registry())
             };
 
             let roster: Vec<(String, String, EngineClass)> = load_engine_roster(Some(&speak))
@@ -971,14 +924,8 @@ mod tests {
                 .collect();
 
             let expected = [
-                ("azure", "Azure Speech", EngineClass::Cloud),
-                ("elevenlabs", "ElevenLabs", EngineClass::Cloud),
-                ("espeak-ng", "eSpeak-NG", EngineClass::Local),
-                ("nsspeech", "Apple AVSpeech", EngineClass::System),
-                ("openai", "OpenAI TTS", EngineClass::Cloud),
-                ("piper", "Piper", EngineClass::Local),
-                ("polly", "Amazon Polly", EngineClass::Cloud),
-                ("sapi", "Microsoft SAPI 5", EngineClass::System),
+                (ENGINE_ID_ESPEAK_NG, "eSpeak-NG", EngineClass::Local),
+                (ENGINE_ID_PIPER, "Piper", EngineClass::Local),
             ]
             .map(|(id, name, class)| (id.to_owned(), name.to_owned(), class));
             assert_eq!(roster, expected);

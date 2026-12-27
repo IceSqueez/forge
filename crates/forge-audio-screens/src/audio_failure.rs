@@ -25,3 +25,27 @@ pub(crate) fn filter_mapping_failure(error: FilterMappingError) -> RepoFailure {
         error,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_speak_queue::FilterMappingError;
+    use forge_storage::Language;
+    use forge_tts_pipeline::CompiledPattern;
+
+    use super::filter_mapping_failure;
+    use crate::test_support::install_language;
+
+    #[test]
+    fn rejected_skip_regex_shows_its_pattern_beside_message() {
+        install_language(Language::En);
+        let error = FilterMappingError::InvalidSkipRegex {
+            index: 3,
+            pattern: "broken(".to_owned(),
+            source: CompiledPattern::new("broken(").unwrap_err(),
+        };
+
+        let failure = filter_mapping_failure(error);
+
+        assert!(failure.text().contains("broken("), "{}", failure.text());
+    }
+}

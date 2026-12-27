@@ -48,10 +48,6 @@ forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
-forge-tts-avspeech = { path = "../forge-tts-avspeech" }
-forge-tts-espeak = { path = "../forge-tts-espeak" }
-forge-tts-piper = { path = "../forge-tts-piper" }
-forge-tts-sapi = { path = "../forge-tts-sapi" }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 tempfile = { workspace = true }

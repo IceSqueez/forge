@@ -1,7 +1,6 @@
 use std::fmt;
 
 use forge_audio::AudioError;
-use forge_discord::DiscordError;
 use forge_engine::EngineError;
 use forge_hotkey::HotkeyError;
 use forge_overlay::OverlayError;
@@ -19,7 +18,6 @@ use crate::app::i18n::install_language;
 use forge_audio_screens::audio_failure;
 use forge_audio_screens::test_support::{speak_failure, tts_failure};
 use forge_automation_data::test_support::{script_catalog_failure, script_failure};
-use forge_integration_screens::test_support::discord_failure;
 use forge_maintenance::{transfer_failure, update_failure};
 use forge_overlay_designer::test_support::overlay_failure;
 use forge_run_kit::engine_failure;
@@ -223,7 +221,7 @@ fn a_borrowed_overlay_error_reads_as_a_rejected_value() {
 #[test]
 fn a_failure_the_user_can_act_on_shows_its_detail_beside_the_message() {
     install_language(Language::En);
-    let cases: [(RepoFailure, &str); 6] = [
+    let cases: [(RepoFailure, &str); 5] = [
         (
             script_failure(&ScriptError::Compile {
                 reason: "unexpected token".to_owned(),
@@ -243,12 +241,6 @@ fn a_failure_the_user_can_act_on_shows_its_detail_beside_the_message() {
         (
             audio_failure(AudioError::Host("alsa busy".to_owned())),
             "alsa busy",
-        ),
-        (
-            discord_failure(DiscordError::WebhookNotFound {
-                name: "alerts".to_owned(),
-            }),
-            "alerts",
         ),
         (
             RepoFailure::shown(

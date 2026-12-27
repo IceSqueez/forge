@@ -201,6 +201,7 @@ mod tests {
 
     use super::*;
     use forge_types::Variant;
+    use rstest::rstest;
 
     fn config(pairs: &[(&str, Variant)]) -> SubActionConfig {
         pairs
@@ -218,46 +219,35 @@ mod tests {
         read_config(&targeted, &ArgStack::new()).map(|read| read.duration_ms)
     }
 
-    #[test]
-    fn an_override_duration_inside_the_slider_range_becomes_milliseconds() {
-        for (held, expected) in [
-            (
-                Variant::Int(DURATION_MIN_SECS),
-                DURATION_MIN_SECS as u64 * 1_000,
-            ),
-            (Variant::Int(5), 5_000),
-            (
-                Variant::Int(DURATION_MAX_SECS),
-                DURATION_MAX_SECS as u64 * 1_000,
-            ),
-            (Variant::String("5".to_owned()), 5_000),
-        ] {
-            let cfg = config(&[(DURATION_KEY, held.clone())]);
-            assert_eq!(override_ms(&cfg), Ok(Some(expected)), "{held:?}");
+    mod override_ms {
+        use super::*;
+
+        #[rstest]
+        #[case::min(Variant::Int(DURATION_MIN_SECS), DURATION_MIN_SECS as u64 * 1_000)]
+        #[case::mid(Variant::Int(5), 5_000)]
+        #[case::max(Variant::Int(DURATION_MAX_SECS), DURATION_MAX_SECS as u64 * 1_000)]
+        #[case::numeric_string(Variant::String("5".to_owned()), 5_000)]
+        fn converts_in_range_seconds_to_milliseconds(#[case] held: Variant, #[case] expected: u64) {
+            let cfg = config(&[(DURATION_KEY, held)]);
+
+            assert_eq!(override_ms(&cfg), Ok(Some(expected)));
         }
-    }
 
-    #[test]
-    fn an_unset_override_leaves_the_overlay_its_own_duration() {
-        for cfg in [
-            SubActionConfig::new(),
-            config(&[(DURATION_KEY, Variant::String(String::new()))]),
-        ] {
-            assert_eq!(override_ms(&cfg), Ok(None), "{cfg:?}");
+        #[rstest]
+        #[case::missing(SubActionConfig::new())]
+        #[case::empty_string(config(&[(DURATION_KEY, Variant::String(String::new()))]))]
+        #[case::switched_off_by_older_editor(config(&[(DURATION_KEY, Variant::Bool(false))]))]
+        fn returns_none_when_unset(#[case] cfg: SubActionConfig) {
+            assert_eq!(override_ms(&cfg), Ok(None));
         }
-    }
 
-    #[test]
-    fn an_override_switched_off_by_an_older_editor_leaves_the_overlay_its_own_duration() {
-        let cfg = config(&[(DURATION_KEY, Variant::Bool(false))]);
-
-        assert_eq!(override_ms(&cfg), Ok(None));
-    }
-
-    #[test]
-    fn an_override_duration_outside_the_slider_range_is_a_config_problem() {
-        for held in [DURATION_MIN_SECS - 1, DURATION_MAX_SECS + 1, i64::MAX] {
+        #[rstest]
+        #[case::below_min(DURATION_MIN_SECS - 1)]
+        #[case::above_max(DURATION_MAX_SECS + 1)]
+        #[case::i64_max(i64::MAX)]
+        fn rejects_out_of_range(#[case] held: i64) {
             let cfg = config(&[(DURATION_KEY, Variant::Int(held))]);
+
             assert_eq!(
                 override_ms(&cfg).unwrap_err(),
                 ConfigProblem::field(
@@ -266,33 +256,40 @@ mod tests {
                         DURATION_MIN_SECS,
                         DURATION_MAX_SECS
                     ))
-                ),
-                "{held}"
+                )
             );
         }
     }
 
-    #[test]
-    fn the_runners_own_fields_are_never_offered_to_the_overlay_as_content() {
-        let cfg = config(&[
-            (OVERLAY_TARGET_KEY, Variant::String("goal-box".to_owned())),
-            (DURATION_KEY, Variant::Int(5)),
-            (WAIT_KEY, Variant::Bool(true)),
-            ("value", Variant::String("42".to_owned())),
-            ("target", Variant::Int(100)),
-        ]);
+    mod supplied_content {
+        use super::*;
 
-        let supplied = supplied_content(&cfg);
+        fn step_config() -> SubActionConfig {
+            config(&[
+                (OVERLAY_TARGET_KEY, Variant::String("goal-box".to_owned())),
+                (DURATION_KEY, Variant::Int(5)),
+                (WAIT_KEY, Variant::Bool(true)),
+                ("value", Variant::String("42".to_owned())),
+                ("target", Variant::Int(100)),
+            ])
+        }
 
-        assert_eq!(
-            supplied.keys().cloned().collect::<BTreeSet<String>>(),
-            BTreeSet::from(["value".to_owned(), "target".to_owned()]),
-            "the step's own selector or timer reached the overlay as a content field"
-        );
-        assert_eq!(
-            supplied.get("target"),
-            Some(&Variant::Int(100)),
-            "a content candidate must reach the funnel with the value the step holds"
-        );
+        #[test]
+        fn excludes_runner_fields() {
+            let supplied = supplied_content(&step_config());
+
+            assert_eq!(
+                supplied.keys().cloned().collect::<BTreeSet<String>>(),
+                BTreeSet::from(["value".to_owned(), "target".to_owned()]),
+                "the step's own selector or timer reached the overlay as a content field"
+            );
+        }
+
+        #[test]
+        fn keeps_content_value_step_holds() {
+            let supplied = supplied_content(&step_config());
+
+            assert_eq!(supplied.get("target"), Some(&Variant::Int(100)));
+        }
     }
 }

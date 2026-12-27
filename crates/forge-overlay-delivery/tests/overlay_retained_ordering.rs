@@ -1,20 +1,18 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-use crate::common;
+mod support;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_overlay_delivery::{
-    OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle,
-    OverlayServiceParts,
+    OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers, OverlaySendOptions,
+    OverlayServiceHandle, OverlayServiceParts,
 };
 use forge_storage::test_support::MemorySettings;
-use forge_storage::{
-    MockOverlayRepo, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, SettingsRepo,
-};
+use forge_storage::{MockOverlayRepo, OverlayConfig, OverlayId, OverlayRepo, SettingsRepo};
 use forge_types::{ArgStack, Variant};
 use tokio::sync::Notify;
 
@@ -113,10 +111,30 @@ impl Harness {
                     &id,
                     &content,
                     &ArgStack::new(),
-                    forge_overlay_delivery::OverlaySendOptions::default(),
+                    OverlaySendOptions::default(),
                 )
                 .await
                 .expect("a bound overlay accepts content");
+        })
+    }
+
+    async fn deliver_within_bound(
+        &self,
+        id: &OverlayId,
+        value: &str,
+    ) -> Result<(), tokio::time::error::Elapsed> {
+        tokio::time::timeout(
+            WAIT_BOUND,
+            self.service.send_to(
+                id,
+                &content(value),
+                &ArgStack::new(),
+                OverlaySendOptions::default(),
+            ),
+        )
+        .await
+        .map(|sent| {
+            sent.expect("a bound overlay accepts content");
         })
     }
 
@@ -134,14 +152,10 @@ fn content(value: &str) -> OverlayConfig {
     ])
 }
 
-fn definition(id: &str, kind_id: &str) -> OverlayDefinition {
-    common::overlay_definition(id, id, kind_id, OverlayConfig::new())
-}
-
 fn harness(overlays: &[(&str, &str)]) -> Harness {
-    let definitions: Vec<OverlayDefinition> = overlays
+    let definitions: Vec<_> = overlays
         .iter()
-        .map(|(id, kind_id)| definition(id, kind_id))
+        .map(|(id, kind_id)| support::overlay_definition(id, kind_id, OverlayConfig::new()))
         .collect();
     let retained: RetainedStore = Arc::default();
 
@@ -158,9 +172,6 @@ fn harness(overlays: &[(&str, &str)]) -> Harness {
     repo.expect_get_retained_content()
         .returning(move |id| Ok(reads.lock().unwrap().get(id).cloned()));
 
-    let mut kinds = OverlayKindRegistry::new();
-    register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
-
     let sink = Arc::new(GatedSink {
         held: HELD.to_owned(),
         entered: Notify::new(),
@@ -173,7 +184,7 @@ fn harness(overlays: &[(&str, &str)]) -> Harness {
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
-        kinds: Arc::new(kinds),
+        kinds: support::builtin_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -196,8 +207,7 @@ async fn settle() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn concurrent_pushes_to_a_replace_overlay_leave_the_retained_content_equal_to_the_last_frame_shown()
- {
+async fn concurrent_pushes_leave_retained_content_equal_to_last_frame_shown() {
     let harness = harness(&[("goal-box", GOAL_KIND)]);
     let goal = OverlayId::new("goal-box");
 
@@ -218,7 +228,7 @@ async fn concurrent_pushes_to_a_replace_overlay_leave_the_retained_content_equal
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_replay_racing_a_push_never_leaves_the_page_on_the_older_content() {
+async fn replay_racing_push_leaves_page_on_newer_content() {
     let harness = harness(&[("goal-box", GOAL_KIND)]);
     let goal = OverlayId::new("goal-box");
     harness
@@ -248,22 +258,13 @@ async fn a_replay_racing_a_push_never_leaves_the_page_on_the_older_content() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_push_held_on_one_overlay_does_not_hold_up_a_push_to_another() {
+async fn push_held_on_one_overlay_leaves_another_overlay_free() {
     let harness = harness(&[("goal-a", GOAL_KIND), ("goal-b", GOAL_KIND)]);
     let (held, other) = (OverlayId::new("goal-a"), OverlayId::new("goal-b"));
 
     let first = harness.deliver(&held, HELD);
     harness.wait_until_held().await;
-    let delivered = tokio::time::timeout(
-        WAIT_BOUND,
-        harness.service.send_to(
-            &other,
-            &content("free"),
-            &ArgStack::new(),
-            forge_overlay_delivery::OverlaySendOptions::default(),
-        ),
-    )
-    .await;
+    let delivered = harness.deliver_within_bound(&other, "free").await;
     harness.sink.release.notify_one();
     first.await.unwrap();
 
@@ -274,22 +275,13 @@ async fn a_push_held_on_one_overlay_does_not_hold_up_a_push_to_another() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pushes_to_an_overlay_that_retains_nothing_are_not_serialised() {
+async fn pushes_to_overlay_retaining_nothing_are_not_serialised() {
     let harness = harness(&[("sub-alert", ALERT_KIND)]);
     let alert = OverlayId::new("sub-alert");
 
     let first = harness.deliver(&alert, HELD);
     harness.wait_until_held().await;
-    let delivered = tokio::time::timeout(
-        WAIT_BOUND,
-        harness.service.send_to(
-            &alert,
-            &content("free"),
-            &ArgStack::new(),
-            forge_overlay_delivery::OverlaySendOptions::default(),
-        ),
-    )
-    .await;
+    let delivered = harness.deliver_within_bound(&alert, "free").await;
     harness.sink.release.notify_one();
     first.await.unwrap();
 

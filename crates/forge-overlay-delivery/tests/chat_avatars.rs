@@ -10,6 +10,7 @@ use forge_overlay_delivery::{
 };
 use forge_platform_core::{AvatarLookup, ViewerAvatarSource};
 use forge_types::PlatformId;
+use rstest::rstest;
 use tokio::sync::Notify;
 
 const IMAGE_BASE: &str = "https://static-cdn.jtvnw.net/jtv_user_pictures/";
@@ -135,177 +136,6 @@ async fn drain(avatars: &ChatAvatars, platform: PlatformId) -> Vec<Vec<RowAvatar
     batches
 }
 
-#[tokio::test]
-async fn an_answered_image_is_filled_and_remembered() {
-    let url = image_of("42");
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Images).with_image("42", &url));
-    avatars.ask(twitch("42"));
-
-    let fills = avatars.resolve_batch(PlatformId::Twitch).await;
-
-    assert_eq!(
-        fills,
-        Some(vec![RowAvatar {
-            slot: twitch("42"),
-            url: url.clone(),
-        }])
-    );
-    assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Image(url));
-}
-
-#[tokio::test]
-async fn only_the_first_ask_while_nothing_drains_starts_a_drain() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Images));
-
-    let first = avatars.ask(twitch("1"));
-    let second = avatars.ask(twitch("2"));
-    drain(&avatars, PlatformId::Twitch).await;
-    let after_drain = avatars.ask(twitch("3"));
-
-    assert_eq!((first, second, after_drain), (true, false, true));
-}
-
-#[tokio::test]
-async fn asking_for_the_same_viewer_twice_looks_them_up_once() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images));
-
-    avatars.ask(twitch("42"));
-    avatars.ask(twitch("42"));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    assert_eq!(source.asked(), vec![vec!["42".to_owned()]]);
-}
-
-#[tokio::test]
-async fn a_viewer_asked_again_while_their_lookup_is_in_flight_is_not_queued_twice() {
-    let gate = Arc::new(Notify::new());
-    let (avatars, source) =
-        with_twitch(FakeSource::new(100, Answer::Images).gated(Arc::clone(&gate)));
-    avatars.ask(twitch("42"));
-    let in_flight = {
-        let avatars = avatars.clone();
-        tokio::spawn(async move { avatars.resolve_batch(PlatformId::Twitch).await })
-    };
-    source.entered.notified().await;
-
-    avatars.ask(twitch("42"));
-    gate.notify_one();
-    in_flight.await.unwrap();
-
-    assert_eq!(avatars.resolve_batch(PlatformId::Twitch).await, None);
-    assert_eq!(source.asked().len(), 1);
-}
-
-#[tokio::test]
-async fn the_waiting_queue_holds_its_capacity_and_drops_the_viewer_past_it() {
-    let (avatars, source) = with_twitch(FakeSource::new(usize::MAX, Answer::Images));
-    let past_cap = format!("{WAITING_AVATARS_CAPACITY:05}");
-
-    for index in 0..WAITING_AVATARS_CAPACITY {
-        avatars.ask(twitch(&format!("{index:05}")));
-    }
-    avatars.ask(twitch(&past_cap));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    let asked = source.asked().concat();
-    assert_eq!(asked.len(), WAITING_AVATARS_CAPACITY);
-    assert!(!asked.contains(&past_cap));
-}
-
-#[tokio::test]
-async fn a_full_queue_on_one_platform_does_not_refuse_another_platform() {
-    let (avatars, _) = with_twitch(FakeSource::new(usize::MAX, Answer::Images));
-    for index in 0..=WAITING_AVATARS_CAPACITY {
-        avatars.ask(twitch(&index.to_string()));
-    }
-
-    assert!(
-        avatars.ask(kick("7")),
-        "a full Twitch queue refused a Kick viewer"
-    );
-}
-
-#[tokio::test]
-async fn each_lookup_asks_no_more_viewers_than_the_source_takes_at_once() {
-    let (avatars, source) = with_twitch(FakeSource::new(2, Answer::Images));
-    for user_id in ["1", "2", "3", "4", "5"] {
-        avatars.ask(twitch(user_id));
-    }
-
-    drain(&avatars, PlatformId::Twitch).await;
-
-    let sizes: Vec<usize> = source.asked().iter().map(Vec::len).collect();
-    assert_eq!(sizes, vec![2, 2, 1]);
-}
-
-#[tokio::test]
-async fn a_viewer_answered_without_a_usable_image_is_remembered_as_having_none() {
-    for (answered, case) in [
-        (None, "no image"),
-        (Some("http://evil.example/x.png"), "an off-host image"),
-    ] {
-        let mut source = FakeSource::new(100, Answer::Images);
-        if let Some(url) = answered {
-            source = source.with_image("42", url);
-        }
-        let (avatars, _) = with_twitch(source);
-        avatars.ask(twitch("42"));
-
-        let fills = avatars.resolve_batch(PlatformId::Twitch).await;
-
-        assert_eq!(fills, Some(Vec::new()), "{case} was pushed to the page");
-        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::NoImage, "{case}");
-    }
-}
-
-#[tokio::test]
-async fn an_unavailable_answer_is_not_remembered() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
-    avatars.ask(twitch("42"));
-
-    avatars.resolve_batch(PlatformId::Twitch).await;
-
-    assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
-}
-
-#[tokio::test]
-async fn an_unavailable_answer_refuses_new_asks_for_that_platform() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Unavailable));
-    avatars.ask(twitch("42"));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    let started = avatars.ask(twitch("43"));
-    let later = avatars.resolve_batch(PlatformId::Twitch).await;
-
-    assert!(!started);
-    assert_eq!(later, None, "a paused platform still queued a viewer");
-    assert_eq!(source.asked().len(), 1);
-}
-
-#[tokio::test]
-async fn an_unavailable_platform_does_not_pause_another_platform() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
-    avatars.ask(twitch("42"));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    assert!(avatars.ask(kick("7")));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_source_that_never_answers_is_treated_as_unavailable() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Hangs));
-    avatars.ask(twitch("42"));
-
-    let fills = avatars.resolve_batch(PlatformId::Twitch).await;
-
-    assert_eq!(fills, Some(Vec::new()));
-    assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
-    assert!(
-        !avatars.ask(twitch("43")),
-        "a hung source did not pause lookups"
-    );
-}
-
 fn remember_viewers(avatars: &ChatAvatars, count: usize) {
     for index in 0..count {
         assert!(matches!(
@@ -315,183 +145,446 @@ fn remember_viewers(avatars: &ChatAvatars, count: usize) {
     }
 }
 
-#[tokio::test]
-async fn the_remembered_avatars_keep_the_oldest_viewer_at_capacity() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
-    remember_viewers(&avatars, KNOWN_AVATARS_CAPACITY);
-    source.remembering.store(false, Ordering::SeqCst);
-
-    assert_eq!(
-        avatars.known(&twitch("0")),
-        KnownAvatar::Image(image_of("0"))
-    );
-}
-
-#[tokio::test]
-async fn one_viewer_past_capacity_evicts_only_the_oldest_remembered_avatar() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
-    remember_viewers(&avatars, KNOWN_AVATARS_CAPACITY + 1);
-    source.remembering.store(false, Ordering::SeqCst);
-
-    assert_eq!(avatars.known(&twitch("0")), KnownAvatar::Unknown);
-    assert_eq!(
-        avatars.known(&twitch("1")),
-        KnownAvatar::Image(image_of("1"))
-    );
-}
-
-#[tokio::test]
-async fn an_avatar_the_source_already_remembers_fills_inline_without_a_lookup() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
-
-    let known = avatars.known(&twitch("42"));
-
-    assert_eq!(known, KnownAvatar::Image(image_of("42")));
-    assert!(source.asked().is_empty());
-}
-
-#[tokio::test]
-async fn a_remembered_off_host_avatar_is_not_used() {
-    struct OffHost;
-
-    #[async_trait]
-    impl ViewerAvatarSource for OffHost {
-        fn remembered(&self, _viewer_id: &str) -> Option<String> {
-            Some("https://evil.example/x.png".to_owned())
-        }
-
-        fn batch_limit(&self) -> usize {
-            1
-        }
-
-        async fn avatars(&self, _viewer_ids: &[String]) -> AvatarLookup {
-            AvatarLookup::Unavailable
-        }
-    }
-    let avatars = ChatAvatars::default();
-    avatars.register(PlatformId::Twitch, Arc::new(OffHost));
-
-    assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
-}
-
-#[tokio::test]
-async fn a_drain_for_a_platform_without_a_source_ends_and_forgets_its_queue() {
-    let avatars = ChatAvatars::default();
-    avatars.ask(twitch("42"));
-
-    let drained = avatars.resolve_batch(PlatformId::Twitch).await;
-
-    assert_eq!(drained, None);
-    assert!(avatars.ask(twitch("42")));
-}
-
-#[tokio::test]
-async fn an_unavailable_answer_drops_the_viewers_still_waiting_on_that_platform() {
-    let (avatars, source) = with_twitch(FakeSource::new(1, Answer::Unavailable));
-    for user_id in ["1", "2", "3"] {
-        avatars.ask(twitch(user_id));
-    }
-
-    let batches = drain(&avatars, PlatformId::Twitch).await;
-
-    assert_eq!(batches.len(), 1, "lookups went on after the source refused");
-    assert_eq!(source.asked().len(), 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn lookups_resume_once_the_pause_after_an_unavailable_answer_ends() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
-    avatars.ask(twitch("42"));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    tokio::time::advance(std::time::Duration::from_secs(29)).await;
-    let during = avatars.ask(twitch("43"));
-    tokio::time::advance(std::time::Duration::from_secs(2)).await;
-    let after = avatars.ask(twitch("43"));
-
-    assert_eq!((during, after), (false, true));
-}
-
 fn with_twitch_and_kick(twitch_source: FakeSource, kick_source: FakeSource) -> ChatAvatars {
     let (avatars, _) = with_twitch(twitch_source);
     avatars.register(PlatformId::Kick, Arc::new(kick_source));
     avatars
 }
 
-#[tokio::test]
-async fn forgetting_a_platform_drops_its_remembered_avatars_and_keeps_the_others() {
-    let avatars = with_twitch_and_kick(
-        FakeSource::new(100, Answer::Images).with_image("42", &image_of("42")),
-        FakeSource::new(100, Answer::Images).with_image("7", &image_of("7")),
-    );
-    avatars.ask(twitch("42"));
-    avatars.ask(kick("7"));
-    drain(&avatars, PlatformId::Twitch).await;
-    drain(&avatars, PlatformId::Kick).await;
-
-    avatars.forget_platform(PlatformId::Twitch);
-
-    assert_eq!(
-        (avatars.known(&twitch("42")), avatars.known(&kick("7"))),
-        (KnownAvatar::Unknown, KnownAvatar::NoImage)
-    );
+fn answering(image: Option<&str>) -> FakeSource {
+    let source = FakeSource::new(100, Answer::Images);
+    match image {
+        Some(url) => source.with_image("42", url),
+        None => source,
+    }
 }
 
-#[tokio::test]
-async fn forgetting_a_platform_makes_its_source_forget_the_avatars_it_remembers() {
-    let avatars = with_twitch_and_kick(
-        FakeSource::new(100, Answer::Images).remembering(),
-        FakeSource::new(100, Answer::Images).remembering(),
-    );
-
-    avatars.forget_platform(PlatformId::Kick);
-    let after_another_platform = avatars.known(&twitch("42"));
-    avatars.forget_platform(PlatformId::Twitch);
-    let after_its_own = avatars.known(&twitch("42"));
-
-    assert_eq!(
-        (after_another_platform, after_its_own),
-        (KnownAvatar::Image(image_of("42")), KnownAvatar::Unknown)
-    );
-}
-
-#[tokio::test]
-async fn forgetting_a_platform_clears_its_queue_and_lets_its_viewers_be_asked_again() {
-    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images));
-    avatars.ask(twitch("1"));
-    avatars.ask(twitch("2"));
-
-    avatars.forget_platform(PlatformId::Twitch);
-    let restarted = avatars.ask(twitch("1"));
-    drain(&avatars, PlatformId::Twitch).await;
-
-    assert!(restarted);
-    assert_eq!(source.asked(), vec![vec!["1".to_owned()]]);
-}
-
-#[tokio::test]
-async fn forgetting_a_platform_leaves_another_platforms_queue_untouched() {
-    let kick_source = Arc::new(FakeSource::new(100, Answer::Images));
-    let avatars = ChatAvatars::default();
-    avatars.register(
-        PlatformId::Kick,
-        Arc::clone(&kick_source) as Arc<dyn ViewerAvatarSource>,
-    );
-    avatars.ask(kick("7"));
-
-    avatars.forget_platform(PlatformId::Twitch);
-    drain(&avatars, PlatformId::Kick).await;
-
-    assert_eq!(kick_source.asked(), vec![vec!["7".to_owned()]]);
-}
-
-#[tokio::test]
-async fn forgetting_a_platform_does_not_end_its_pause_after_an_unavailable_answer() {
-    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
+async fn paused_twitch() -> (ChatAvatars, Arc<FakeSource>) {
+    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Unavailable));
     avatars.ask(twitch("42"));
     drain(&avatars, PlatformId::Twitch).await;
+    (avatars, source)
+}
 
-    avatars.forget_platform(PlatformId::Twitch);
+mod ask {
+    use super::*;
 
-    assert!(!avatars.ask(twitch("43")));
+    #[tokio::test]
+    async fn only_first_ask_while_nothing_drains_starts_drain() {
+        let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Images));
+
+        let first = avatars.ask(twitch("1"));
+        let second = avatars.ask(twitch("2"));
+        drain(&avatars, PlatformId::Twitch).await;
+        let after_drain = avatars.ask(twitch("3"));
+
+        assert_eq!((first, second, after_drain), (true, false, true));
+    }
+
+    #[tokio::test]
+    async fn same_waiting_viewer_is_looked_up_once() {
+        let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images));
+
+        avatars.ask(twitch("42"));
+        avatars.ask(twitch("42"));
+        drain(&avatars, PlatformId::Twitch).await;
+
+        assert_eq!(source.asked(), vec![vec!["42".to_owned()]]);
+    }
+
+    #[tokio::test]
+    async fn viewer_with_lookup_in_flight_is_not_queued_again() {
+        let gate = Arc::new(Notify::new());
+        let (avatars, source) =
+            with_twitch(FakeSource::new(100, Answer::Images).gated(Arc::clone(&gate)));
+        avatars.ask(twitch("42"));
+        let in_flight = {
+            let avatars = avatars.clone();
+            tokio::spawn(async move { avatars.resolve_batch(PlatformId::Twitch).await })
+        };
+        source.entered.notified().await;
+
+        avatars.ask(twitch("42"));
+        gate.notify_one();
+        in_flight.await.unwrap();
+
+        assert_eq!(avatars.resolve_batch(PlatformId::Twitch).await, None);
+        assert_eq!(source.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn drops_viewer_past_queue_capacity() {
+        let (avatars, source) = with_twitch(FakeSource::new(usize::MAX, Answer::Images));
+        let past_cap = format!("{WAITING_AVATARS_CAPACITY:05}");
+
+        for index in 0..WAITING_AVATARS_CAPACITY {
+            avatars.ask(twitch(&format!("{index:05}")));
+        }
+        avatars.ask(twitch(&past_cap));
+        drain(&avatars, PlatformId::Twitch).await;
+
+        let asked = source.asked().concat();
+        assert_eq!(asked.len(), WAITING_AVATARS_CAPACITY);
+        assert!(!asked.contains(&past_cap));
+    }
+
+    #[tokio::test]
+    async fn full_queue_on_one_platform_accepts_another_platform() {
+        let (avatars, _) = with_twitch(FakeSource::new(usize::MAX, Answer::Images));
+        for index in 0..=WAITING_AVATARS_CAPACITY {
+            avatars.ask(twitch(&index.to_string()));
+        }
+
+        assert!(
+            avatars.ask(kick("7")),
+            "a full Twitch queue refused a Kick viewer"
+        );
+    }
+}
+
+mod resolve_batch {
+    use super::*;
+
+    #[tokio::test]
+    async fn fills_answered_image() {
+        let url = image_of("42");
+        let (avatars, _) = with_twitch(answering(Some(&url)));
+        avatars.ask(twitch("42"));
+
+        let fills = avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(
+            fills,
+            Some(vec![RowAvatar {
+                slot: twitch("42"),
+                url,
+            }])
+        );
+    }
+
+    #[tokio::test]
+    async fn remembers_answered_image() {
+        let url = image_of("42");
+        let (avatars, _) = with_twitch(answering(Some(&url)));
+        avatars.ask(twitch("42"));
+
+        avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Image(url));
+    }
+
+    #[tokio::test]
+    async fn asks_no_more_viewers_than_source_batch_limit() {
+        let (avatars, source) = with_twitch(FakeSource::new(2, Answer::Images));
+        for user_id in ["1", "2", "3", "4", "5"] {
+            avatars.ask(twitch(user_id));
+        }
+
+        drain(&avatars, PlatformId::Twitch).await;
+
+        let sizes: Vec<usize> = source.asked().iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![2, 2, 1]);
+    }
+
+    #[rstest]
+    #[case::no_image(None)]
+    #[case::off_host_image(Some("http://evil.example/x.png"))]
+    #[tokio::test]
+    async fn fills_nothing_for_unusable_image(#[case] image: Option<&str>) {
+        let (avatars, _) = with_twitch(answering(image));
+        avatars.ask(twitch("42"));
+
+        let fills = avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(fills, Some(Vec::new()));
+    }
+
+    #[rstest]
+    #[case::no_image(None)]
+    #[case::off_host_image(Some("http://evil.example/x.png"))]
+    #[tokio::test]
+    async fn remembers_no_image_for_unusable_image(#[case] image: Option<&str>) {
+        let (avatars, _) = with_twitch(answering(image));
+        avatars.ask(twitch("42"));
+
+        avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::NoImage);
+    }
+
+    #[tokio::test]
+    async fn unavailable_answer_is_not_remembered() {
+        let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
+        avatars.ask(twitch("42"));
+
+        avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
+    }
+
+    #[tokio::test]
+    async fn ends_when_platform_has_no_source() {
+        let avatars = ChatAvatars::default();
+        avatars.ask(twitch("42"));
+
+        assert_eq!(avatars.resolve_batch(PlatformId::Twitch).await, None);
+    }
+
+    #[tokio::test]
+    async fn forgets_queue_when_platform_has_no_source() {
+        let avatars = ChatAvatars::default();
+        avatars.ask(twitch("42"));
+
+        avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert!(avatars.ask(twitch("42")));
+    }
+}
+
+mod pause {
+    use super::*;
+
+    #[tokio::test]
+    async fn unavailable_answer_refuses_new_ask() {
+        let (avatars, _) = paused_twitch().await;
+
+        assert!(!avatars.ask(twitch("43")));
+    }
+
+    #[tokio::test]
+    async fn unavailable_answer_queues_no_new_viewer() {
+        let (avatars, source) = paused_twitch().await;
+        avatars.ask(twitch("43"));
+
+        let later = avatars.resolve_batch(PlatformId::Twitch).await;
+
+        assert_eq!(later, None, "a paused platform still queued a viewer");
+        assert_eq!(source.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn unavailable_platform_leaves_another_platform_unpaused() {
+        let (avatars, _) = paused_twitch().await;
+
+        assert!(avatars.ask(kick("7")));
+    }
+
+    #[tokio::test]
+    async fn unavailable_answer_drops_viewers_still_waiting() {
+        let (avatars, source) = with_twitch(FakeSource::new(1, Answer::Unavailable));
+        for user_id in ["1", "2", "3"] {
+            avatars.ask(twitch(user_id));
+        }
+
+        let batches = drain(&avatars, PlatformId::Twitch).await;
+
+        assert_eq!(batches.len(), 1, "lookups went on after the source refused");
+        assert_eq!(source.asked().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lookups_resume_once_pause_ends() {
+        let (avatars, _) = paused_twitch().await;
+
+        tokio::time::advance(std::time::Duration::from_secs(29)).await;
+        let during = avatars.ask(twitch("43"));
+        tokio::time::advance(std::time::Duration::from_secs(2)).await;
+        let after = avatars.ask(twitch("43"));
+
+        assert_eq!((during, after), (false, true));
+    }
+
+    mod hung_source {
+        use super::*;
+
+        async fn hung_batch() -> (ChatAvatars, Option<Vec<RowAvatar>>) {
+            let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Hangs));
+            avatars.ask(twitch("42"));
+            let fills = avatars.resolve_batch(PlatformId::Twitch).await;
+            (avatars, fills)
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_batch_with_no_fills() {
+            let (_, fills) = hung_batch().await;
+
+            assert_eq!(fills, Some(Vec::new()));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn remembers_nothing() {
+            let (avatars, _) = hung_batch().await;
+
+            assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn pauses_platform() {
+            let (avatars, _) = hung_batch().await;
+
+            assert!(!avatars.ask(twitch("43")));
+        }
+    }
+}
+
+mod known {
+    use super::*;
+
+    #[tokio::test]
+    async fn keeps_oldest_viewer_at_capacity() {
+        let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
+        remember_viewers(&avatars, KNOWN_AVATARS_CAPACITY);
+        source.remembering.store(false, Ordering::SeqCst);
+
+        assert_eq!(
+            avatars.known(&twitch("0")),
+            KnownAvatar::Image(image_of("0"))
+        );
+    }
+
+    #[tokio::test]
+    async fn one_past_capacity_evicts_only_oldest() {
+        let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
+        remember_viewers(&avatars, KNOWN_AVATARS_CAPACITY + 1);
+        source.remembering.store(false, Ordering::SeqCst);
+
+        assert_eq!(avatars.known(&twitch("0")), KnownAvatar::Unknown);
+        assert_eq!(
+            avatars.known(&twitch("1")),
+            KnownAvatar::Image(image_of("1"))
+        );
+    }
+
+    #[tokio::test]
+    async fn source_memory_fills_without_lookup() {
+        let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images).remembering());
+
+        let known = avatars.known(&twitch("42"));
+
+        assert_eq!(known, KnownAvatar::Image(image_of("42")));
+        assert!(source.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ignores_off_host_source_memory() {
+        struct OffHost;
+
+        #[async_trait]
+        impl ViewerAvatarSource for OffHost {
+            fn remembered(&self, _viewer_id: &str) -> Option<String> {
+                Some("https://evil.example/x.png".to_owned())
+            }
+
+            fn batch_limit(&self) -> usize {
+                1
+            }
+
+            async fn avatars(&self, _viewer_ids: &[String]) -> AvatarLookup {
+                AvatarLookup::Unavailable
+            }
+        }
+        let avatars = ChatAvatars::default();
+        avatars.register(PlatformId::Twitch, Arc::new(OffHost));
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
+    }
+}
+
+mod forget_platform {
+    use super::*;
+
+    async fn both_platforms_resolved_then_twitch_forgotten() -> ChatAvatars {
+        let avatars = with_twitch_and_kick(
+            FakeSource::new(100, Answer::Images).with_image("42", &image_of("42")),
+            FakeSource::new(100, Answer::Images).with_image("7", &image_of("7")),
+        );
+        avatars.ask(twitch("42"));
+        avatars.ask(kick("7"));
+        drain(&avatars, PlatformId::Twitch).await;
+        drain(&avatars, PlatformId::Kick).await;
+
+        avatars.forget_platform(PlatformId::Twitch);
+        avatars
+    }
+
+    fn both_platforms_remembering() -> ChatAvatars {
+        with_twitch_and_kick(
+            FakeSource::new(100, Answer::Images).remembering(),
+            FakeSource::new(100, Answer::Images).remembering(),
+        )
+    }
+
+    #[tokio::test]
+    async fn drops_own_remembered_avatars() {
+        let avatars = both_platforms_resolved_then_twitch_forgotten().await;
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
+    }
+
+    #[tokio::test]
+    async fn keeps_other_platform_remembered_avatars() {
+        let avatars = both_platforms_resolved_then_twitch_forgotten().await;
+
+        assert_eq!(avatars.known(&kick("7")), KnownAvatar::NoImage);
+    }
+
+    #[tokio::test]
+    async fn clears_own_source_memory() {
+        let avatars = both_platforms_remembering();
+
+        avatars.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(avatars.known(&twitch("42")), KnownAvatar::Unknown);
+    }
+
+    #[tokio::test]
+    async fn keeps_other_platform_source_memory() {
+        let avatars = both_platforms_remembering();
+
+        avatars.forget_platform(PlatformId::Kick);
+
+        assert_eq!(
+            avatars.known(&twitch("42")),
+            KnownAvatar::Image(image_of("42"))
+        );
+    }
+
+    #[tokio::test]
+    async fn clears_queue_so_viewers_can_be_asked_again() {
+        let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images));
+        avatars.ask(twitch("1"));
+        avatars.ask(twitch("2"));
+
+        avatars.forget_platform(PlatformId::Twitch);
+        let restarted = avatars.ask(twitch("1"));
+        drain(&avatars, PlatformId::Twitch).await;
+
+        assert!(restarted);
+        assert_eq!(source.asked(), vec![vec!["1".to_owned()]]);
+    }
+
+    #[tokio::test]
+    async fn keeps_other_platform_queue() {
+        let kick_source = Arc::new(FakeSource::new(100, Answer::Images));
+        let avatars = ChatAvatars::default();
+        avatars.register(
+            PlatformId::Kick,
+            Arc::clone(&kick_source) as Arc<dyn ViewerAvatarSource>,
+        );
+        avatars.ask(kick("7"));
+
+        avatars.forget_platform(PlatformId::Twitch);
+        drain(&avatars, PlatformId::Kick).await;
+
+        assert_eq!(kick_source.asked(), vec![vec!["7".to_owned()]]);
+    }
+
+    #[tokio::test]
+    async fn keeps_pause_after_unavailable_answer() {
+        let (avatars, _) = paused_twitch().await;
+
+        avatars.forget_platform(PlatformId::Twitch);
+
+        assert!(!avatars.ask(twitch("43")));
+    }
 }

@@ -101,6 +101,12 @@ mod tests {
         root
     }
 
+    fn folderless_root(home: &TempDir) -> PathBuf {
+        let root = home.path().join("overlays");
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
     fn show_media_of(root: &Path) -> PathBuf {
         root.join(OVERLAY).join(SHOW_MEDIA_DIRECTORY)
     }
@@ -112,56 +118,102 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    fn show_media_stays_on_disk_until_the_last_show_holding_it_ends() {
-        let home = TempDir::new().unwrap();
-        let root = overlay_root(&home);
-        let holds = ShowMediaHolds::default();
-        let first = lease(&holds, &root);
-        let second = lease(&holds, &root);
+    mod lease {
+        use super::*;
 
-        drop(first);
-        assert!(
-            show_media_of(&root).join(picture().file_name()).is_file(),
-            "an ended show took the file a later show still plays"
-        );
+        #[test]
+        fn ending_one_of_two_shows_keeps_shared_media() {
+            let home = TempDir::new().unwrap();
+            let root = overlay_root(&home);
+            let holds = ShowMediaHolds::default();
+            let first = lease(&holds, &root);
+            let _second = lease(&holds, &root);
 
-        drop(second);
-        assert!(!show_media_of(&root).exists());
+            drop(first);
+
+            assert!(
+                show_media_of(&root).join(picture().file_name()).is_file(),
+                "an ended show took the file a later show still plays"
+            );
+        }
+
+        #[test]
+        fn ending_last_show_removes_media_folder() {
+            let home = TempDir::new().unwrap();
+            let root = overlay_root(&home);
+            let holds = ShowMediaHolds::default();
+            let first = lease(&holds, &root);
+            let second = lease(&holds, &root);
+
+            drop(first);
+            drop(second);
+
+            assert!(!show_media_of(&root).exists());
+        }
     }
 
-    #[test]
-    fn an_overlay_without_a_folder_takes_no_lease_and_gets_no_folder() {
-        let home = TempDir::new().unwrap();
-        let root = home.path().join("overlays");
-        std::fs::create_dir_all(&root).unwrap();
+    mod place {
+        use super::*;
 
-        let placed = ShowMediaHolds::default()
-            .place(root.clone(), OVERLAY.to_owned(), &[picture()])
-            .unwrap();
+        #[test]
+        fn returns_no_lease_when_overlay_has_no_folder() {
+            let home = TempDir::new().unwrap();
+            let root = folderless_root(&home);
 
-        assert!(placed.is_none());
-        assert!(!root.join(OVERLAY).exists());
+            let placed = ShowMediaHolds::default()
+                .place(root, OVERLAY.to_owned(), &[picture()])
+                .unwrap();
+
+            assert!(placed.is_none());
+        }
+
+        #[test]
+        fn creates_no_folder_when_overlay_has_none() {
+            let home = TempDir::new().unwrap();
+            let root = folderless_root(&home);
+
+            ShowMediaHolds::default()
+                .place(root.clone(), OVERLAY.to_owned(), &[picture()])
+                .unwrap();
+
+            assert!(!root.join(OVERLAY).exists());
+        }
     }
 
-    #[test]
-    fn an_applied_show_keeps_its_media_until_the_next_one_replaces_it_or_the_overlay_goes() {
-        let home = TempDir::new().unwrap();
-        let root = overlay_root(&home);
-        let holds = ShowMediaHolds::default();
-        let id = OverlayId::new(OVERLAY);
+    mod keep_applied {
+        use super::*;
 
-        holds.keep_applied(&id, Some(lease(&holds, &root)));
-        holds.keep_applied(&id, Some(lease(&holds, &root)));
-        assert!(
-            show_media_of(&root).exists(),
-            "replacing the applied show released the media of the one now on screen"
-        );
+        #[test]
+        fn replacing_applied_show_keeps_media_on_screen() {
+            let home = TempDir::new().unwrap();
+            let root = overlay_root(&home);
+            let holds = ShowMediaHolds::default();
+            let id = OverlayId::new(OVERLAY);
 
-        holds.keep_applied(&id, None);
-        assert!(
-            !show_media_of(&root).exists(),
-            "the replaced show still holds its media, so the folder outlives every show"
-        );
+            holds.keep_applied(&id, Some(lease(&holds, &root)));
+            holds.keep_applied(&id, Some(lease(&holds, &root)));
+
+            assert!(
+                show_media_of(&root).exists(),
+                "replacing the applied show released the media of the one now on screen"
+            );
+        }
+
+        #[test]
+        fn clearing_applied_show_releases_media() {
+            let home = TempDir::new().unwrap();
+            let root = overlay_root(&home);
+            let holds = ShowMediaHolds::default();
+            let id = OverlayId::new(OVERLAY);
+            holds.keep_applied(&id, Some(lease(&holds, &root)));
+            holds.keep_applied(&id, Some(lease(&holds, &root)));
+
+            holds.keep_applied(&id, None);
+
+            assert!(
+                !show_media_of(&root).exists(),
+                "the replaced show still holds its media, so the folder outlives every show"
+            );
+        }
     }
 }

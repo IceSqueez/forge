@@ -147,6 +147,7 @@ mod tests {
 
     use super::*;
     use forge_registry::ConfigReason;
+    use rstest::rstest;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Asked {
@@ -214,32 +215,30 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::empty("", Asked::Merged(LATEST_DONATION_SLOT.to_owned()))]
+    #[case::blank("  ", Asked::Merged(LATEST_DONATION_SLOT.to_owned()))]
+    #[case::interpolated(
+        "%svc%",
+        Asked::Platform(LATEST_DONATION_SLOT.to_owned(), "monobank".to_owned())
+    )]
     #[tokio::test]
-    async fn platform_filter_is_interpolated_and_blank_means_merged() {
+    async fn reads_scope_named_by_platform_filter(#[case] platform: &str, #[case] expected: Asked) {
         let stack = ArgStack::new().set("svc".to_owned(), Variant::String("monobank".to_owned()));
-        for (platform, expected) in [
-            ("", Asked::Merged(LATEST_DONATION_SLOT.to_owned())),
-            ("  ", Asked::Merged(LATEST_DONATION_SLOT.to_owned())),
-            (
-                "%svc%",
-                Asked::Platform(LATEST_DONATION_SLOT.to_owned(), "monobank".to_owned()),
-            ),
-        ] {
-            let reader = Arc::new(Reader::default());
+        let reader = Arc::new(Reader::default());
 
-            run(
-                Arc::clone(&reader),
-                &config(LATEST_DONATION_SLOT, platform, "latest"),
-                stack.clone(),
-            )
-            .await;
+        run(
+            Arc::clone(&reader),
+            &config(LATEST_DONATION_SLOT, platform, "latest"),
+            stack,
+        )
+        .await;
 
-            assert_eq!(*reader.asked.lock().unwrap(), [expected], "{platform:?}");
-        }
+        assert_eq!(*reader.asked.lock().unwrap(), [expected]);
     }
 
     #[tokio::test]
-    async fn recorded_value_lands_in_the_output_variable_as_an_object() {
+    async fn writes_recorded_value_to_output_variable_as_object() {
         let reader = Arc::new(Reader {
             filled: true,
             ..Reader::default()
@@ -260,7 +259,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_slot_yields_an_empty_object() {
+    async fn writes_empty_object_for_empty_slot() {
         let (outcome, stack) = run(
             Arc::new(Reader::default()),
             &config(NOW_PLAYING_SLOT, "", "latest"),
@@ -275,47 +274,72 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn unknown_slot_fails_the_step_without_reading() {
-        let reader = Arc::new(Reader::default());
+    mod unknown_slot {
+        use super::*;
 
-        let (outcome, stack) = run(
-            Arc::clone(&reader),
-            &config("no_such_slot", "", "latest"),
-            ArgStack::new(),
-        )
-        .await;
+        #[tokio::test]
+        async fn fails_step_on_slot_field() {
+            let (outcome, stack) = run(
+                Arc::new(Reader::default()),
+                &config("no_such_slot", "", "latest"),
+                ArgStack::new(),
+            )
+            .await;
 
-        assert!(
-            matches!(&outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(SLOT.key)),
-            "{outcome:?}"
-        );
-        assert!(stack.is_none());
-        assert!(reader.asked.lock().unwrap().is_empty());
+            assert!(
+                matches!(&outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(SLOT.key)),
+                "{outcome:?}"
+            );
+            assert!(stack.is_none());
+        }
+
+        #[tokio::test]
+        async fn reads_nothing() {
+            let reader = Arc::new(Reader::default());
+
+            run(
+                Arc::clone(&reader),
+                &config("no_such_slot", "", "latest"),
+                ArgStack::new(),
+            )
+            .await;
+
+            assert!(reader.asked.lock().unwrap().is_empty());
+        }
     }
 
-    #[test]
-    fn validate_config_accepts_every_declared_slot_and_lists_the_slots_for_any_other_or_blank() {
-        let runner = LatestGetRunner::new(Arc::new(Reader::default()));
-        for slot in latest_slot_ids() {
-            assert!(
-                runner.validate_config(&config(slot, "", "latest")).is_ok(),
-                "{slot}"
-            );
+    mod validate_config {
+        use super::*;
+
+        #[test]
+        fn accepts_every_declared_slot() {
+            let runner = LatestGetRunner::new(Arc::new(Reader::default()));
+
+            let refused: Vec<&str> = latest_slot_ids()
+                .iter()
+                .copied()
+                .filter(|slot| runner.validate_config(&config(slot, "", "latest")).is_err())
+                .collect();
+
+            assert!(refused.is_empty(), "{refused:?}");
         }
-        let listing = ConfigReason::choices(latest_slot_ids().iter().copied());
-        for (slot, reason) in [
-            ("", listing.clone()),
-            ("no_such_slot", listing.clone()),
-            ("Donation", listing),
-        ] {
+
+        #[rstest]
+        #[case::blank("")]
+        #[case::unknown("no_such_slot")]
+        #[case::wrong_case("Donation")]
+        fn rejects_other_slot_listing_declared_choices(#[case] slot: &str) {
+            let runner = LatestGetRunner::new(Arc::new(Reader::default()));
+
             assert_eq!(
                 runner
                     .validate_config(&config(slot, "", "latest"))
                     .unwrap_err()
                     .into_config_problem(),
-                forge_registry::ConfigProblem::field(SLOT.key, reason),
-                "{slot:?}"
+                forge_registry::ConfigProblem::field(
+                    SLOT.key,
+                    ConfigReason::choices(latest_slot_ids().iter().copied())
+                )
             );
         }
     }

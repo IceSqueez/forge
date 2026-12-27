@@ -72,35 +72,51 @@ mod tests {
         .into_event(EventSource::Donation, None)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn stopping_projects_what_was_already_delivered_and_ends_with_the_bus_still_open() {
-        let bus = EventBus::new(
+    fn bus() -> Arc<EventBus> {
+        EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
-        );
+        )
+    }
+
+    async fn stopped_after_donation() -> (TaskShutdown, LatestValues) {
+        let bus = bus();
         let values = loaded_values(&bus).await;
         let tasks = TaskOwner::new();
         spawn_latest_projector(&bus, values.clone(), &tasks);
         bus.publish(donation());
 
         let stopped = tasks.shutdown(Duration::from_secs(1)).await;
+        (stopped, values)
+    }
 
-        assert_eq!(stopped, TaskShutdown::Drained);
-        assert!(
-            values
-                .latest(LATEST_DONATION_SLOT, LatestScope::Platform("donatello"))
-                .is_some()
-        );
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn drains_while_bus_stays_open() {
+            let (stopped, _) = stopped_after_donation().await;
+
+            assert_eq!(stopped, TaskShutdown::Drained);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn projects_already_delivered_donation() {
+            let (_, values) = stopped_after_donation().await;
+
+            assert!(
+                values
+                    .latest(LATEST_DONATION_SLOT, LatestScope::Platform("donatello"))
+                    .is_some()
+            );
+        }
     }
 
     #[tokio::test]
-    async fn bus_donation_reaches_the_slot_and_comes_back_as_a_change_event() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
+    async fn change_event_is_caused_by_bus_donation() {
+        let bus = bus();
         let values = loaded_values(&bus).await;
-        spawn_latest_projector(&bus, values.clone(), &TaskOwner::new());
+        spawn_latest_projector(&bus, values, &TaskOwner::new());
         let mut watcher = bus.subscribe();
         let donation = donation();
         let donation_id = donation.id;
@@ -118,10 +134,5 @@ mod tests {
         .expect("a latest.changed event");
 
         assert_eq!(changed.caused_by, Some(donation_id));
-        assert!(
-            values
-                .latest(LATEST_DONATION_SLOT, LatestScope::Platform("donatello"))
-                .is_some()
-        );
     }
 }

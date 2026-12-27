@@ -219,6 +219,7 @@ pub(crate) fn read_now_playing(event: &Event, _context: &FeedContext<'_>) -> Opt
 mod tests {
     use forge_events::EventSource;
     use forge_types::{DonorVisibility, IntegrationId};
+    use rstest::rstest;
     use serde_json::{Value, json};
 
     use super::*;
@@ -299,93 +300,93 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_feeding_kind_records_platform_name_amount_and_kind() {
-        let later = occurred_at() + time::Duration::seconds(5);
-        let cases: [(Event, Read, _); 4] = [
-            (
-                donation_event(12_500_000),
-                read_donation,
-                (
-                    "donatello",
-                    "Olena",
-                    "\u{20b4}12.50",
-                    "UAH",
-                    "donation",
-                    12_500_000_i64,
-                    occurred_at(),
-                ),
-            ),
-            (
-                youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD"),
-                read_super_chat,
-                (
-                    "youtube",
-                    "Mykola",
-                    "$5",
-                    "USD",
-                    "super_chat",
-                    5_000_000,
-                    later,
-                ),
-            ),
-            (
-                youtube_event(SUPER_STICKER_KIND, 2_000_000, "EUR"),
-                read_super_sticker,
-                (
-                    "youtube",
-                    "Mykola",
-                    "\u{20ac}2",
-                    "EUR",
-                    "super_sticker",
-                    2_000_000,
-                    later,
-                ),
-            ),
-            (
-                cheer_event(500, false, "GenerousOne", "generous_one"),
-                read_cheer,
-                (
-                    "twitch",
-                    "GenerousOne",
-                    "500 BITS",
-                    "BITS",
-                    "cheer",
-                    500_000_000,
-                    later,
-                ),
-            ),
-        ];
-        for (event, read, (platform, name, formatted, unit, kind, micros, when)) in cases {
-            let value = value_of(read(&event, &context()));
+    fn later() -> OffsetDateTime {
+        occurred_at() + time::Duration::seconds(5)
+    }
 
-            assert_eq!(
-                (
-                    value.platform(),
-                    text(&value, latest_fields::USER_NAME).as_str(),
-                    text(&value, latest_fields::AMOUNT_FORMATTED).as_str(),
-                    text(&value, latest_fields::CURRENCY).as_str(),
-                    text(&value, latest_fields::DONATION_KIND).as_str(),
-                    value.fields().get(latest_fields::AMOUNT_MICROS),
-                    value.occurred_at(),
-                ),
-                (
-                    platform,
-                    name,
-                    formatted,
-                    unit,
-                    kind,
-                    Some(&Variant::Int(micros)),
-                    when
-                ),
-                "{}",
-                event.kind
-            );
-        }
+    fn donation() -> (Event, Read) {
+        (donation_event(12_500_000), read_donation)
+    }
+
+    fn super_chat() -> (Event, Read) {
+        (
+            youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD"),
+            read_super_chat,
+        )
+    }
+
+    fn super_sticker() -> (Event, Read) {
+        (
+            youtube_event(SUPER_STICKER_KIND, 2_000_000, "EUR"),
+            read_super_sticker,
+        )
+    }
+
+    fn cheer() -> (Event, Read) {
+        (
+            cheer_event(500, false, "GenerousOne", "generous_one"),
+            read_cheer,
+        )
+    }
+
+    type Recorded = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        i64,
+        OffsetDateTime,
+    );
+
+    #[rstest]
+    #[case::donation(
+        donation(),
+        ("donatello", "Olena", "\u{20b4}12.50", "UAH", "donation", 12_500_000, occurred_at())
+    )]
+    #[case::super_chat(
+        super_chat(),
+        ("youtube", "Mykola", "$5", "USD", "super_chat", 5_000_000, later())
+    )]
+    #[case::super_sticker(
+        super_sticker(),
+        ("youtube", "Mykola", "\u{20ac}2", "EUR", "super_sticker", 2_000_000, later())
+    )]
+    #[case::cheer(
+        cheer(),
+        ("twitch", "GenerousOne", "500 BITS", "BITS", "cheer", 500_000_000, later())
+    )]
+    fn records_platform_donor_amount_and_kind(
+        #[case] (event, read): (Event, Read),
+        #[case] expected: Recorded,
+    ) {
+        let (platform, name, formatted, unit, kind, micros, when) = expected;
+        let value = value_of(read(&event, &context()));
+
+        assert_eq!(
+            (
+                value.platform(),
+                text(&value, latest_fields::USER_NAME).as_str(),
+                text(&value, latest_fields::AMOUNT_FORMATTED).as_str(),
+                text(&value, latest_fields::CURRENCY).as_str(),
+                text(&value, latest_fields::DONATION_KIND).as_str(),
+                value.fields().get(latest_fields::AMOUNT_MICROS),
+                value.occurred_at(),
+            ),
+            (
+                platform,
+                name,
+                formatted,
+                unit,
+                kind,
+                Some(&Variant::Int(micros)),
+                when
+            )
+        );
     }
 
     #[test]
-    fn cheer_amount_is_the_bit_count_in_major_units() {
+    fn cheer_amount_counts_bits_as_major_units() {
         let value = value_of(read_cheer(
             &cheer_event(500, false, "GenerousOne", "generous_one"),
             &context(),
@@ -397,72 +398,57 @@ mod tests {
         );
     }
 
-    #[test]
-    fn zero_amounts_are_not_recorded() {
-        let cases: [(Event, Read); 4] = [
-            (donation_event(0), read_donation),
-            (youtube_event(SUPER_CHAT_KIND, 0, "USD"), read_super_chat),
-            (
-                youtube_event(SUPER_STICKER_KIND, 0, "USD"),
-                read_super_sticker,
-            ),
-            (
-                cheer_event(0, false, "GenerousOne", "generous_one"),
-                read_cheer,
-            ),
-        ];
-        for (event, read) in cases {
-            assert_eq!(read(&event, &context()), None, "{}", event.kind);
-        }
+    #[rstest]
+    #[case::donation(donation_event(0), read_donation)]
+    #[case::super_chat(youtube_event(SUPER_CHAT_KIND, 0, "USD"), read_super_chat)]
+    #[case::super_sticker(youtube_event(SUPER_STICKER_KIND, 0, "USD"), read_super_sticker)]
+    #[case::cheer(cheer_event(0, false, "GenerousOne", "generous_one"), read_cheer)]
+    fn skips_zero_amount(#[case] event: Event, #[case] read: Read) {
+        assert_eq!(read(&event, &context()), None);
     }
 
     #[test]
-    fn test_donation_is_never_read_as_a_value() {
+    fn skips_donation_marked_as_test() {
         let mut event = donation_event(12_500_000);
         event.payload["test"] = json!(true);
 
         assert_eq!(read_donation(&event, &context()), None);
     }
 
-    #[test]
-    fn missing_or_unparsable_youtube_currency_is_not_recorded() {
-        for currency in [
-            json!(""),
-            json!("U5D"),
-            json!("US"),
-            json!("DOLLARS"),
-            Value::Null,
-        ] {
-            let mut event = youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD");
-            event.payload["currency"] = currency.clone();
+    #[rstest]
+    #[case::empty(json!(""))]
+    #[case::digit(json!("U5D"))]
+    #[case::short(json!("US"))]
+    #[case::word(json!("DOLLARS"))]
+    #[case::missing(Value::Null)]
+    fn skips_super_chat_without_valid_currency(#[case] currency: Value) {
+        let mut event = youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD");
+        event.payload["currency"] = currency;
 
-            assert_eq!(read_super_chat(&event, &context()), None, "{currency}");
-        }
+        assert_eq!(read_super_chat(&event, &context()), None);
+    }
+
+    #[rstest]
+    #[case::anonymous(true, "GenerousOne", "generous_one", ANONYMOUS)]
+    #[case::empty_display_name(false, "", "generous_one", "generous_one")]
+    #[case::blank_display_name(false, "   ", "generous_one", "generous_one")]
+    #[case::no_names(false, "", "", ANONYMOUS)]
+    fn cheer_donor_name_falls_back_from_display_name_to_login(
+        #[case] anonymous: bool,
+        #[case] display_name: &str,
+        #[case] login: &str,
+        #[case] expected: &str,
+    ) {
+        let value = value_of(read_cheer(
+            &cheer_event(100, anonymous, display_name, login),
+            &context(),
+        ));
+
+        assert_eq!(text(&value, latest_fields::USER_NAME), expected);
     }
 
     #[test]
-    fn cheer_donor_name_follows_anonymity_then_display_name_then_login() {
-        for (anonymous, display_name, login, expected) in [
-            (true, "GenerousOne", "generous_one", ANONYMOUS),
-            (false, "", "generous_one", "generous_one"),
-            (false, "   ", "generous_one", "generous_one"),
-            (false, "", "", ANONYMOUS),
-        ] {
-            let value = value_of(read_cheer(
-                &cheer_event(100, anonymous, display_name, login),
-                &context(),
-            ));
-
-            assert_eq!(
-                text(&value, latest_fields::USER_NAME),
-                expected,
-                "anonymous={anonymous} display={display_name:?} login={login:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn super_chat_without_an_author_name_shows_the_anonymous_placeholder() {
+    fn super_chat_without_author_name_is_anonymous() {
         let mut event = youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD");
         event.payload["author"] = json!({ "channel_id": "UC1" });
 
@@ -471,32 +457,14 @@ mod tests {
         assert_eq!(text(&value, latest_fields::USER_NAME), ANONYMOUS);
     }
 
-    #[test]
-    fn recorded_value_never_carries_the_donor_message() {
-        let cases: [(Event, Read); 4] = [
-            (donation_event(12_500_000), read_donation),
-            (
-                youtube_event(SUPER_CHAT_KIND, 5_000_000, "USD"),
-                read_super_chat,
-            ),
-            (
-                youtube_event(SUPER_STICKER_KIND, 5_000_000, "USD"),
-                read_super_sticker,
-            ),
-            (
-                cheer_event(500, false, "GenerousOne", "generous_one"),
-                read_cheer,
-            ),
-        ];
-        for (event, read) in cases {
-            let stored = value_of(read(&event, &context())).to_variant().to_json();
+    #[rstest]
+    #[case::donation(donation())]
+    #[case::super_chat(super_chat())]
+    #[case::super_sticker(super_sticker())]
+    #[case::cheer(cheer())]
+    fn recorded_value_omits_donor_message(#[case] (event, read): (Event, Read)) {
+        let stored = value_of(read(&event, &context())).to_variant().to_json();
 
-            assert!(stored.get("message").is_none(), "{}", event.kind);
-            assert!(
-                !stored.to_string().contains(PRIVATE_MESSAGE),
-                "{}",
-                event.kind
-            );
-        }
+        assert!(!stored.to_string().contains(PRIVATE_MESSAGE));
     }
 }

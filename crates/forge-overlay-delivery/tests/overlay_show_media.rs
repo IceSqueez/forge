@@ -4,7 +4,8 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-use crate::common;
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,11 +15,11 @@ use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::HEADLINE;
 use forge_overlay::motion::{EXIT, NO_MOTION};
 use forge_overlay::{
-    SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, clip_reference, image_reference,
+    SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, SampleContext, clip_reference, image_reference,
 };
 use forge_overlay_delivery::{
-    OverlayDispatch, OverlayFrameSink, OverlayMediaLibrary, OverlayReceivers, OverlaySendOptions,
-    OverlayServiceHandle, OverlayServiceParts, ShowEnd,
+    OverlayDispatch, OverlayFrameSink, OverlayMediaLibrary, OverlayReceivers, OverlaySampleSource,
+    OverlaySendOptions, OverlayServiceHandle, OverlayServiceParts, ShowEnd,
 };
 use forge_storage::settings::core_settings;
 use forge_storage::test_support::MemorySettings;
@@ -28,6 +29,7 @@ use forge_storage::{
     SoundboardClipsRepo, StoredClip,
 };
 use forge_types::{ArgStack, ClipId, OutputDevice, Variant};
+use rstest::rstest;
 use serde_json::Value;
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -155,6 +157,15 @@ impl OverlayFrameSink for RecordingSink {
     async fn revoke(&self, _: &OverlayId) {}
 }
 
+struct NeutralSamples;
+
+#[async_trait]
+impl OverlaySampleSource for NeutralSamples {
+    async fn sample(&self, _: &OverlayId) -> SampleContext {
+        SampleContext::neutral()
+    }
+}
+
 type Retained = Arc<Mutex<Vec<(OverlayId, OverlayConfig)>>>;
 
 struct Harness {
@@ -171,8 +182,8 @@ async fn harness(materialized: bool) -> Harness {
     let without_exit_motion =
         OverlayConfig::from([(EXIT.to_owned(), Variant::String(NO_MOTION.to_owned()))]);
     let definitions = vec![
-        common::overlay_definition(ALERT, ALERT, ALERT_KIND, without_exit_motion),
-        common::overlay_definition(FRAME, FRAME, FRAME_KIND, OverlayConfig::new()),
+        support::overlay_definition(ALERT, ALERT_KIND, without_exit_motion),
+        support::overlay_definition(FRAME, FRAME_KIND, OverlayConfig::new()),
     ];
 
     let retained: Retained = Arc::default();
@@ -206,7 +217,7 @@ async fn harness(materialized: bool) -> Harness {
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
-        kinds: common::builtin_overlay_kinds(),
+        kinds: support::builtin_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -219,7 +230,7 @@ async fn harness(materialized: bool) -> Harness {
     if materialized {
         for id in [ALERT, FRAME] {
             service
-                .materialize(&OverlayId::new(id), &common::NeutralSamples)
+                .materialize(&OverlayId::new(id), &NeutralSamples)
                 .await
                 .expect("the overlay materializes");
         }
@@ -301,8 +312,19 @@ fn is_show_media_absent(dir: &Path) -> bool {
     !dir.exists()
 }
 
+fn image_file() -> String {
+    format!("{IMAGE_BLOB}.{}", MediaFormat::Png.as_str())
+}
+
+fn sound_file() -> String {
+    format!("{CLIP_BLOB}.{}", MediaFormat::Wav.as_str())
+}
+
+#[rstest]
+#[case::image(SHOW_IMAGE, image_file())]
+#[case::sound(SHOW_SOUND, sound_file())]
 #[tokio::test]
-async fn a_picked_image_and_sound_reach_the_page_as_files_that_stay_while_the_show_is_up() {
+async fn frame_names_picked_media_as_show_media_file(#[case] key: &str, #[case] file: String) {
     let harness = harness(true).await;
 
     harness
@@ -310,23 +332,32 @@ async fn a_picked_image_and_sound_reach_the_page_as_files_that_stay_while_the_sh
         .await;
     let frame = harness.first_frame(ALERT).await;
 
-    let image = format!("{IMAGE_BLOB}.{}", MediaFormat::Png.as_str());
-    let sound = format!("{CLIP_BLOB}.{}", MediaFormat::Wav.as_str());
-    assert_eq!(frame[SHOW_IMAGE], show_media_path(&image));
-    assert_eq!(frame[SHOW_SOUND], show_media_path(&sound));
-    let dir = harness.overlay_dir(ALERT);
+    assert_eq!(frame[key], show_media_path(&file));
+}
+
+#[rstest]
+#[case::image(image_file(), IMAGE_BYTES)]
+#[case::sound(sound_file(), CLIP_BYTES)]
+#[tokio::test]
+async fn show_media_file_holds_picked_bytes_while_show_is_up(
+    #[case] file: String,
+    #[case] bytes: &[u8],
+) {
+    let harness = harness(true).await;
+
+    harness
+        .send(ALERT, &picked_image_and_sound(), LONG_SHOW_MS)
+        .await;
+    harness.first_frame(ALERT).await;
+
     assert_eq!(
-        std::fs::read(dir.join(show_media_path(&image))).unwrap(),
-        IMAGE_BYTES
-    );
-    assert_eq!(
-        std::fs::read(dir.join(show_media_path(&sound))).unwrap(),
-        CLIP_BYTES
+        std::fs::read(harness.overlay_dir(ALERT).join(show_media_path(&file))).unwrap(),
+        bytes
     );
 }
 
 #[tokio::test]
-async fn a_show_that_ends_takes_its_show_media_with_it() {
+async fn ended_show_removes_its_show_media() {
     let harness = harness(true).await;
 
     let OverlayDispatch::Queued(ticket) = harness
@@ -346,7 +377,7 @@ async fn a_show_that_ends_takes_its_show_media_with_it() {
 }
 
 #[tokio::test]
-async fn deleting_an_overlay_clears_the_show_media_its_applied_show_still_held() {
+async fn deleting_overlay_removes_show_media_its_applied_show_held() {
     let harness = harness(true).await;
     let picked = step(&[(SHOW_SOUND, clip_reference(CLIP_ULID))]);
 
@@ -368,54 +399,77 @@ async fn deleting_an_overlay_clears_the_show_media_its_applied_show_still_held()
     .await;
 }
 
-#[tokio::test]
-async fn kept_content_carries_no_show_media_while_the_delivered_frame_does() {
-    let harness = harness(true).await;
-    let picked = step(&[(SHOW_SOUND, clip_reference(CLIP_ULID))]);
+mod retained_frame {
+    use super::*;
 
-    harness.send(FRAME, &picked, LONG_SHOW_MS).await;
-
-    let frame = harness.first_frame(FRAME).await;
-    assert!(frame[SHOW_SOUND].is_string(), "{frame}");
-    let retained = harness.retained.lock().unwrap().clone();
-    assert_eq!(retained.len(), 1);
-    assert!(
-        !retained[0].1.contains_key(SHOW_SOUND),
-        "a reconnecting page would replay the show sound"
-    );
-}
-
-#[tokio::test]
-async fn a_show_without_a_usable_pick_plays_the_overlay_own_media_and_writes_nothing() {
-    for (label, picked, materialized) in [
-        (
-            "blank step fields",
-            step(&[(SHOW_SOUND, String::new())]),
-            true,
-        ),
-        (
-            "a clip the soundboard no longer holds",
-            step(&[(SHOW_SOUND, clip_reference(UNKNOWN_CLIP_ULID))]),
-            true,
-        ),
-        (
-            "an overlay whose folder was never written",
-            step(&[(SHOW_SOUND, clip_reference(CLIP_ULID))]),
-            false,
-        ),
-    ] {
-        let harness = harness(materialized).await;
+    async fn applied_sound_show() -> (Harness, Value) {
+        let harness = harness(true).await;
+        let picked = step(&[(SHOW_SOUND, clip_reference(CLIP_ULID))]);
 
         harness.send(FRAME, &picked, LONG_SHOW_MS).await;
 
         let frame = harness.first_frame(FRAME).await;
+        (harness, frame)
+    }
+
+    #[tokio::test]
+    async fn delivered_frame_carries_show_media() {
+        let (_harness, frame) = applied_sound_show().await;
+
+        assert!(frame[SHOW_SOUND].is_string(), "{frame}");
+    }
+
+    #[tokio::test]
+    async fn retained_content_omits_show_media() {
+        let (harness, _frame) = applied_sound_show().await;
+
+        let retained = harness.retained.lock().unwrap().clone();
+        assert_eq!(retained.len(), 1);
+        assert!(
+            !retained[0].1.contains_key(SHOW_SOUND),
+            "a reconnecting page would replay the show sound"
+        );
+    }
+}
+
+mod unusable_pick {
+    use super::*;
+
+    async fn sent(clip_ulid: &str, materialized: bool) -> (Harness, Value) {
+        let harness = harness(materialized).await;
+
+        harness
+            .send(
+                FRAME,
+                &step(&[(SHOW_SOUND, clip_reference(clip_ulid))]),
+                LONG_SHOW_MS,
+            )
+            .await;
+
+        let frame = harness.first_frame(FRAME).await;
+        (harness, frame)
+    }
+
+    #[rstest]
+    #[case::clip_gone_from_soundboard(UNKNOWN_CLIP_ULID, true)]
+    #[case::overlay_folder_never_written(CLIP_ULID, false)]
+    #[tokio::test]
+    async fn hands_page_no_show_media(#[case] clip_ulid: &str, #[case] materialized: bool) {
+        let (_harness, frame) = sent(clip_ulid, materialized).await;
+
         assert!(
             frame.get(SHOW_SOUND).is_none(),
-            "{label}: the page was handed {frame}"
+            "the page was handed {frame}"
         );
-        assert!(
-            is_show_media_absent(&harness.show_media_dir(FRAME)),
-            "{label}: a show media folder was written"
-        );
+    }
+
+    #[rstest]
+    #[case::clip_gone_from_soundboard(UNKNOWN_CLIP_ULID, true)]
+    #[case::overlay_folder_never_written(CLIP_ULID, false)]
+    #[tokio::test]
+    async fn writes_no_show_media_folder(#[case] clip_ulid: &str, #[case] materialized: bool) {
+        let (harness, _frame) = sent(clip_ulid, materialized).await;
+
+        assert!(is_show_media_absent(&harness.show_media_dir(FRAME)));
     }
 }

@@ -46,6 +46,7 @@ mod tests {
     use forge_events::EventSource;
     use forge_overlay::RowRemovalScope;
     use forge_types::{ChatModerationAction, PlatformId, UserRemoval};
+    use rstest::rstest;
 
     fn moderation_event(source: EventSource, action: ChatModerationAction) -> Event {
         let mut payload = serde_json::json!({});
@@ -53,13 +54,25 @@ mod tests {
         Event::new(source, "moderation", payload)
     }
 
-    #[test]
-    fn each_platform_event_maps_to_a_removal_for_its_own_platform() {
-        for (source, platform) in [
-            (EventSource::Twitch, PlatformId::Twitch),
-            (EventSource::YouTube, PlatformId::YouTube),
-            (EventSource::Kick, PlatformId::Kick),
-        ] {
+    fn user_removed(removal: UserRemoval) -> ChatModerationAction {
+        ChatModerationAction::RemoveUser {
+            user_id: Some("u-1".to_owned()),
+            user_name: "viewer".to_owned(),
+            removal,
+        }
+    }
+
+    mod removal_of {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(EventSource::Twitch, PlatformId::Twitch)]
+        #[case::youtube(EventSource::YouTube, PlatformId::YouTube)]
+        #[case::kick(EventSource::Kick, PlatformId::Kick)]
+        fn deleted_message_removes_row_on_source_platform(
+            #[case] source: EventSource,
+            #[case] platform: PlatformId,
+        ) {
             let event = moderation_event(
                 source,
                 ChatModerationAction::DeleteMessage {
@@ -77,57 +90,45 @@ mod tests {
                 })
             );
         }
-    }
 
-    #[test]
-    fn a_timeout_a_ban_and_a_clear_each_map_to_their_scope() {
-        let removed = |removal| {
-            moderation_event(
-                EventSource::Twitch,
-                ChatModerationAction::RemoveUser {
-                    user_id: Some("u-1".to_owned()),
-                    user_name: "viewer".to_owned(),
-                    removal,
-                },
-            )
-        };
-        let user_scope = Some(RowRemoval {
-            platform: PlatformId::Twitch,
-            scope: RowRemovalScope::User {
-                user_id: "u-1".to_owned(),
-            },
-        });
+        #[rstest]
+        #[case::timeout(user_removed(UserRemoval::Timeout))]
+        #[case::ban(user_removed(UserRemoval::Ban))]
+        fn removed_user_removes_rows_of_that_user(#[case] action: ChatModerationAction) {
+            assert_eq!(
+                removal_of(&moderation_event(EventSource::Twitch, action)),
+                Some(RowRemoval {
+                    platform: PlatformId::Twitch,
+                    scope: RowRemovalScope::User {
+                        user_id: "u-1".to_owned(),
+                    },
+                })
+            );
+        }
 
-        assert_eq!(removal_of(&removed(UserRemoval::Timeout)), user_scope);
-        assert_eq!(removal_of(&removed(UserRemoval::Ban)), user_scope);
-        assert_eq!(
-            removal_of(&moderation_event(
-                EventSource::Twitch,
-                ChatModerationAction::ClearChat
-            )),
-            Some(RowRemoval {
-                platform: PlatformId::Twitch,
-                scope: RowRemovalScope::Platform,
-            })
-        );
-    }
+        #[test]
+        fn cleared_chat_removes_every_row_of_platform() {
+            assert_eq!(
+                removal_of(&moderation_event(
+                    EventSource::Twitch,
+                    ChatModerationAction::ClearChat
+                )),
+                Some(RowRemoval {
+                    platform: PlatformId::Twitch,
+                    scope: RowRemovalScope::Platform,
+                })
+            );
+        }
 
-    #[test]
-    fn events_without_a_platform_source_or_a_moderation_envelope_map_to_nothing() {
-        assert_eq!(
-            removal_of(&moderation_event(
-                EventSource::Core,
-                ChatModerationAction::ClearChat
-            )),
-            None
-        );
-        assert_eq!(
-            removal_of(&Event::new(
-                EventSource::Twitch,
-                "chat.message",
-                serde_json::json!({})
-            )),
-            None
-        );
+        #[rstest]
+        #[case::core_source(moderation_event(EventSource::Core, ChatModerationAction::ClearChat))]
+        #[case::no_moderation_envelope(Event::new(
+            EventSource::Twitch,
+            "chat.message",
+            serde_json::json!({})
+        ))]
+        fn returns_none(#[case] event: Event) {
+            assert_eq!(removal_of(&event), None);
+        }
     }
 }

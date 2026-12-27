@@ -1177,33 +1177,50 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn the_connected_page_count_comes_from_the_sink_for_the_identity_asked() {
-        let connected = OverlayReceivers {
-            sources: 2,
-            preview_tabs: 1,
-        };
-        let handle = handle_with(Arc::new(CountingSink {
+    fn counting_handle(connected: OverlayReceivers) -> OverlayServiceHandle {
+        handle_with(Arc::new(CountingSink {
             identity: OverlayId::new(STAGE),
             connected,
-        }));
-
-        assert_eq!(handle.receivers(&OverlayId::new(STAGE)).await, connected);
-        assert_eq!(
-            handle.receivers(&OverlayId::new("alert-box")).await,
-            OverlayReceivers::default(),
-            "the handle asked the sink about an identity the caller never named"
-        );
+        }))
     }
 
-    #[tokio::test]
-    async fn no_pages_are_reported_when_the_sink_does_not_count_its_connections() {
-        let handle = handle_with(Arc::new(SilentSink));
+    mod receivers {
+        use super::*;
 
-        assert_eq!(
-            handle.receivers(&OverlayId::new(STAGE)).await,
-            OverlayReceivers::default()
-        );
+        #[tokio::test]
+        async fn reports_sink_count_for_identity_asked() {
+            let connected = OverlayReceivers {
+                sources: 2,
+                preview_tabs: 1,
+            };
+            let handle = counting_handle(connected);
+
+            assert_eq!(handle.receivers(&OverlayId::new(STAGE)).await, connected);
+        }
+
+        #[tokio::test]
+        async fn reports_none_for_identity_sink_does_not_hold() {
+            let handle = counting_handle(OverlayReceivers {
+                sources: 2,
+                preview_tabs: 1,
+            });
+
+            assert_eq!(
+                handle.receivers(&OverlayId::new("alert-box")).await,
+                OverlayReceivers::default(),
+                "the handle asked the sink about an identity the caller never named"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_none_when_sink_does_not_count_connections() {
+            let handle = handle_with(Arc::new(SilentSink));
+
+            assert_eq!(
+                handle.receivers(&OverlayId::new(STAGE)).await,
+                OverlayReceivers::default()
+            );
+        }
     }
 
     #[derive(Default)]
@@ -1259,36 +1276,50 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn deleting_an_overlay_revokes_its_live_pages_exactly_once() {
-        let log = Arc::new(RevokeLog::default());
-        let handle = handle_deleting(|| Ok(true), &log);
-
-        assert!(handle.delete(&OverlayId::new(STAGE)).await.unwrap());
-
-        assert_eq!(log.revoked(), [OverlayId::new(STAGE)]);
+    fn row_absent() -> Result<bool, forge_storage::StorageError> {
+        Ok(false)
     }
 
-    #[tokio::test]
-    async fn a_delete_that_removes_no_row_revokes_nothing() {
-        for (case, outcome) in [
-            (
-                "an identity the store does not hold",
-                (|| Ok(false)) as fn() -> Result<bool, forge_storage::StorageError>,
-            ),
-            ("a store that failed the delete", || {
-                Err(forge_storage::StorageError::Connection {
-                    reason: "overlay store offline".to_owned(),
-                })
-            }),
-        ] {
+    fn store_failed() -> Result<bool, forge_storage::StorageError> {
+        Err(forge_storage::StorageError::Connection {
+            reason: "overlay store offline".to_owned(),
+        })
+    }
+
+    mod delete {
+        use super::*;
+        use rstest::rstest;
+
+        #[tokio::test]
+        async fn revokes_live_pages_once() {
+            let log = Arc::new(RevokeLog::default());
+            let handle = handle_deleting(|| Ok(true), &log);
+
+            assert!(handle.delete(&OverlayId::new(STAGE)).await.unwrap());
+
+            assert_eq!(log.revoked(), [OverlayId::new(STAGE)]);
+        }
+
+        #[rstest]
+        #[case::row_absent(row_absent)]
+        #[case::store_failed(store_failed)]
+        #[tokio::test]
+        async fn revokes_nothing_when_no_row_removed(
+            #[case] outcome: fn() -> Result<bool, forge_storage::StorageError>,
+        ) {
             let log = Arc::new(RevokeLog::default());
             let handle = handle_deleting(outcome, &log);
 
             let result = handle.delete(&OverlayId::new(STAGE)).await;
 
-            assert!(!matches!(result, Ok(true)), "{case} reported a removal");
-            assert!(log.revoked().is_empty(), "{case} closed live pages");
+            assert!(
+                !matches!(result, Ok(true)),
+                "a delete that removed no row reported a removal"
+            );
+            assert!(
+                log.revoked().is_empty(),
+                "a delete that removed no row closed live pages"
+            );
         }
     }
 }

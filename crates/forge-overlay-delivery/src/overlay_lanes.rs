@@ -40,7 +40,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lanes_nobody_holds_do_not_accumulate_across_many_distinct_overlays() {
+    async fn prunes_lanes_nobody_holds() {
         let lanes = OverlayLanes::default();
 
         for index in 0..64 {
@@ -59,7 +59,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn pruning_never_drops_a_lane_that_is_still_held() {
+    async fn pruning_keeps_held_lane() {
         let lanes = OverlayLanes::default();
         let held = OverlayId::new("goal-box");
         let _holder = lanes.enter(&held).await;

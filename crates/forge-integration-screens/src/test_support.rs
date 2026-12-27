@@ -9,9 +9,13 @@ pub fn discord_failure(error: DiscordError) -> RepoFailure {
 pub(crate) use fixtures::*;
 #[cfg(test)]
 pub(crate) use laid_out_text::*;
+#[cfg(test)]
+pub(crate) use scripted_setup::ScriptedSetup;
 
 #[cfg(test)]
 mod laid_out_text;
+#[cfg(test)]
+mod scripted_setup;
 
 #[cfg(test)]
 mod fixtures {

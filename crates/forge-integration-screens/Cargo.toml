@@ -22,7 +22,6 @@ forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-integration-presence = { path = "../forge-integration-presence" }
 forge-obs = { path = "../forge-obs" }
 forge-platform-core = { path = "../forge-platform-core" }
-forge-platform-kick = { path = "../forge-platform-kick" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-registry = { path = "../forge-registry" }
 forge-run-kit = { path = "../forge-run-kit" }
@@ -57,6 +56,7 @@ forge-test-support = { path = "../forge-test-support" }
 forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

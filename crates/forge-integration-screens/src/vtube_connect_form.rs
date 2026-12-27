@@ -409,191 +409,181 @@ async fn follow_commit(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
 
-    use forge_events::TypedEvent;
-    use forge_vtube::VTubeError;
-    use forge_vtube::vocabulary::{VTubeConnectionChanged, VTubeDisconnectReason};
+    use forge_platform_core::SetupFailure;
+    use forge_types::VerbatimText;
     use gpui::TestAppContext;
 
     use super::*;
+    use crate::test_support::{
+        ScriptedSetup, install_language, install_presentation, pump, pump_until, runtime,
+    };
 
-    use crate::test_support::{install_presentation, pump, pump_until, runtime, test_backend};
-    use forge_events::test_support::CapturingPublisher;
-
-    fn saw_client_stop(bus: &CapturingPublisher) -> bool {
-        bus.events().iter().any(|event| {
-            VTubeConnectionChanged::from_event(event)
-                .is_some_and(|changed| !changed.is_connected && changed.reason.is_none())
-        })
-    }
+    const PROMPT: &str = "Allow the plugin inside VTube Studio";
 
     struct Mounted {
         form: Entity<VTubeConnectForm>,
-        bus: Arc<CapturingPublisher>,
+        setup: Arc<ScriptedSetup>,
         rt: tokio::runtime::Runtime,
-        _silent_vts: std::net::TcpListener,
     }
 
-    fn mounted_form(cx: &mut TestAppContext) -> Mounted {
+    fn mounted_form(
+        cx: &mut TestAppContext,
+        commit_steps: impl IntoIterator<Item = SetupStep>,
+    ) -> Mounted {
         install_presentation(cx);
+        install_language(forge_storage::Language::En);
         let rt = runtime();
-        let silent_vts = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = silent_vts.local_addr().unwrap().port();
-        let (backend, _writes) = test_backend();
-        let bus = Arc::new(CapturingPublisher::default());
+        let setup = ScriptedSetup::committing(commit_steps);
         let form = cx.new(|cx| {
             VTubeConnectForm::new(
                 rt.handle().clone(),
-                backend.credentials_repo(),
-                backend.settings_repo(),
-                Arc::clone(&bus) as Arc<dyn EventPublisher>,
-                VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default()),
+                Arc::clone(&setup) as Arc<dyn IntegrationSetup>,
                 cx,
             )
         });
         pump(&rt);
         cx.run_until_parked();
-        form.update(cx, |form, cx| {
-            form.port
-                .update(cx, |input, cx| input.set_content(port.to_string(), cx));
-        });
-        Mounted {
-            form,
-            bus,
-            rt,
-            _silent_vts: silent_vts,
+        Mounted { form, setup, rt }
+    }
+
+    fn submitted(
+        cx: &mut TestAppContext,
+        commit_steps: impl IntoIterator<Item = SetupStep>,
+    ) -> Mounted {
+        let mounted = mounted_form(cx, commit_steps);
+        mounted.form.update(cx, |form, cx| form.on_submit(cx));
+        pump(&mounted.rt);
+        cx.run_until_parked();
+        mounted
+    }
+
+    fn failed_on(field: Option<&str>) -> SetupStep {
+        SetupStep::Failed(SetupFailure {
+            message: VerbatimText::new("refused").into(),
+            field: field.map(str::to_owned),
+        })
+    }
+
+    fn failure_title(mounted: &Mounted, cx: &mut TestAppContext) -> Option<String> {
+        mounted.form.read_with(cx, |form, _| match &form.status {
+            Status::Attempt(AttemptStatus::Failure { title, .. }) => Some(title.clone()),
+            _ => None,
+        })
+    }
+
+    mod cancel {
+        use super::*;
+
+        #[gpui::test]
+        fn returns_form_to_idle(cx: &mut TestAppContext) {
+            let mounted = submitted(cx, [SetupStep::Busy]);
+
+            mounted.form.update(cx, |form, cx| form.on_submit(cx));
+
+            mounted.form.read_with(cx, |form, _| {
+                assert!(form.attempt.is_none() && matches!(form.status, Status::Idle));
+            });
+        }
+
+        #[gpui::test]
+        fn drops_commit_progress(cx: &mut TestAppContext) {
+            let mounted = submitted(cx, [SetupStep::Busy]);
+
+            mounted.form.update(cx, |form, cx| form.on_submit(cx));
+            cx.run_until_parked();
+
+            pump_until(&mounted.rt, || mounted.setup.commit_dropped());
         }
     }
 
-    fn running_attempt(mounted: &Mounted, cx: &mut TestAppContext) {
-        mounted.form.update(cx, |form, cx| form.on_submit(cx));
-        assert!(mounted.form.read_with(cx, |form, _| form.attempt.is_some()));
-        pump(&mounted.rt);
-    }
-
     #[gpui::test]
-    fn cancel_returns_the_form_to_idle_and_stops_the_attempt(cx: &mut TestAppContext) {
-        let mounted = mounted_form(cx);
-        running_attempt(&mounted, cx);
-        assert!(!saw_client_stop(&mounted.bus));
-
-        mounted.form.update(cx, |form, cx| form.on_submit(cx));
-        cx.run_until_parked();
-
-        mounted.form.read_with(cx, |form, _| {
-            assert!(form.attempt.is_none());
-            assert!(matches!(form.status, Status::Idle));
-        });
-        pump_until(&mounted.rt, || saw_client_stop(&mounted.bus));
-    }
-
-    #[gpui::test]
-    fn closing_the_form_stops_the_running_attempt(cx: &mut TestAppContext) {
-        let mounted = mounted_form(cx);
-        running_attempt(&mounted, cx);
-        assert!(!saw_client_stop(&mounted.bus));
-        let Mounted {
-            form,
-            bus,
-            rt,
-            _silent_vts,
-        } = mounted;
+    fn closing_form_drops_commit_progress(cx: &mut TestAppContext) {
+        let Mounted { form, setup, rt } = submitted(cx, [SetupStep::Busy]);
 
         drop(form);
         cx.update(|_| {});
         cx.run_until_parked();
 
-        pump_until(&rt, || saw_client_stop(&bus));
+        pump_until(&rt, || setup.commit_dropped());
     }
 
     #[gpui::test]
-    fn a_host_that_is_not_a_host_is_refused_before_any_attempt(cx: &mut TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        for host in ["ws://localhost", "local host", "::1", "user@host"] {
-            let mounted = mounted_form(cx);
-            mounted.form.update(cx, |form, cx| {
-                form.host
-                    .update(cx, |input, cx| input.set_content(host, cx));
-            });
-
-            mounted.form.update(cx, |form, cx| form.on_submit(cx));
-
-            mounted.form.read_with(cx, |form, _| {
-                let refused = matches!(
-                    &form.status,
-                    Status::Attempt(AttemptStatus::Failure { detail, .. })
-                        if *detail == tr!("vtube_connect_error_invalid_host")
-                );
-                assert!(form.attempt.is_none() && refused, "{host:?}");
-            });
-        }
-    }
-
-    #[gpui::test]
-    fn a_bracketed_ipv6_host_passes_the_host_check(cx: &mut TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let mounted = mounted_form(cx);
-        mounted.form.update(cx, |form, cx| {
-            form.host
-                .update(cx, |input, cx| input.set_content("[::1]", cx));
-        });
-
-        let values = mounted.form.update(cx, |form, cx| form.read_form(cx));
-
-        assert_eq!(values.map(|values| values.host), Some("[::1]".to_owned()));
-    }
-
-    #[gpui::test]
-    fn submitting_while_a_test_runs_starts_no_attempt(cx: &mut TestAppContext) {
-        let mounted = mounted_form(cx);
+    fn submitting_while_test_runs_starts_no_attempt(cx: &mut TestAppContext) {
+        let mounted = mounted_form(cx, [SetupStep::Busy]);
         mounted.form.update(cx, |form, cx| form.on_test(cx));
 
         mounted.form.update(cx, |form, cx| form.on_submit(cx));
 
         mounted.form.read_with(cx, |form, _| {
-            assert!(form.testing);
-            assert!(form.attempt.is_none());
+            assert!(form.testing && form.attempt.is_none())
         });
     }
 
-    #[test]
-    fn every_failure_the_connect_screen_reports_gets_its_own_translated_message() {
-        const REASONS: [VTubeDisconnectReason; 8] = [
-            VTubeDisconnectReason::ConnectFailed,
-            VTubeDisconnectReason::AuthRequired,
-            VTubeDisconnectReason::AuthDenied,
-            VTubeDisconnectReason::AuthTimeout,
-            VTubeDisconnectReason::AuthFailed,
-            VTubeDisconnectReason::SubscribeFailed,
-            VTubeDisconnectReason::SocketClosed,
-            VTubeDisconnectReason::Unresponsive,
-        ];
-        let failures: Vec<VTubeDisconnect> = REASONS
-            .into_iter()
-            .map(VTubeDisconnect::from)
-            .chain([VTubeDisconnect::NoAnswer])
-            .collect();
-        for lang in [forge_storage::Language::En, forge_storage::Language::Uk] {
-            crate::test_support::install_language(lang);
-            let unknown = failure_detail(VTubeDisconnect::Unknown);
-            let details: Vec<String> = failures.iter().copied().map(failure_detail).collect();
+    #[gpui::test]
+    fn approval_prompt_shows_while_awaiting_outside(cx: &mut TestAppContext) {
+        let mounted = submitted(
+            cx,
+            [
+                SetupStep::Busy,
+                SetupStep::AwaitingOutside {
+                    prompt: VerbatimText::new(PROMPT).into(),
+                },
+            ],
+        );
 
-            for (failure, detail) in failures.iter().zip(&details) {
-                assert!(
-                    *detail != unknown && !detail.starts_with("vtube_connect_error_"),
-                    "{lang:?} {failure:?} falls back to {detail:?}"
-                );
-            }
-            let distinct: std::collections::HashSet<&String> = details.iter().collect();
-            assert_eq!(distinct.len(), failures.len(), "{lang:?} {details:?}");
-        }
+        mounted.form.read_with(cx, |form, _| {
+            assert!(matches!(&form.status, Status::AwaitingApproval(prompt) if prompt == PROMPT));
+        });
     }
 
-    #[test]
-    fn a_test_that_times_out_reports_no_answer() {
-        assert_eq!(
-            VTubeDisconnect::from(&VTubeError::Timeout),
-            VTubeDisconnect::NoAnswer
+    #[gpui::test]
+    fn succeeded_step_announces_connection(cx: &mut TestAppContext) {
+        let connected = Rc::new(Cell::new(false));
+        let mounted = mounted_form(
+            cx,
+            [
+                SetupStep::Busy,
+                SetupStep::Succeeded(SetupSuccess::default()),
+            ],
         );
+        let seen = Rc::clone(&connected);
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&mounted.form, move |_, _: &VTubeConnected, _| {
+                seen.set(true)
+            })
+        });
+
+        mounted.form.update(cx, |form, cx| form.on_submit(cx));
+        pump(&mounted.rt);
+        cx.run_until_parked();
+
+        assert!(connected.get());
+    }
+
+    mod failure_title {
+        use super::*;
+
+        #[gpui::test]
+        fn names_invalid_input_when_failure_points_at_field(cx: &mut TestAppContext) {
+            let mounted = submitted(cx, [SetupStep::Busy, failed_on(Some(HOST))]);
+
+            assert_eq!(
+                failure_title(&mounted, cx),
+                Some(tr!("vtube_connect_error_title"))
+            );
+        }
+
+        #[gpui::test]
+        fn names_failed_connection_when_failure_has_no_field(cx: &mut TestAppContext) {
+            let mounted = submitted(cx, [SetupStep::Busy, failed_on(None)]);
+
+            assert_eq!(
+                failure_title(&mounted, cx),
+                Some(tr!("vtube_connect_failed"))
+            );
+        }
     }
 }

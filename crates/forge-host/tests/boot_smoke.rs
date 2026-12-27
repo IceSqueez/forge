@@ -222,7 +222,8 @@ fn setup_ports_are_keyed_by_integration_id_at_boot() {
             [
                 "donatello".to_owned(),
                 "monobank".to_owned(),
-                "obs".to_owned()
+                "obs".to_owned(),
+                "vtube".to_owned()
             ]
             .into()
         );

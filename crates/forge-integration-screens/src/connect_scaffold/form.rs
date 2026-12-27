@@ -544,51 +544,99 @@ pub(crate) fn form_buttons<V: 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::{endpoint_host_is_valid, read_endpoint};
+    use std::collections::BTreeMap;
 
-    #[test]
-    fn read_endpoint_fills_blank_fields_and_refuses_ports_outside_the_u16_range() {
-        const DEFAULT_PORT: u16 = 4455;
-        for (host, port, expected_host, expected_port) in [
-            ("", "", "fallback.lan", Some(DEFAULT_PORT)),
-            ("   ", "  ", "fallback.lan", Some(DEFAULT_PORT)),
-            (" studio.lan ", " 8001 ", "studio.lan", Some(8001)),
-            ("studio.lan", "1", "studio.lan", Some(1)),
-            ("studio.lan", "65535", "studio.lan", Some(u16::MAX)),
-            ("studio.lan", "0", "studio.lan", None),
-            ("studio.lan", "65536", "studio.lan", None),
-            ("studio.lan", "-1", "studio.lan", None),
-            ("studio.lan", "80a", "studio.lan", None),
-        ] {
+    use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
+    use rstest::rstest;
+
+    use super::*;
+
+    const SPEC: ConnectFlagSpec = ConnectFlagSpec {
+        auto_reconnect: &VTUBE_AUTO_RECONNECT,
+        connect_on_launch: &VTUBE_CONNECT_ON_LAUNCH,
+        auto_reconnect_id: "auto-reconnect",
+        connect_on_launch_id: "connect-on-launch",
+        auto_reconnect_label: String::new,
+        auto_reconnect_hint: String::new,
+        connect_on_launch_label: String::new,
+        connect_on_launch_hint: String::new,
+        save_failed: String::new,
+    };
+
+    fn live(
+        values: impl IntoIterator<Item = (&'static str, QuickActionFieldValue)>,
+    ) -> StoredSetup {
+        StoredSetup {
+            live_values: values
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+            ..StoredSetup::default()
+        }
+    }
+
+    fn pair(flags: ConnectFlags) -> (bool, bool) {
+        (flags.auto_reconnect, flags.connect_on_launch)
+    }
+
+    mod connect_flags_stored {
+        use super::*;
+
+        #[test]
+        fn reads_each_flag_from_its_own_key() {
+            let stored = live([
+                (
+                    VTUBE_AUTO_RECONNECT.name(),
+                    QuickActionFieldValue::Toggle(false),
+                ),
+                (
+                    VTUBE_CONNECT_ON_LAUNCH.name(),
+                    QuickActionFieldValue::Toggle(true),
+                ),
+            ]);
+
+            assert_eq!(pair(ConnectFlags::stored(&stored, &SPEC)), (false, true));
+        }
+
+        #[rstest]
+        #[case::missing(None)]
+        #[case::not_toggle(Some(QuickActionFieldValue::Text("false".to_owned())))]
+        fn falls_back_to_default_when_value_is_unusable(
+            #[case] value: Option<QuickActionFieldValue>,
+        ) {
+            let stored = live(value.map(|value| (VTUBE_AUTO_RECONNECT.name(), value)));
+
             assert_eq!(
-                read_endpoint(host, port, "fallback.lan", DEFAULT_PORT),
-                (expected_host.to_owned(), expected_port),
-                "{host:?} {port:?}"
+                pair(ConnectFlags::stored(&stored, &SPEC)),
+                pair(ConnectFlags::default())
             );
         }
     }
 
-    #[test]
-    fn endpoint_host_accepts_names_and_addresses_and_refuses_urls_and_stray_characters() {
-        for (host, valid) in [
-            ("localhost", true),
-            ("studio.lan", true),
-            ("192.0.2.10", true),
-            ("[::1]", true),
-            ("[fe80::1%eth0]", true),
-            ("", false),
-            ("::1", false),
-            ("host:8001", false),
-            ("ws://host", false),
-            ("host/path", false),
-            ("host\\path", false),
-            ("host?query", false),
-            ("host#frag", false),
-            ("user@host", false),
-            ("my host", false),
-            ("host\t", false),
-        ] {
-            assert_eq!(endpoint_host_is_valid(host), valid, "{host:?}");
+    mod stored_text {
+        use super::*;
+
+        #[rstest]
+        #[case::text(Some(QuickActionFieldValue::Text("studio.lan".to_owned())), Some("studio.lan"))]
+        #[case::int(Some(QuickActionFieldValue::Int(8001)), Some("8001"))]
+        #[case::toggle(Some(QuickActionFieldValue::Toggle(true)), None)]
+        #[case::missing(None, None)]
+        fn renders_stored_value_as_input_text(
+            #[case] value: Option<QuickActionFieldValue>,
+            #[case] expected: Option<&str>,
+        ) {
+            let stored = StoredSetup {
+                values: value
+                    .map(|value| ("host".to_owned(), value))
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>(),
+                ..StoredSetup::default()
+            };
+
+            assert_eq!(
+                super::super::stored_text(&stored, "host").as_deref(),
+                expected
+            );
         }
     }
 }

@@ -32,22 +32,29 @@ pub(crate) fn has_extension(id: &IntegrationId, extension: DetailExtension) -> b
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn each_extension_belongs_to_its_one_integration() {
-        let twitch = forge_platform_twitch::TWITCH_INTEGRATION.id;
-        let obs = forge_obs::OBS_INTEGRATION.id;
-        let kick = forge_platform_kick::KICK_INTEGRATION.id;
-        for (id, extension, expected) in [
-            (&twitch, DetailExtension::TwitchBotSection, true),
-            (&twitch, DetailExtension::ObsSettingsModal, false),
-            (&obs, DetailExtension::ObsSettingsModal, true),
-            (&obs, DetailExtension::TwitchBotSection, false),
-            (&kick, DetailExtension::TwitchBotSection, false),
-            (&kick, DetailExtension::ObsSettingsModal, false),
-        ] {
-            assert_eq!(has_extension(id, extension), expected, "{id} {extension:?}");
-        }
+    #[rstest]
+    #[case::twitch_bot_section(forge_platform_twitch::TWITCH_INTEGRATION.id, DetailExtension::TwitchBotSection)]
+    #[case::obs_settings_modal(forge_obs::OBS_INTEGRATION.id, DetailExtension::ObsSettingsModal)]
+    #[case::vtube_connect_form(forge_vtube::VTUBE_INTEGRATION.id, DetailExtension::VTubeConnectForm)]
+    fn extension_is_registered_for_its_integration(
+        #[case] integration: IntegrationId,
+        #[case] extension: DetailExtension,
+    ) {
+        assert!(has_extension(&integration, extension));
+    }
+
+    #[rstest]
+    #[case::twitch_bot_section_on_obs(forge_obs::OBS_INTEGRATION.id, DetailExtension::TwitchBotSection)]
+    #[case::obs_settings_modal_on_vtube(forge_vtube::VTUBE_INTEGRATION.id, DetailExtension::ObsSettingsModal)]
+    #[case::vtube_connect_form_on_obs(forge_obs::OBS_INTEGRATION.id, DetailExtension::VTubeConnectForm)]
+    fn extension_is_absent_from_other_integrations(
+        #[case] integration: IntegrationId,
+        #[case] extension: DetailExtension,
+    ) {
+        assert!(!has_extension(&integration, extension));
     }
 }

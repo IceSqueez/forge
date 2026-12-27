@@ -2084,3 +2084,39 @@ mod detail_lifetime {
         );
     }
 }
+
+mod donation_settings_attachment {
+    use gpui::TestAppContext;
+
+    use super::quick_action_bridge::{ShiftingActions, open_detail_with};
+    use crate::test_support::{ScriptedSetup, runtime, test_backend};
+
+    fn attached_for(id: &str, cx: &mut TestAppContext) -> bool {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let (backend, _writes) = test_backend();
+        let object = ShiftingActions::for_integration(id, "x").object();
+        let view = open_detail_with(cx, &rt, object, backend.credentials_repo());
+
+        view.update(cx, |detail, cx| {
+            detail.attach_donation_settings(ScriptedSetup::committing([]), cx);
+        });
+
+        view.read_with(cx, |detail, _| detail.sign_in.donation_settings.is_some())
+    }
+
+    #[gpui::test]
+    fn attaches_for_donation_integration(cx: &mut TestAppContext) {
+        assert!(attached_for("donatello", cx));
+    }
+
+    #[gpui::test]
+    fn stays_detached_for_obs_settings_modal(cx: &mut TestAppContext) {
+        assert!(!attached_for("obs", cx));
+    }
+
+    #[gpui::test]
+    fn stays_detached_for_vtube_connect_form(cx: &mut TestAppContext) {
+        assert!(!attached_for("vtube", cx));
+    }
+}

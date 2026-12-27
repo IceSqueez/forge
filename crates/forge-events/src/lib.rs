@@ -145,116 +145,143 @@ impl Event {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+    use serde_json::json;
+
     use super::*;
 
-    #[test]
-    fn debug_of_an_event_never_prints_its_payload() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "chat.message",
-            serde_json::json!({ "message": "viewer-private-text" }),
-        );
-
-        let printed = format!("{event:?}");
-
-        assert!(printed.contains("chat.message"), "{printed}");
-        assert!(!printed.contains("viewer-private-text"), "{printed}");
-    }
-
-    #[test]
-    fn event_causation_chain_field_present() {
-        let e = Event::new(EventSource::Timer, "timer.tick", serde_json::Value::Null);
-        let json = serde_json::to_value(&e).unwrap();
-        assert!(
-            json.get("caused_by").is_some(),
-            "caused_by must always be present in serialized Event"
-        );
-    }
-
-    #[test]
-    fn event_replay_backward_compat_missing_field() {
-        let json = serde_json::json!({
+    fn stored_event_without_optional_fields() -> serde_json::Value {
+        json!({
             "id": "01900000000000000000000000",
             "source": "core",
             "kind": "action.start",
             "timestamp": "1970-01-01T00:00:00Z",
             "payload": null,
             "caused_by": null
-        });
-        let e: Event = serde_json::from_value(json).unwrap();
-        assert!(
-            !e.replay,
-            "events without replay field must deserialize as false"
-        );
+        })
     }
 
-    #[test]
-    fn an_event_without_a_severity_or_with_an_unknown_one_deserializes_as_neutral() {
-        let base = serde_json::json!({
-            "id": "01900000000000000000000000",
-            "source": "core",
-            "kind": "action.start",
-            "timestamp": "1970-01-01T00:00:00Z",
-            "payload": null,
-            "caused_by": null
-        });
-        let mut unknown = base.clone();
-        unknown["severity"] = serde_json::json!("catastrophic");
+    mod debug {
+        use super::*;
 
-        for json in [base, unknown] {
-            let event: Event = serde_json::from_value(json.clone()).unwrap();
-            assert_eq!(event.severity, EventSeverity::Neutral, "{json}");
+        #[test]
+        fn prints_event_kind() {
+            let event = Event::new(EventSource::Twitch, "chat.message", json!({}));
+
+            let printed = format!("{event:?}");
+
+            assert!(printed.contains("chat.message"), "{printed}");
+        }
+
+        #[test]
+        fn never_prints_event_payload() {
+            let event = Event::new(
+                EventSource::Twitch,
+                "chat.message",
+                json!({ "message": "viewer-private-text" }),
+            );
+
+            let printed = format!("{event:?}");
+
+            assert!(!printed.contains("viewer-private-text"), "{printed}");
         }
     }
 
-    #[test]
-    fn a_rehearsal_is_a_replay_or_an_event_whose_payload_says_test_true() {
-        use serde_json::json;
-        for (replay, payload, expected) in [
-            (false, json!({ "message": "hi" }), false),
-            (true, json!({ "message": "hi" }), true),
-            (false, json!({ "test": true }), true),
-            (false, json!({ "test": false }), false),
-            (false, json!({ "test": "true" }), false),
-            (false, json!({ "test": 1 }), false),
-            (false, json!({ "nested": { "test": true } }), false),
-            (false, serde_json::Value::Null, false),
-            (true, serde_json::Value::Null, true),
-        ] {
-            let mut event = Event::new(EventSource::Twitch, "chat.message", payload.clone());
+    mod serialize {
+        use super::*;
+
+        #[test]
+        fn writes_caused_by_when_event_has_no_cause() {
+            let event = Event::new(EventSource::Timer, "timer.tick", serde_json::Value::Null);
+
+            let json = serde_json::to_value(&event).unwrap();
+
+            assert_eq!(json.get("caused_by"), Some(&serde_json::Value::Null));
+        }
+    }
+
+    mod deserialize {
+        use super::*;
+
+        #[test]
+        fn reads_missing_replay_as_false() {
+            let event: Event =
+                serde_json::from_value(stored_event_without_optional_fields()).unwrap();
+
+            assert!(!event.replay);
+        }
+
+        #[rstest]
+        #[case::missing(None)]
+        #[case::unknown(Some("catastrophic"))]
+        fn reads_severity_as_neutral(#[case] label: Option<&str>) {
+            let mut json = stored_event_without_optional_fields();
+            if let Some(label) = label {
+                json["severity"] = json!(label);
+            }
+
+            let event: Event = serde_json::from_value(json).unwrap();
+
+            assert_eq!(event.severity, EventSeverity::Neutral);
+        }
+    }
+
+    mod is_rehearsal {
+        use super::*;
+
+        #[rstest]
+        #[case::plain(false, json!({ "message": "hi" }), false)]
+        #[case::replay(true, json!({ "message": "hi" }), true)]
+        #[case::test_true(false, json!({ "test": true }), true)]
+        #[case::test_false(false, json!({ "test": false }), false)]
+        #[case::test_string(false, json!({ "test": "true" }), false)]
+        #[case::test_number(false, json!({ "test": 1 }), false)]
+        #[case::nested_test(false, json!({ "nested": { "test": true } }), false)]
+        #[case::null_payload(false, serde_json::Value::Null, false)]
+        #[case::replay_with_null_payload(true, serde_json::Value::Null, true)]
+        fn holds_only_for_replay_or_top_level_test_true(
+            #[case] replay: bool,
+            #[case] payload: serde_json::Value,
+            #[case] expected: bool,
+        ) {
+            let mut event = Event::new(EventSource::Twitch, "chat.message", payload);
             event.replay = replay;
 
-            assert_eq!(
-                event.is_rehearsal(),
-                expected,
-                "replay {replay}, payload {payload}"
-            );
+            assert_eq!(event.is_rehearsal(), expected);
         }
     }
 
-    #[test]
-    fn marking_an_object_payload_as_test_makes_it_a_rehearsal_and_keeps_its_fields() {
-        let mut event = Event::new(
-            EventSource::Core,
-            "action.start",
-            serde_json::json!({ "action_name": "greet", "test": false }),
-        );
+    mod mark_test_in_object_payload {
+        use super::*;
 
-        event.mark_test_in_object_payload();
+        fn marked_object_event() -> Event {
+            let mut event = Event::new(
+                EventSource::Core,
+                "action.start",
+                json!({ "action_name": "greet", "test": false }),
+            );
+            event.mark_test_in_object_payload();
+            event
+        }
 
-        assert_eq!(
-            (event.is_rehearsal(), event.payload["action_name"].as_str()),
-            (true, Some("greet"))
-        );
-    }
+        #[test]
+        fn makes_object_payload_rehearsal() {
+            assert!(marked_object_event().is_rehearsal());
+        }
 
-    #[test]
-    fn marking_a_non_object_payload_leaves_it_untouched() {
-        for payload in [
-            serde_json::Value::Null,
-            serde_json::json!("text"),
-            serde_json::json!([true]),
-        ] {
+        #[test]
+        fn keeps_object_payload_fields() {
+            assert_eq!(
+                marked_object_event().payload["action_name"].as_str(),
+                Some("greet")
+            );
+        }
+
+        #[rstest]
+        #[case::null(serde_json::Value::Null)]
+        #[case::string(json!("text"))]
+        #[case::array(json!([true]))]
+        fn leaves_non_object_payload_untouched(#[case] payload: serde_json::Value) {
             let mut event = Event::new(EventSource::Core, "action.start", payload.clone());
 
             event.mark_test_in_object_payload();

@@ -43,7 +43,7 @@ impl Subscriber for CapturedLogs {
 }
 
 #[test]
-fn a_malformed_payload_warning_names_the_kind_but_never_echoes_payload_values() {
+fn malformed_payload_warning_names_kind_but_never_echoes_payload_values() {
     let logs = CapturedLogs::default();
     tracing::subscriber::set_global_default(logs.clone()).unwrap();
     let event = Event::new(

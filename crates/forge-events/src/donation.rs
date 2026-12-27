@@ -76,6 +76,7 @@ impl fmt::Debug for DonationReceived {
 #[cfg(test)]
 mod tests {
     use forge_types::{DonationOrigin, Donor};
+    use rstest::rstest;
 
     use super::*;
     use crate::{Event, EventSource};
@@ -96,109 +97,123 @@ mod tests {
         }
     }
 
-    #[test]
-    fn announce_skips_history_and_flags_only_test_donations() {
-        for (origin, announced_test_flag) in [
-            (DonationOrigin::Live, Some(false)),
-            (DonationOrigin::Test, Some(true)),
-            (DonationOrigin::History, None),
-        ] {
+    mod announce {
+        use super::*;
+
+        #[test]
+        fn skips_history_donation() {
+            let announced = DonationReceived::announce(
+                &donation(Donor::Named(DONOR_NAME.to_owned()), DonationOrigin::History),
+                PLACEHOLDER,
+            );
+
+            assert_eq!(announced, None);
+        }
+
+        #[rstest]
+        #[case::live(DonationOrigin::Live, false)]
+        #[case::test(DonationOrigin::Test, true)]
+        fn flags_only_test_donation_as_test(#[case] origin: DonationOrigin, #[case] is_test: bool) {
             let announced = DonationReceived::announce(
                 &donation(Donor::Named(DONOR_NAME.to_owned()), origin),
                 PLACEHOLDER,
-            );
-            assert_eq!(
-                announced.map(|payload| payload.is_test),
-                announced_test_flag,
-                "origin {origin:?}"
-            );
-        }
-    }
+            )
+            .unwrap();
 
-    #[test]
-    fn announce_shows_the_placeholder_for_anonymous_and_hidden_donors() {
-        for (donor, shown, visibility) in [
-            (
-                Donor::Named(DONOR_NAME.to_owned()),
-                DONOR_NAME,
-                DonorVisibility::Named,
-            ),
-            (Donor::Anonymous, PLACEHOLDER, DonorVisibility::Anonymous),
-            (Donor::Hidden, PLACEHOLDER, DonorVisibility::Hidden),
-        ] {
+            assert_eq!(announced.is_test, is_test);
+        }
+
+        #[rstest]
+        #[case::named(Donor::Named(DONOR_NAME.to_owned()), DONOR_NAME, DonorVisibility::Named)]
+        #[case::anonymous(Donor::Anonymous, PLACEHOLDER, DonorVisibility::Anonymous)]
+        #[case::hidden(Donor::Hidden, PLACEHOLDER, DonorVisibility::Hidden)]
+        fn shows_placeholder_unless_donor_is_named(
+            #[case] donor: Donor,
+            #[case] shown: &str,
+            #[case] visibility: DonorVisibility,
+        ) {
             let announced =
                 DonationReceived::announce(&donation(donor, DonationOrigin::Live), PLACEHOLDER)
                     .unwrap();
+
             assert_eq!(
                 (announced.donor_name.as_str(), announced.donor_visibility),
                 (shown, visibility)
             );
         }
+
+        #[test]
+        fn preserves_amount_provider_id_message_and_time() {
+            let source = donation(Donor::Anonymous, DonationOrigin::Live);
+
+            let announced = DonationReceived::announce(&source, PLACEHOLDER).unwrap();
+
+            assert_eq!(
+                (
+                    announced.amount(),
+                    announced.provider.clone(),
+                    announced.donation_id.clone(),
+                    announced.message.clone(),
+                    announced.occurred_at,
+                ),
+                (
+                    source.amount.clone(),
+                    source.provider.clone(),
+                    source.donation_id.clone(),
+                    source.message.clone(),
+                    source.occurred_at,
+                )
+            );
+        }
     }
 
-    #[test]
-    fn announced_payload_carries_the_donation_amount_and_identity() {
-        let source = donation(Donor::Anonymous, DonationOrigin::Live);
-        let announced = DonationReceived::announce(&source, PLACEHOLDER).unwrap();
-        assert_eq!(
-            (
-                announced.amount(),
-                announced.provider.clone(),
-                announced.donation_id.clone(),
-                announced.message.clone(),
-                announced.occurred_at,
-            ),
-            (
-                source.amount.clone(),
-                source.provider.clone(),
-                source.donation_id.clone(),
-                source.message.clone(),
-                source.occurred_at,
+    mod from_event {
+        use super::*;
+
+        fn valid_payload() -> serde_json::Value {
+            DonationReceived::announce(
+                &donation(Donor::Anonymous, DonationOrigin::Live),
+                PLACEHOLDER,
             )
-        );
-    }
+            .unwrap()
+            .into_event(EventSource::Donation, None)
+            .payload
+        }
 
-    #[test]
-    fn a_donation_event_round_trips_through_the_bus_payload() {
-        let announced =
-            DonationReceived::announce(&donation(Donor::Hidden, DonationOrigin::Test), PLACEHOLDER)
-                .unwrap();
-        let event = announced.clone().into_event(EventSource::Donation, None);
+        #[test]
+        fn decodes_event_built_from_announced_donation() {
+            let announced = DonationReceived::announce(
+                &donation(Donor::Hidden, DonationOrigin::Test),
+                PLACEHOLDER,
+            )
+            .unwrap();
+            let event = announced.clone().into_event(EventSource::Donation, None);
 
-        assert_eq!(DonationReceived::from_event(&event), Some(announced));
-    }
+            assert_eq!(DonationReceived::from_event(&event), Some(announced));
+        }
 
-    #[test]
-    fn from_event_rejects_an_invalid_currency_or_a_negative_amount() {
-        let valid_payload = DonationReceived::announce(
-            &donation(Donor::Anonymous, DonationOrigin::Live),
-            PLACEHOLDER,
-        )
-        .unwrap()
-        .into_event(EventSource::Donation, None)
-        .payload;
-        let mut bad_currency = valid_payload.clone();
-        bad_currency["currency"] = serde_json::json!("UAH1");
-        let mut negative_amount = valid_payload;
-        negative_amount["amount_micros"] = serde_json::json!(-1);
-
-        for (case, payload) in [
-            ("invalid currency", bad_currency),
-            ("negative amount", negative_amount),
-        ] {
+        #[rstest]
+        #[case::invalid_currency("currency", serde_json::json!("UAH1"))]
+        #[case::negative_amount("amount_micros", serde_json::json!(-1))]
+        fn rejects_invalid_field(#[case] field: &str, #[case] value: serde_json::Value) {
+            let mut payload = valid_payload();
+            payload[field] = value;
             let event = Event::new(EventSource::Donation, DONATION_RECEIVED_KIND, payload);
-            assert_eq!(DonationReceived::from_event(&event), None, "case: {case}");
+
+            assert_eq!(DonationReceived::from_event(&event), None);
         }
     }
 
     #[test]
-    fn debug_never_prints_the_donor_name_or_message() {
+    fn debug_never_prints_donor_name_or_message() {
         let announced = DonationReceived::announce(
             &donation(Donor::Named(DONOR_NAME.to_owned()), DonationOrigin::Live),
             PLACEHOLDER,
         )
         .unwrap();
+
         let rendered = format!("{announced:?}");
+
         assert!(
             !rendered.contains(DONOR_NAME) && !rendered.contains(MESSAGE),
             "{rendered}"

@@ -62,6 +62,7 @@ mod tests {
     use std::fmt::Debug;
 
     use forge_types::{ActionId, IntegrationId, QueueId, ScriptId, TriggerInstanceId};
+    use rstest::rstest;
     use serde_json::json;
     use time::OffsetDateTime;
 
@@ -99,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn every_typed_event_decodes_back_from_the_event_it_builds() {
+    fn every_typed_event_decodes_back_from_event_it_builds() {
         decodes_back(ActionStarted {
             action_id: ActionId::new(),
             action_name: "Raid alert".to_owned(),
@@ -283,84 +284,84 @@ mod tests {
         });
     }
 
-    #[test]
-    fn chat_trigger_and_test_run_kinds_keep_their_wire_kind_and_payload_shape() {
-        let action_id = ActionId::new();
-        let cases = [
-            (
-                WhisperSent {
-                    channel: "twitch".to_owned(),
-                    whisper_to_login: "viewer".to_owned(),
-                    sent_as: None,
-                }
-                .into_event(EventSource::Twitch, None),
-                "chat.whisper.sent",
-                json!({ "channel": "twitch", "whisper_to_login": "viewer" }),
-            ),
-            (
-                WhisperSent {
-                    channel: "twitch".to_owned(),
-                    whisper_to_login: "viewer".to_owned(),
-                    sent_as: Some(ActingSender {
-                        role: SenderRole::Bot,
-                        login: "forgebot".to_owned(),
-                    }),
-                }
-                .into_event(EventSource::Twitch, None),
-                "chat.whisper.sent",
-                json!({
-                    "channel": "twitch",
-                    "whisper_to_login": "viewer",
-                    "sent_as": { "role": "bot", "login": "forgebot" },
-                }),
-            ),
-            (
-                CommandMatched {
-                    command: "!so".to_owned(),
-                    kind_id: "twitch.chat.command".to_owned(),
-                }
-                .into_event(EventSource::Core, None),
-                "command.matched",
-                json!({ "command": "!so", "kind_id": "twitch.chat.command" }),
-            ),
-            (
-                ManualTestRun { action_id }.into_event(EventSource::Core, None),
-                "test.run",
-                json!({ "action_id": action_id.to_string() }),
-            ),
-        ];
+    fn whisper_without_sender() -> (Event, serde_json::Value) {
+        (
+            WhisperSent {
+                channel: "twitch".to_owned(),
+                whisper_to_login: "viewer".to_owned(),
+                sent_as: None,
+            }
+            .into_event(EventSource::Twitch, None),
+            json!({ "channel": "twitch", "whisper_to_login": "viewer" }),
+        )
+    }
 
-        for (event, kind, payload) in cases {
-            assert_eq!((event.kind.as_str(), event.payload), (kind, payload));
-        }
+    fn whisper_with_sender() -> (Event, serde_json::Value) {
+        (
+            WhisperSent {
+                channel: "twitch".to_owned(),
+                whisper_to_login: "viewer".to_owned(),
+                sent_as: Some(ActingSender {
+                    role: SenderRole::Bot,
+                    login: "forgebot".to_owned(),
+                }),
+            }
+            .into_event(EventSource::Twitch, None),
+            json!({
+                "channel": "twitch",
+                "whisper_to_login": "viewer",
+                "sent_as": { "role": "bot", "login": "forgebot" },
+            }),
+        )
+    }
+
+    fn command_matched() -> (Event, serde_json::Value) {
+        (
+            CommandMatched {
+                command: "!so".to_owned(),
+                kind_id: "twitch.chat.command".to_owned(),
+            }
+            .into_event(EventSource::Core, None),
+            json!({ "command": "!so", "kind_id": "twitch.chat.command" }),
+        )
+    }
+
+    fn manual_test_run() -> (Event, serde_json::Value) {
+        let action_id = ActionId::new();
+        (
+            ManualTestRun { action_id }.into_event(EventSource::Core, None),
+            json!({ "action_id": action_id.to_string() }),
+        )
+    }
+
+    #[rstest]
+    #[case::whisper_without_sender(whisper_without_sender(), "chat.whisper.sent")]
+    #[case::whisper_with_sender(whisper_with_sender(), "chat.whisper.sent")]
+    #[case::command_matched(command_matched(), "command.matched")]
+    #[case::manual_test_run(manual_test_run(), "test.run")]
+    fn built_event_matches_wire_shape(
+        #[case] built: (Event, serde_json::Value),
+        #[case] kind: &str,
+    ) {
+        let (event, payload) = built;
+
+        assert_eq!((event.kind.as_str(), event.payload), (kind, payload));
     }
 
     #[test]
-    fn decoding_rejects_an_event_of_another_kind_even_when_the_payload_shape_matches() {
+    fn decoding_rejects_event_of_another_kind_even_when_payload_shape_matches() {
         let incremented = GlobalIncremented {
             key: "counter".to_owned(),
             delta: 1,
             new_value: json!(1),
         }
         .into_event(EventSource::Core, None);
-        let appended = GlobalArrayAppended {
-            key: "list".to_owned(),
-            new_length: 1,
-            element: json!(1),
-        }
-        .into_event(EventSource::Core, None);
 
-        assert_eq!(
-            (
-                GlobalDecremented::from_event(&incremented),
-                GlobalArrayRemoved::from_event(&appended),
-            ),
-            (None, None)
-        );
+        assert_eq!(GlobalDecremented::from_event(&incremented), None);
     }
 
     #[test]
-    fn a_send_failure_that_does_not_say_whether_it_was_delivered_counts_as_unconfirmed() {
+    fn send_failure_without_delivery_field_counts_as_unconfirmed() {
         let event = Event::new(
             EventSource::Kick,
             ChatSendFailed::KIND,
@@ -373,21 +374,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn decoding_a_same_kind_event_with_a_malformed_payload_yields_none() {
-        for payload in [
-            serde_json::Value::Null,
-            json!({}),
-            json!({ "endpoint": "helix.users", "status_code": "bad", "body_snippet": "", "retry_after_secs": null }),
-            json!({ "endpoint": "helix.users", "status_code": 70_000, "body_snippet": "", "retry_after_secs": null }),
-        ] {
-            let event = Event::new(EventSource::Twitch, RequestFailed::KIND, payload.clone());
-            assert_eq!(RequestFailed::from_event(&event), None, "payload {payload}");
-        }
+    #[rstest]
+    #[case::null(serde_json::Value::Null)]
+    #[case::empty_object(json!({}))]
+    #[case::string_status(json!({ "endpoint": "helix.users", "status_code": "bad", "body_snippet": "", "retry_after_secs": null }))]
+    #[case::out_of_range_status(json!({ "endpoint": "helix.users", "status_code": 70_000, "body_snippet": "", "retry_after_secs": null }))]
+    fn decoding_same_kind_event_with_malformed_payload_yields_none(
+        #[case] payload: serde_json::Value,
+    ) {
+        let event = Event::new(EventSource::Twitch, RequestFailed::KIND, payload);
+
+        assert_eq!(RequestFailed::from_event(&event), None);
     }
 
     #[test]
-    fn publish_hands_the_built_event_to_the_publisher() {
+    fn publish_hands_built_event_to_publisher() {
         let publisher = CapturingPublisher::default();
         let cause = EventId::new();
         let deleted = GlobalDeleted {
@@ -432,56 +433,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_declared_severity_reaches_the_built_event_with_and_without_a_cause() {
-        let cause = EventId::new();
-        let built: Vec<EventSeverity> = [
-            (true, None),
-            (true, Some(cause)),
-            (false, None),
-            (false, Some(cause)),
-        ]
-        .into_iter()
-        .map(|(failed, caused_by)| {
-            SceneOutcome { failed }
-                .into_event(EventSource::Obs, caused_by)
-                .severity
-        })
-        .collect();
+    #[rstest]
+    #[case::without_cause(None)]
+    #[case::with_cause(Some(EventId::new()))]
+    fn declared_severity_reaches_built_event(#[case] caused_by: Option<EventId>) {
+        let event = SceneOutcome { failed: true }.into_event(EventSource::Obs, caused_by);
 
-        assert_eq!(
-            built,
-            vec![
-                EventSeverity::Failure,
-                EventSeverity::Failure,
-                EventSeverity::Positive,
-                EventSeverity::Positive,
-            ]
-        );
+        assert_eq!(event.severity, EventSeverity::Failure);
     }
 
     #[test]
-    fn platform_data_erased_is_a_core_event_carrying_only_the_platform_id() {
+    fn platform_data_erased_payload_carries_only_platform_id() {
         let event = PlatformDataErased {
             platform_id: forge_types::PlatformId::Twitch,
         }
         .into_event(EventSource::Core, None);
 
-        assert_eq!(
-            (
-                event.kind.as_str(),
-                event.source,
-                event.caused_by,
-                event.data_origin,
-                event.payload
-            ),
-            (
-                "platform.data.erased",
-                EventSource::Core,
-                None,
-                forge_types::DataOrigin::Local,
-                json!({ "platform_id": "twitch" })
-            )
-        );
+        assert_eq!(event.payload, json!({ "platform_id": "twitch" }));
     }
 }

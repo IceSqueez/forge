@@ -152,55 +152,78 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_automation_attempt_leaves_its_origin_off_the_wire_and_reads_back_as_automation() {
-        let wire = serde_json::to_value(attempt()).unwrap();
-        let back: ChatSendAttempt = serde_json::from_value(wire.clone()).unwrap();
+    mod chat_send_attempt {
+        use super::*;
 
-        assert_eq!(
-            (wire.get("origin"), back.origin),
-            (None, SendOrigin::Automation)
-        );
-    }
+        #[test]
+        fn automation_origin_is_left_off_wire() {
+            let wire = serde_json::to_value(attempt()).unwrap();
 
-    #[test]
-    fn an_operator_attempt_names_its_origin_on_the_wire_and_reads_back_unchanged() {
-        let operator = ChatSendAttempt {
-            origin: SendOrigin::Operator,
-            ..attempt()
-        };
-
-        let wire = serde_json::to_value(&operator).unwrap();
-        let back: ChatSendAttempt = serde_json::from_value(wire.clone()).unwrap();
-
-        assert_eq!(
-            (wire["origin"].as_str(), back),
-            (Some("operator"), operator)
-        );
-    }
-
-    #[test]
-    fn a_correlated_attempt_reads_as_a_plain_attempt_and_a_plain_one_as_uncorrelated() {
-        let request = EventId::new();
-        let correlated = CorrelatedChatSendAttempt {
-            attempt: attempt(),
-            outcomes_caused_by: Some(request),
+            assert_eq!(wire.get("origin"), None);
         }
-        .into_event(EventSource::Kick, Some(request));
-        let plain = attempt().into_event(EventSource::Kick, None);
 
-        assert_eq!(
-            (
-                ChatSendAttempt::from_event(&correlated),
+        #[test]
+        fn wire_without_origin_reads_back_as_automation() {
+            let mut wire = serde_json::to_value(attempt()).unwrap();
+            wire.as_object_mut().unwrap().remove("origin");
+
+            let back: ChatSendAttempt = serde_json::from_value(wire).unwrap();
+
+            assert_eq!(back.origin, SendOrigin::Automation);
+        }
+
+        #[test]
+        fn operator_origin_is_named_on_wire() {
+            let operator = ChatSendAttempt {
+                origin: SendOrigin::Operator,
+                ..attempt()
+            };
+
+            let wire = serde_json::to_value(&operator).unwrap();
+
+            assert_eq!(wire["origin"].as_str(), Some("operator"));
+        }
+
+        #[test]
+        fn operator_attempt_reads_back_unchanged() {
+            let operator = ChatSendAttempt {
+                origin: SendOrigin::Operator,
+                ..attempt()
+            };
+            let wire = serde_json::to_value(&operator).unwrap();
+
+            let back: ChatSendAttempt = serde_json::from_value(wire).unwrap();
+
+            assert_eq!(back, operator);
+        }
+    }
+
+    mod correlated_chat_send_attempt {
+        use super::*;
+
+        #[test]
+        fn decodes_as_plain_attempt() {
+            let request = EventId::new();
+            let correlated = CorrelatedChatSendAttempt {
+                attempt: attempt(),
+                outcomes_caused_by: Some(request),
+            }
+            .into_event(EventSource::Kick, Some(request));
+
+            assert_eq!(ChatSendAttempt::from_event(&correlated), Some(attempt()));
+        }
+
+        #[test]
+        fn plain_attempt_decodes_as_uncorrelated() {
+            let plain = attempt().into_event(EventSource::Kick, None);
+
+            assert_eq!(
                 CorrelatedChatSendAttempt::from_event(&plain),
-            ),
-            (
-                Some(attempt()),
                 Some(CorrelatedChatSendAttempt {
                     attempt: attempt(),
                     outcomes_caused_by: None,
                 })
-            )
-        );
+            );
+        }
     }
 }

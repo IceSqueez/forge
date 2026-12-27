@@ -117,63 +117,90 @@ impl From<PlatformId> for EventSource {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn every_platform_id_converts_to_the_event_source_with_its_wire_spelling_and_back() {
-        for platform in PlatformId::ALL {
-            let source = EventSource::from(platform);
-            assert_eq!(
-                (
+    mod from_platform_id {
+        use super::*;
+
+        #[test]
+        fn serializes_with_platform_wire_spelling_for_every_platform() {
+            for platform in PlatformId::ALL {
+                assert_eq!(
+                    serde_json::to_value(EventSource::from(platform)).unwrap(),
+                    serde_json::json!(platform.as_str()),
+                    "{platform:?}"
+                );
+            }
+        }
+    }
+
+    mod to_platform_id {
+        use super::*;
+
+        #[test]
+        fn inverts_from_platform_id_for_every_platform() {
+            for platform in PlatformId::ALL {
+                assert_eq!(EventSource::from(platform).to_platform_id(), Some(platform));
+            }
+        }
+
+        #[rstest]
+        fn returns_none_for_non_platform_source(
+            #[values(
+                EventSource::Core,
+                EventSource::Rhai,
+                EventSource::Http,
+                EventSource::Obs,
+                EventSource::VTube,
+                EventSource::Discord,
+                EventSource::Midi,
+                EventSource::Hotkey,
+                EventSource::Timer,
+                EventSource::Server,
+                EventSource::Audio,
+                EventSource::Donation
+            )]
+            source: EventSource,
+        ) {
+            assert_eq!(source.to_platform_id(), None);
+        }
+    }
+
+    mod as_str {
+        use super::*;
+
+        #[test]
+        fn matches_serde_spelling_for_every_source() {
+            for source in EventSource::ALL {
+                assert_eq!(
                     serde_json::to_value(source).unwrap(),
-                    source.to_platform_id()
-                ),
-                (serde_json::json!(platform.as_str()), Some(platform)),
-                "{platform:?}"
-            );
+                    serde_json::json!(source.as_str()),
+                    "{source:?}"
+                );
+            }
         }
     }
 
-    #[test]
-    fn to_platform_id_for_core_sources_returns_none() {
-        let non_platform = [
-            EventSource::Core,
-            EventSource::Rhai,
-            EventSource::Http,
-            EventSource::Obs,
-            EventSource::VTube,
-            EventSource::Discord,
-            EventSource::Midi,
-            EventSource::Hotkey,
-            EventSource::Timer,
-            EventSource::Server,
-            EventSource::Audio,
-            EventSource::Donation,
-        ];
-        for src in non_platform {
+    mod from_str {
+        use super::*;
+
+        #[test]
+        fn parses_as_str_spelling_for_every_source() {
+            for source in EventSource::ALL {
+                assert_eq!(source.as_str().parse::<EventSource>().ok(), Some(source));
+            }
+        }
+
+        #[rstest]
+        #[case::capitalized("Twitch")]
+        #[case::empty("")]
+        fn refuses_spelling_outside_roster(#[case] spelling: &str) {
             assert_eq!(
-                src.to_platform_id(),
-                None,
-                "{src:?} should not map to a PlatformId"
+                spelling.parse::<EventSource>(),
+                Err(UnknownEventSource(spelling.to_owned()))
             );
         }
-    }
-
-    #[test]
-    fn every_source_has_one_spelling_across_as_str_serde_and_from_str() {
-        for source in EventSource::ALL {
-            assert_eq!(
-                serde_json::to_value(source).unwrap(),
-                serde_json::json!(source.as_str()),
-                "{source:?}"
-            );
-            assert_eq!(source.as_str().parse::<EventSource>().ok(), Some(source));
-        }
-    }
-
-    #[test]
-    fn a_spelling_outside_the_roster_is_refused() {
-        assert!("Twitch".parse::<EventSource>().is_err());
-        assert!("".parse::<EventSource>().is_err());
     }
 }

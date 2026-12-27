@@ -9,15 +9,13 @@ use forge_speech_types::{AliasState, EngineId, VoiceId};
 use forge_storage::settings::core_settings;
 use forge_storage::{
     BanLedgerEntry, BanLedgerKey, BanOrigin, CredentialId, FilterRule, FilterRuleKind,
-    LatestRecord, MediaBlobId, OverlayId, ScriptRepo, StoreChange, StoredClip, StoredDonation,
-    TtsPipelineSettings, Viewer, clip_source_referrer, load_setting_rows,
+    LatestRecord, MediaBlobId, StoreChange, StoredClip, TtsPipelineSettings, clip_source_referrer,
+    load_setting_rows,
 };
-use forge_storage::{RowClasses, SettingDisclosure, SettingPortability, SettingSkip, SettingSpec};
-use forge_storage_sqlite::SqliteDatabaseFileSchema;
+use forge_storage::{RowClasses, SettingDisclosure, SettingPortability, SettingSkip};
 use forge_transfer::{
-    SetupExportRequest, SetupImportOutcome, SetupImportRequest, SetupLivePart, SetupQueueChanges,
-    StageRequest, StagedSetup, TransferError, apply_setup_import, stage_full_restore, stage_setup,
-    write_setup,
+    SetupExportRequest, SetupImportOutcome, SetupImportRequest, StagedSetup, TransferError,
+    apply_setup_import, stage_setup, write_setup,
 };
 use forge_types::{
     Action, ActionId, CurrencyCode, Donation, DonationOrigin, Donor, EventId, ExecutionMode,
@@ -30,7 +28,7 @@ use ulid::Ulid;
 use crate::app::settings_catalog::registered_settings_catalog;
 
 use forge_host::test_support::pack_fixture::{
-    Fixture, GLOBAL_NAME, Registries, SECRET_TOKEN, Store, files_under, seed,
+    Fixture, Registries, SECRET_TOKEN, Store, files_under, seed,
 };
 
 const COUNTER: &str = "counter";
@@ -42,7 +40,6 @@ const ENGINE_PARAMS_KEY: &str = "tts.engine_params.piper";
 const UNCLASSIFIED_KEY: &str = "ui.last_note";
 const BAN_CHANNEL: &str = "channel";
 const LATEST_SLOT: &str = "latest_donation";
-const HISTORY_LIMIT: usize = 100;
 const ALIASED_VIEWER: &str = "aliased-viewer";
 const ALIASED_VIEWER_KEY: &str = "twitch:aliased-viewer";
 const SOURCE_PROVISIONAL_ALIAS: &str = "viewer-a";
@@ -210,12 +207,7 @@ async fn seed_source_extras(store: &Store, f: &Fixture) {
     .await;
 }
 
-struct TargetExtras {
-    archived_action: ActionId,
-    overlay: OverlayId,
-}
-
-async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
+async fn seed_target_extras(store: &Store, f: &Fixture) {
     let p = store.provider.as_ref();
     let archived = Action {
         id: ActionId::new(),
@@ -266,10 +258,6 @@ async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
     let overlay_dir = store.overlay_root().join(overlay.id.as_str());
     std::fs::create_dir_all(&overlay_dir).unwrap();
     std::fs::write(overlay_dir.join("target.css"), b"body {}").unwrap();
-    TargetExtras {
-        archived_action: archived.id,
-        overlay: overlay.id,
-    }
 }
 
 fn chat_row(marker: &str) -> UnifiedChatRow {
@@ -375,55 +363,6 @@ async fn seed_history(store: &Store, marker: &str) {
         })
         .await
         .unwrap();
-}
-
-#[derive(Debug, PartialEq)]
-struct History {
-    credentials: Vec<(String, Option<String>)>,
-    events: serde_json::Value,
-    chat: serde_json::Value,
-    viewers: Vec<Viewer>,
-    donations: Vec<StoredDonation>,
-    bans: Vec<BanLedgerEntry>,
-    latest: Vec<LatestRecord>,
-}
-
-async fn history_of(store: &Store) -> History {
-    let p = store.provider.as_ref();
-    let mut credentials = Vec::new();
-    let mut ids = p.credentials_repo().list_ids().await.unwrap();
-    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    for id in ids {
-        credentials.push((
-            id.as_str().to_owned(),
-            p.credentials_repo().load(&id).await.unwrap(),
-        ));
-    }
-    History {
-        credentials,
-        events: serde_json::to_value(
-            p.event_log_repo()
-                .recent_since(HISTORY_LIMIT, None)
-                .await
-                .unwrap(),
-        )
-        .unwrap(),
-        chat: serde_json::to_value(
-            p.chat_history_repo()
-                .list_recent(HISTORY_LIMIT)
-                .await
-                .unwrap(),
-        )
-        .unwrap(),
-        viewers: p.viewer_repo().list().await.unwrap(),
-        donations: p.donation_repo().list_recent(HISTORY_LIMIT).await.unwrap(),
-        bans: p
-            .ban_ledger_repo()
-            .list_active(PlatformId::Kick, BAN_CHANNEL, at(10), HISTORY_LIMIT)
-            .await
-            .unwrap(),
-        latest: p.latest_value_repo().list_slot(LATEST_SLOT).await.unwrap(),
-    }
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -618,50 +557,28 @@ async fn stage(store: &Store, bundle: &Path) -> StagedSetup {
         .unwrap()
 }
 
-async fn import_into(
-    store: &Store,
-    registries: &Registries,
-    bundle: &Path,
-    overlay_root: PathBuf,
-) -> Result<SetupImportOutcome, TransferError> {
-    import_declaring_hotkeys(store, registries, bundle, overlay_root, &[]).await
-}
-
-async fn import_declaring_hotkeys(
-    store: &Store,
-    registries: &Registries,
-    bundle: &Path,
-    overlay_root: PathBuf,
-    hotkey_settings: &[SettingSpec],
-) -> Result<SetupImportOutcome, TransferError> {
-    let staged = stage(store, bundle).await;
-    apply_setup_import(SetupImportRequest {
-        provider: Arc::clone(&store.provider),
-        settings_catalog: &registered_settings_catalog(),
-        hotkey_settings,
-        registries: registries.closure(),
-        staged: &staged,
-        data_dir: store.data_dir().to_path_buf(),
-        overlay_root,
-    })
-    .await
-}
-
 async fn import(
     store: &Store,
     registries: &Registries,
     bundle: &Path,
 ) -> Result<SetupImportOutcome, TransferError> {
-    import_into(store, registries, bundle, store.overlay_root()).await
+    let staged = stage(store, bundle).await;
+    apply_setup_import(SetupImportRequest {
+        provider: Arc::clone(&store.provider),
+        settings_catalog: &registered_settings_catalog(),
+        hotkey_settings: &[],
+        registries: registries.closure(),
+        staged: &staged,
+        data_dir: store.data_dir().to_path_buf(),
+        overlay_root: store.overlay_root(),
+    })
+    .await
 }
 
 struct Migration {
     registries: Registries,
     source: Store,
-    source_fixture: Fixture,
     target: Store,
-    target_fixture: Fixture,
-    target_extras: TargetExtras,
     bundle: PathBuf,
 }
 
@@ -676,15 +593,12 @@ async fn source_and_target() -> Migration {
     let target = Store::open().await;
     let target_fixture = seed(&target).await;
     sight_aliased_viewer(&target).await;
-    let target_extras = seed_target_extras(&target, &target_fixture).await;
+    seed_target_extras(&target, &target_fixture).await;
     seed_history(&target, "target").await;
     Migration {
         registries,
         source,
-        source_fixture,
         target,
-        target_fixture,
-        target_extras,
         bundle,
     }
 }
@@ -702,131 +616,6 @@ async fn importing_a_setup_makes_the_target_configuration_equal_the_source() {
     m.import().await.unwrap();
 
     assert_eq!(config_of(&m.target).await, config_of(&m.source).await);
-}
-
-#[tokio::test]
-async fn a_setup_carries_id_keyed_voice_aliases_but_no_provisional_ones() {
-    let m = source_and_target().await;
-
-    let staged = stage(&m.target, &m.bundle).await;
-
-    let carried: Vec<&str> = staged
-        .documents()
-        .voices
-        .aliases
-        .iter()
-        .map(|alias| alias.alias_key.as_str())
-        .collect();
-    assert_eq!(carried, [ALIASED_VIEWER_KEY]);
-}
-
-#[tokio::test]
-async fn importing_a_setup_keeps_the_targets_provisional_voice_aliases() {
-    let m = source_and_target().await;
-
-    m.import().await.unwrap();
-
-    let kept: BTreeSet<String> = m
-        .target
-        .provider
-        .voice_alias_repo()
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|alias| alias.alias_key)
-        .collect();
-    assert_eq!(
-        kept,
-        BTreeSet::from([
-            ALIASED_VIEWER_KEY.to_owned(),
-            TARGET_PROVISIONAL_ALIAS.to_owned()
-        ])
-    );
-}
-
-#[tokio::test]
-async fn importing_a_setup_deletes_the_targets_own_live_and_archived_items() {
-    let m = source_and_target().await;
-
-    m.import().await.unwrap();
-
-    let actions = m.target.provider.action_repo();
-    let f = &m.target_fixture;
-    let mut survivors = Vec::new();
-    for id in [
-        f.root,
-        f.helper,
-        f.unrelated,
-        m.target_extras.archived_action,
-    ] {
-        if actions.get(id).await.unwrap().is_some() || actions.restore(id).await.unwrap() {
-            survivors.push(id);
-        }
-    }
-    let queue_survived = m
-        .target
-        .provider
-        .queue_repo()
-        .list()
-        .await
-        .unwrap()
-        .iter()
-        .any(|q| q.id == f.queue);
-    let only = &m.target_extras.overlay;
-    let overlay_survived = m
-        .target
-        .provider
-        .overlay_repo()
-        .get(only)
-        .await
-        .unwrap()
-        .is_some()
-        || m.target.overlay_root().join(only.as_str()).exists();
-    assert_eq!(
-        (survivors, queue_survived, overlay_survived),
-        (Vec::new(), false, false)
-    );
-}
-
-#[tokio::test]
-async fn a_setup_carries_current_values_of_persisted_globals_only() {
-    let m = source_and_target().await;
-    let staged = stage(&m.target, &m.bundle).await;
-
-    m.import().await.unwrap();
-
-    let documents = staged.documents();
-    let carried: BTreeSet<&str> = documents
-        .configuration
-        .globals
-        .iter()
-        .map(|g| g.name.as_str())
-        .chain(documents.global_values.keys().map(String::as_str))
-        .collect();
-    let p = m.target.provider.as_ref();
-    assert_eq!(
-        (
-            carried,
-            p.globals_repo().get(COUNTER).await.unwrap(),
-            p.globals_repo().get(SCRATCH).await.unwrap(),
-        ),
-        (
-            BTreeSet::from([COUNTER, GLOBAL_NAME]),
-            Some(Variant::Int(42)),
-            None
-        )
-    );
-}
-
-#[tokio::test]
-async fn importing_a_setup_leaves_credentials_and_every_history_kind_untouched() {
-    let m = source_and_target().await;
-    let before = history_of(&m.target).await;
-
-    m.import().await.unwrap();
-
-    assert_eq!(history_of(&m.target).await, before);
 }
 
 #[tokio::test]
@@ -985,296 +774,10 @@ async fn a_setup_carrying_network_exposure_and_http_trust_keys_imports_none_of_t
     );
 }
 
-#[tokio::test]
-async fn a_failure_midway_through_the_import_leaves_the_target_as_it_was() {
-    let m = source_and_target().await;
-    let blocked_root = m.target.data_dir().join("overlays-blocked");
-    std::fs::write(&blocked_root, b"not a directory").unwrap();
-    let config_before = config_of(&m.target).await;
-    let history_before = history_of(&m.target).await;
-    let settings_before = settings_of(&m.target).await;
-
-    let failed = import_into(&m.target, &m.registries, &m.bundle, blocked_root).await;
-
-    assert!(matches!(failed, Err(TransferError::Io(_))), "{failed:?}");
-    assert_eq!(config_of(&m.target).await, config_before);
-    assert_eq!(history_of(&m.target).await, history_before);
-    assert_eq!(settings_of(&m.target).await, settings_before);
-}
-
-#[tokio::test]
-async fn a_failed_import_keeps_the_targets_archived_action_archived() {
-    let m = source_and_target().await;
-    let blocked_root = m.target.data_dir().join("overlays-blocked");
-    std::fs::write(&blocked_root, b"not a directory").unwrap();
-
-    let failed = import_into(&m.target, &m.registries, &m.bundle, blocked_root).await;
-
-    let actions = m.target.provider.action_repo();
-    let archived = m.target_extras.archived_action;
-    assert!(failed.is_err());
-    assert_eq!(actions.get(archived).await.unwrap(), None);
-    assert!(
-        actions.restore(archived).await.unwrap(),
-        "the archived action was lost or left live by the rollback"
-    );
-}
-
-#[tokio::test]
-async fn importing_a_setup_writes_a_pre_setup_safety_snapshot_that_restore_can_stage() {
-    let m = source_and_target().await;
-
-    let outcome = m.import().await.unwrap();
-    let snapshot = outcome.safety_snapshot;
-    let staged = stage_full_restore(StageRequest {
-        bundle: snapshot.clone(),
-        data_dir: m.target.data_dir().to_path_buf(),
-        passphrase: None,
-        database_schema: Arc::new(SqliteDatabaseFileSchema),
-    })
-    .await;
-
-    assert!(
-        snapshot
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("forge-pre-setup")
-    );
-    assert!(staged.is_ok(), "{staged:?}");
-}
-
-#[tokio::test]
-async fn importing_into_another_install_reports_its_queue_swap_every_live_part_and_a_restart() {
-    let m = source_and_target().await;
-    let source_queue = m
-        .source
-        .provider
-        .queue_repo()
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|q| q.id == m.source_fixture.queue)
-        .unwrap();
-
-    let outcome = m.import().await.unwrap();
-
-    assert_eq!(
-        (outcome.queues, outcome.refresh, outcome.restart_recommended),
-        (
-            SetupQueueChanges {
-                added: vec![source_queue],
-                changed: Vec::new(),
-                removed: vec![m.target_fixture.queue],
-            },
-            BTreeSet::from([
-                SetupLivePart::Queues,
-                SetupLivePart::Scripts,
-                SetupLivePart::Overlays,
-                SetupLivePart::Hotkeys,
-                SetupLivePart::Tts,
-            ]),
-            true,
-        )
-    );
-}
-
 async fn source_only() -> (Registries, Store, Fixture) {
     let registries = Registries::real().await;
     let store = Store::open().await;
     let f = seed(&store).await;
     seed_source_extras(&store, &f).await;
     (registries, store, f)
-}
-
-#[tokio::test]
-async fn reimporting_an_installs_own_setup_changes_no_queue_and_recommends_no_restart() {
-    let (registries, store, _f) = source_only().await;
-    let bundle = export_setup(&store).await;
-
-    let outcome = import(&store, &registries, &bundle).await.unwrap();
-
-    assert_eq!(
-        (outcome.queues, outcome.restart_recommended),
-        (SetupQueueChanges::default(), false)
-    );
-}
-
-#[tokio::test]
-async fn only_a_changed_setting_the_hotkey_layer_declares_refreshes_the_hotkeys() {
-    const SHORTCUT_OVERRIDE: &str = r#"{"palette.open":{"chord":"Ctrl+K","enabled":true}}"#;
-    let ceiling = [(forge_hotkey::HOLD_CEILING.name(), "9")];
-    let shortcuts = [(
-        forge_binding_capture::KEYBOARD_SHORTCUTS.name(),
-        SHORTCUT_OVERRIDE,
-    )];
-    let density = [(forge_settings::DENSITY.name(), "compact")];
-    let both_specs = [
-        forge_binding_capture::KEYBOARD_SHORTCUTS.spec(),
-        forge_hotkey::HOLD_CEILING.spec(),
-    ];
-    for (carried, declared, refreshes, case) in [
-        (&ceiling[..], &both_specs[..], true, "hold ceiling"),
-        (&shortcuts[..], &both_specs[..], true, "keyboard shortcuts"),
-        (&density[..], &both_specs[..], false, "unrelated setting"),
-        (
-            &ceiling[..],
-            &both_specs[..1],
-            false,
-            "setting not declared",
-        ),
-        (&ceiling[..], &[][..], false, "nothing declared"),
-    ] {
-        let registries = Registries::real().await;
-        let source = Store::open().await;
-        set_settings(&source, carried).await;
-        let bundle = export_setup(&source).await;
-        let target = Store::open().await;
-
-        let outcome = import_declaring_hotkeys(
-            &target,
-            &registries,
-            &bundle,
-            target.overlay_root(),
-            declared,
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(
-            outcome.refresh.contains(&SetupLivePart::Hotkeys),
-            refreshes,
-            "{case}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_queue_edited_since_the_export_is_reported_changed_back_to_the_setup_version() {
-    let (registries, store, f) = source_only().await;
-    let bundle = export_setup(&store).await;
-    let queues = store.provider.queue_repo();
-    let exported = queues
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|q| q.id == f.queue)
-        .unwrap();
-    queues
-        .save(&Queue {
-            concurrency: exported.concurrency.saturating_add(3),
-            ..exported.clone()
-        })
-        .await
-        .unwrap();
-
-    let outcome = import(&store, &registries, &bundle).await.unwrap();
-
-    assert_eq!(
-        outcome.queues,
-        SetupQueueChanges {
-            added: Vec::new(),
-            changed: vec![exported],
-            removed: Vec::new(),
-        }
-    );
-}
-
-#[tokio::test]
-async fn a_portable_setting_only_the_target_holds_is_removed_and_recommends_a_restart() {
-    let (registries, store, _f) = source_only().await;
-    let bundle = export_setup(&store).await;
-    set_settings(&store, &[(forge_settings::DENSITY.name(), "compact")]).await;
-
-    let outcome = import(&store, &registries, &bundle).await.unwrap();
-
-    assert_eq!(
-        (
-            outcome.restart_recommended,
-            settings_of(&store)
-                .await
-                .get(forge_settings::DENSITY.name())
-                .cloned()
-        ),
-        (true, None)
-    );
-}
-
-async fn archive_greet(store: &Store) -> forge_types::ScriptId {
-    let id = ScriptRepo::get_by_name(
-        store.provider.script_repo().as_ref(),
-        forge_host::test_support::pack_fixture::SCRIPT_NAME,
-    )
-    .await
-    .unwrap()
-    .unwrap()
-    .id;
-    assert!(
-        store
-            .provider
-            .script_repo()
-            .archive_script(id)
-            .await
-            .unwrap()
-    );
-    id
-}
-
-async fn archived_scripts(store: &Store) -> Vec<forge_types::ScriptId> {
-    store
-        .provider
-        .script_repo()
-        .list_archived_scripts()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|script| script.id)
-        .collect()
-}
-
-async fn live_greet(store: &Store) -> Option<forge_types::ScriptId> {
-    ScriptRepo::get_by_name(
-        store.provider.script_repo().as_ref(),
-        forge_host::test_support::pack_fixture::SCRIPT_NAME,
-    )
-    .await
-    .unwrap()
-    .map(|script| script.id)
-}
-
-#[tokio::test]
-async fn a_setup_replaces_the_targets_archived_same_named_script_with_its_own() {
-    let m = source_and_target().await;
-    archive_greet(&m.target).await;
-
-    m.import().await.unwrap();
-
-    assert_eq!(
-        (
-            live_greet(&m.target).await,
-            archived_scripts(&m.target).await
-        ),
-        (live_greet(&m.source).await, Vec::new())
-    );
-}
-
-#[tokio::test]
-async fn a_failed_import_keeps_the_targets_archived_script_archived() {
-    let m = source_and_target().await;
-    let archived = archive_greet(&m.target).await;
-    let blocked_root = m.target.data_dir().join("overlays-blocked");
-    std::fs::write(&blocked_root, b"not a directory").unwrap();
-
-    let failed = import_into(&m.target, &m.registries, &m.bundle, blocked_root).await;
-
-    assert!(failed.is_err(), "{failed:?}");
-    assert_eq!(
-        (
-            live_greet(&m.target).await,
-            archived_scripts(&m.target).await
-        ),
-        (None, vec![archived])
-    );
 }

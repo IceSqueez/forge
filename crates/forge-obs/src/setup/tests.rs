@@ -572,6 +572,20 @@ mod commit {
     }
 
     #[tokio::test]
+    async fn installs_new_client_when_saved_credential_cannot_be_read_back() {
+        let harness = harness();
+        harness.credentials.refuse_next_read();
+        let port = answering_obs_port().await;
+
+        settled(Arc::clone(&harness.setup).commit(draft_for(port))).await;
+
+        assert_eq!(
+            harness.slot.calls(),
+            vec![SlotCall::Retire, SlotCall::Install]
+        );
+    }
+
+    #[tokio::test]
     async fn new_client_follows_saved_auto_reconnect_flag() {
         let harness = harness();
         harness.settings.seed(&OBS_AUTO_RECONNECT, &false).unwrap();

@@ -204,6 +204,7 @@ fn an_integration_without_collections_keeps_only_its_step_actions() {
     );
 }
 
+mod client_presence;
 mod device_sign_in;
 mod offline_actions;
 mod shown_texts;
@@ -1011,14 +1012,17 @@ mod sign_out {
     use forge_platform_core::{ControlFailure, ControlOutcome, CredentialState};
     use std::time::Duration;
 
-    struct ScriptedCredentials {
+    pub(super) struct ScriptedCredentials {
         delete_fails: bool,
         release: Option<Arc<tokio::sync::Notify>>,
         deletes: AtomicUsize,
     }
 
     impl ScriptedCredentials {
-        fn new(delete_fails: bool, release: Option<Arc<tokio::sync::Notify>>) -> Arc<Self> {
+        pub(super) fn new(
+            delete_fails: bool,
+            release: Option<Arc<tokio::sync::Notify>>,
+        ) -> Arc<Self> {
             Arc::new(Self {
                 delete_fails,
                 release,
@@ -1147,7 +1151,7 @@ mod sign_out {
         }
     }
 
-    fn warnings(cx: &mut TestAppContext) -> Vec<String> {
+    pub(super) fn warnings(cx: &mut TestAppContext) -> Vec<String> {
         cx.update(|cx| {
             cx.global::<Toasts>()
                 .items()
@@ -1432,7 +1436,7 @@ mod sign_out {
         }
     }
 
-    struct LockedStoredRows;
+    pub(super) struct LockedStoredRows;
 
     #[async_trait]
     impl forge_host::test_support::StoredPlatformData for LockedStoredRows {
@@ -1447,8 +1451,8 @@ mod sign_out {
         }
     }
 
-    struct ErasingDetail {
-        view: Entity<IntegrationDetail>,
+    pub(super) struct ErasingDetail {
+        pub(super) view: Entity<IntegrationDetail>,
         credentials: Arc<ScriptedCredentials>,
         erased: Arc<ErasedPlatforms>,
     }
@@ -1467,7 +1471,7 @@ mod sign_out {
         )
     }
 
-    fn erasing_detail_over(
+    pub(super) fn erasing_detail_over(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
@@ -2229,10 +2233,10 @@ mod setup_link {
     };
     use forge_host::test_support::PlatformCredentialManagers;
 
-    const SCRIPTED: &str = "scripted";
+    pub(super) const SCRIPTED: &str = "scripted";
     const TOKEN: &str = "token";
 
-    fn token_declaration() -> SetupDeclaration {
+    pub(super) fn token_declaration() -> SetupDeclaration {
         SetupDeclaration {
             fields: vec![SetupField {
                 field: QuickActionField {
@@ -2255,14 +2259,14 @@ mod setup_link {
         }
     }
 
-    fn token_stored() -> StoredSetup {
+    pub(super) fn token_stored() -> StoredSetup {
         StoredSetup {
             stored_secrets: [TOKEN.to_owned()].into(),
             ..StoredSetup::default()
         }
     }
 
-    fn opened(
+    pub(super) fn opened(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
@@ -2305,7 +2309,7 @@ mod setup_link {
         )
     }
 
-    fn open_settings(cx: &mut TestAppContext, detail: &Entity<IntegrationDetail>) {
+    pub(super) fn open_settings(cx: &mut TestAppContext, detail: &Entity<IntegrationDetail>) {
         let shown = detail.clone();
         let (_, vcx) = open_under_root(cx, |_| shown.clone());
         vcx.update(|window, cx| {
@@ -2320,7 +2324,7 @@ mod setup_link {
         detail.read_with(cx, |detail, _| detail.sign_in.setup.is_some())
     }
 
-    fn emit_from_page(
+    pub(super) fn emit_from_page(
         cx: &mut TestAppContext,
         detail: &Entity<IntegrationDetail>,
         emit: fn(&mut gpui::Context<crate::setup_page::SetupPage>),

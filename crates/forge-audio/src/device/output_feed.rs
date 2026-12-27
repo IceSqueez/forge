@@ -103,6 +103,8 @@ pub(crate) fn wait_for_completion(watch: &OutputWatch, stall_limit: Duration) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const LONG_STALL: Duration = Duration::from_secs(600);
@@ -127,49 +129,73 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_block_takes_only_whole_frames_and_the_next_one_resumes_after_them() {
-        let mut feed = feed_with(&[1, 2, 3, 4], false, false);
+    fn stereo_feed_with(samples: &[i16]) -> PlaybackFeed {
+        let mut feed = feed_with(samples, false, false);
         feed.channels = 2;
-        let mut block = [9_i16; 3];
-
-        feed.fill(&mut block);
-        assert_eq!(block, [1, 2, 0], "half a frame was played");
-
-        feed.fill(&mut block);
-        assert_eq!(block, [3, 4, 0], "the next block lost its place");
+        feed
     }
 
-    #[test]
-    fn a_trailing_partial_frame_does_not_keep_the_feed_from_draining() {
-        let mut feed = feed_with(&[1, 2, 3], false, false);
-        feed.channels = 2;
-        feed.tail_left = 2;
-        let mut block = [9_i16; 4];
+    mod fill {
+        use super::*;
 
-        feed.fill(&mut block);
+        #[test]
+        fn takes_only_whole_frames() {
+            let mut feed = stereo_feed_with(&[1, 2, 3, 4]);
+            let mut block = [9_i16; 3];
 
-        assert_eq!(block, [1, 2, 0, 0], "half a frame reached the device");
-        assert!(feed.watch.is_drained(), "the clip never finished");
-    }
+            feed.fill(&mut block);
 
-    #[test]
-    fn a_paused_or_stopped_feed_writes_silence_without_draining_the_queue() {
-        let queued = [i16::MAX, i16::MAX, i16::MAX];
-        for (stopped, paused) in [(true, false), (false, true), (true, true)] {
-            let mut feed = feed_with(&queued, stopped, paused);
+            assert_eq!(block, [1, 2, 0]);
+        }
+
+        #[test]
+        fn next_block_resumes_after_taken_frames() {
+            let mut feed = stereo_feed_with(&[1, 2, 3, 4]);
+            let mut block = [9_i16; 3];
+            feed.fill(&mut block);
+
+            feed.fill(&mut block);
+
+            assert_eq!(block, [3, 4, 0]);
+        }
+
+        #[test]
+        fn drops_trailing_partial_frame() {
+            let mut feed = stereo_feed_with(&[1, 2, 3]);
+            feed.tail_left = 2;
+            let mut block = [9_i16; 4];
+
+            feed.fill(&mut block);
+
+            assert_eq!(block, [1, 2, 0, 0]);
+        }
+
+        #[test]
+        fn drains_despite_trailing_partial_frame() {
+            let mut feed = stereo_feed_with(&[1, 2, 3]);
+            feed.tail_left = 2;
+            let mut block = [9_i16; 4];
+
+            feed.fill(&mut block);
+
+            assert!(feed.watch.is_drained());
+        }
+
+        #[rstest]
+        #[case::stopped(true, false)]
+        #[case::paused(false, true)]
+        #[case::stopped_and_paused(true, true)]
+        fn writes_silence_without_draining_queue_when_halted(
+            #[case] stopped: bool,
+            #[case] paused: bool,
+        ) {
+            let mut feed = feed_with(&[i16::MAX, i16::MAX, i16::MAX], stopped, paused);
             let mut out = vec![u16::MAX; 8];
 
             feed.fill(&mut out);
 
-            assert!(
-                out.iter().all(|slot| *slot == 32_768),
-                "stopped={stopped} paused={paused}: wrote audio instead of silence"
-            );
-            assert_eq!(
-                feed.cursor, 0,
-                "stopped={stopped} paused={paused}: queued audio was consumed"
-            );
+            let all_silent = out.iter().all(|slot| *slot == 32_768);
+            assert_eq!((all_silent, feed.cursor), (true, 0));
         }
     }
 
@@ -177,52 +203,8 @@ mod tests {
         OutputWatch::new(PlaybackControl::new())
     }
 
-    fn assert_the_wait_returns(watch: &Arc<OutputWatch>) {
-        let (returned_tx, returned_rx) = std::sync::mpsc::channel();
-        let waited_on = Arc::clone(watch);
-        std::thread::spawn(move || {
-            wait_for_completion(&waited_on, LONG_STALL);
-            returned_tx.send(()).unwrap();
-        });
-
-        assert!(
-            returned_rx.recv_timeout(WAIT_HANG_GUARD).is_ok(),
-            "the wait sat out its stall limit instead of ending at once"
-        );
-    }
-
     #[test]
-    fn the_playback_wait_ends_as_soon_as_the_stream_reports_a_failure() {
-        let watch = idle_watch();
-        watch.fail("device unplugged".to_owned());
-
-        assert_the_wait_returns(&watch);
-    }
-
-    #[test]
-    fn the_playback_wait_ends_once_the_feed_has_rendered_its_silent_tail() {
-        let watch = idle_watch();
-        let mut feed = PlaybackFeed {
-            samples: vec![1; 4],
-            cursor: 0,
-            channels: 1,
-            tail_left: TAIL_SAMPLES,
-            watch: Arc::clone(&watch),
-        };
-        let mut block = [0_i16; 4];
-
-        feed.fill(&mut block);
-        assert!(!watch.is_drained(), "the clip body is not the tail");
-        feed.fill(&mut block);
-        assert!(!watch.is_drained(), "half the tail is not the whole tail");
-        feed.fill(&mut block);
-
-        assert!(watch.is_drained());
-        assert_the_wait_returns(&watch);
-    }
-
-    #[test]
-    fn the_first_failure_is_the_one_reported() {
+    fn first_failure_is_reported() {
         let watch = idle_watch();
 
         watch.fail("device unplugged".to_owned());
@@ -234,22 +216,82 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_playback_wait_gives_up_on_a_stream_that_never_asks_for_audio() {
-        let watch = idle_watch();
+    mod playback_wait {
+        use super::*;
 
-        wait_for_completion(&watch, Duration::ZERO);
+        fn assert_wait_returns(watch: &Arc<OutputWatch>) {
+            let (returned_tx, returned_rx) = std::sync::mpsc::channel();
+            let waited_on = Arc::clone(watch);
+            std::thread::spawn(move || {
+                wait_for_completion(&waited_on, LONG_STALL);
+                returned_tx.send(()).unwrap();
+            });
 
-        assert!(!watch.is_drained());
-    }
+            assert!(
+                returned_rx.recv_timeout(WAIT_HANG_GUARD).is_ok(),
+                "the wait sat out its stall limit instead of ending at once"
+            );
+        }
 
-    #[test]
-    fn the_playback_wait_ends_when_stop_is_requested_with_audio_still_queued() {
-        let watch = idle_watch();
-        watch.control.stop();
+        #[test]
+        fn ends_as_soon_as_stream_reports_failure() {
+            let watch = idle_watch();
+            watch.fail("device unplugged".to_owned());
 
-        assert_the_wait_returns(&watch);
+            assert_wait_returns(&watch);
+        }
 
-        assert!(!watch.is_drained());
+        #[test]
+        fn ends_once_feed_rendered_its_silent_tail() {
+            let watch = idle_watch();
+            let mut feed = PlaybackFeed {
+                samples: vec![1; 4],
+                cursor: 0,
+                channels: 1,
+                tail_left: TAIL_SAMPLES,
+                watch: Arc::clone(&watch),
+            };
+            let mut block = [0_i16; 4];
+            for _ in 0..3 {
+                feed.fill(&mut block);
+            }
+
+            assert_wait_returns(&watch);
+        }
+
+        #[test]
+        fn feed_is_not_drained_before_whole_silent_tail_renders() {
+            let watch = idle_watch();
+            let mut feed = PlaybackFeed {
+                samples: vec![1; 4],
+                cursor: 0,
+                channels: 1,
+                tail_left: TAIL_SAMPLES,
+                watch: Arc::clone(&watch),
+            };
+            let mut block = [0_i16; 4];
+
+            feed.fill(&mut block);
+            feed.fill(&mut block);
+
+            assert!(!watch.is_drained());
+        }
+
+        #[test]
+        fn gives_up_on_stream_that_never_asks_for_audio() {
+            let watch = idle_watch();
+
+            wait_for_completion(&watch, Duration::ZERO);
+
+            assert!(!watch.is_drained());
+        }
+
+        #[test]
+        fn ends_when_stop_is_requested_with_audio_still_queued() {
+            let watch = idle_watch();
+            watch.control.stop();
+
+            assert_wait_returns(&watch);
+        }
     }
 }

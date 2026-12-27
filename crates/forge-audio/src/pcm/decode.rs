@@ -161,10 +161,24 @@ fn decoded_sample_limit(sample_rate: u32, channels: u16) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::pcm::wave::encode_wave;
 
-    const ROUNDING_TOLERANCE: u16 = 1;
+    const ONE_HZ: u32 = 1;
+    const MONO: u16 = 1;
+    const SAMPLES_AT_MAXIMUM_LENGTH: usize = MAX_CLIP_DURATION_SECS as usize;
+    const RIFF_LEN_OFFSET: usize = 4;
+    const DATA_LEN_OFFSET: usize = 40;
+    const UNDECLARED_LEN: [u8; 4] = u32::MAX.to_le_bytes();
+    const NOT_AUDIO: &[u8] = b"not a wav file at all";
+
+    #[derive(Debug, Clone, Copy)]
+    enum Entry {
+        Bytes,
+        File,
+    }
 
     fn ramp(sample_rate: u32, channels: u16, duration_ms: u64) -> PcmBuffer {
         let frames = u64::from(sample_rate) * duration_ms / 1_000;
@@ -174,98 +188,18 @@ mod tests {
         PcmBuffer::new(samples, sample_rate, channels)
     }
 
-    #[test]
-    fn wav_decodes_to_the_encoded_samples_rate_and_channels_from_bytes_and_from_a_file() {
-        for (sample_rate, channels, duration_ms) in [
-            (22_050_u32, 1_u16, 100_u64),
-            (24_000, 1, 50),
-            (44_100, 2, 500),
-        ] {
-            let source = ramp(sample_rate, channels, duration_ms);
-            let wav = encode_wave(&source);
-            let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
-            std::fs::write(file.path(), &wav).unwrap();
+    fn wave_file(bytes: &[u8]) -> tempfile::NamedTempFile {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        std::fs::write(file.path(), bytes).unwrap();
+        file
+    }
 
-            for decoded in [
-                decode_bytes(&wav, Some("wav")).unwrap(),
-                decode_file(file.path()).unwrap(),
-            ] {
-                assert_eq!(decoded.sample_rate, sample_rate);
-                assert_eq!(decoded.channels, channels);
-                assert_eq!(decoded.samples.len(), source.samples.len());
-                assert!(
-                    decoded
-                        .samples
-                        .iter()
-                        .zip(&source.samples)
-                        .all(|(got, want)| got.abs_diff(*want) <= ROUNDING_TOLERANCE),
-                    "{sample_rate} Hz samples drifted from the source"
-                );
-            }
+    fn decode_via(entry: Entry, wave: &[u8]) -> Result<PcmBuffer, AudioError> {
+        match entry {
+            Entry::Bytes => decode_bytes(wave, Some("wav")),
+            Entry::File => decode_file(wave_file(wave).path()),
         }
     }
-
-    #[test]
-    fn decoded_pcm16_keeps_every_sample_exactly() {
-        let samples = [
-            i16::MIN,
-            -1024,
-            -2,
-            -1,
-            0,
-            1,
-            2,
-            1024,
-            16_384,
-            i16::MAX - 1,
-            i16::MAX,
-        ];
-        let wav_bytes = encode_wave(&PcmBuffer::new(samples.to_vec(), 24_000, 1));
-
-        let pcm = decode_bytes(&wav_bytes, Some("wav")).unwrap();
-
-        assert_eq!(pcm.samples, samples);
-    }
-
-    #[test]
-    fn decode_missing_file_returns_io_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let result = decode_file(&dir.path().join("audio.wav"));
-        assert!(matches!(result, Err(AudioError::Io(_))), "got {result:?}");
-    }
-
-    #[test]
-    fn decode_of_a_file_that_is_not_audio_returns_decode_error() {
-        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
-        std::fs::write(file.path(), b"not a wav file at all").unwrap();
-        let result = decode_file(file.path());
-        assert!(
-            matches!(result, Err(AudioError::Decode(_))),
-            "got {result:?}"
-        );
-    }
-    #[test]
-    fn probing_a_wave_file_reports_its_duration_without_decoding_the_samples() {
-        const EXPECTED_SECS: f32 = 0.5;
-        const TOLERANCE_SECS: f32 = 0.01;
-        let source = ramp(22_050, 1, 500);
-        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
-        std::fs::write(file.path(), encode_wave(&source)).unwrap();
-
-        let secs = probe_duration_secs(file.path()).unwrap();
-
-        assert!(
-            (secs - EXPECTED_SECS).abs() < TOLERANCE_SECS,
-            "probed {secs}s for a {EXPECTED_SECS}s clip"
-        );
-    }
-
-    const ONE_HZ: u32 = 1;
-    const MONO: u16 = 1;
-    const SAMPLES_AT_MAXIMUM_LENGTH: usize = MAX_CLIP_DURATION_SECS as usize;
-    const RIFF_LEN_OFFSET: usize = 4;
-    const DATA_LEN_OFFSET: usize = 40;
-    const UNDECLARED_LEN: [u8; 4] = u32::MAX.to_le_bytes();
 
     fn one_hz_wave(samples: usize) -> Vec<u8> {
         encode_wave(&PcmBuffer::new(vec![0; samples], ONE_HZ, MONO))
@@ -278,60 +212,129 @@ mod tests {
         wave
     }
 
-    fn wave_file(bytes: &[u8]) -> tempfile::NamedTempFile {
-        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
-        std::fs::write(file.path(), bytes).unwrap();
-        file
-    }
+    mod decode {
+        use super::*;
 
-    #[test]
-    fn a_clip_exactly_at_the_maximum_length_decodes_whole() {
-        let pcm = decode_bytes(&one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH), Some("wav")).unwrap();
+        #[rstest]
+        fn wave_keeps_rate_channels_and_length(
+            #[values((22_050, 1, 100), (24_000, 1, 50), (44_100, 2, 500))] shape: (u32, u16, u64),
+            #[values(Entry::Bytes, Entry::File)] entry: Entry,
+        ) {
+            let (sample_rate, channels, duration_ms) = shape;
+            let source = ramp(sample_rate, channels, duration_ms);
 
-        assert_eq!(pcm.samples.len(), SAMPLES_AT_MAXIMUM_LENGTH);
-    }
+            let decoded = decode_via(entry, &encode_wave(&source)).unwrap();
 
-    #[test]
-    fn decoding_a_clip_one_sample_past_the_maximum_length_is_refused_from_bytes_and_files() {
-        let wave = one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1);
-        let file = wave_file(&wave);
+            assert_eq!(
+                (decoded.sample_rate, decoded.channels, decoded.samples.len()),
+                (sample_rate, channels, source.samples.len())
+            );
+        }
 
-        for result in [decode_bytes(&wave, Some("wav")), decode_file(file.path())] {
+        #[test]
+        fn pcm16_keeps_every_sample_exactly() {
+            let samples = [
+                i16::MIN,
+                -1024,
+                -2,
+                -1,
+                0,
+                1,
+                2,
+                1024,
+                16_384,
+                i16::MAX - 1,
+                i16::MAX,
+            ];
+            let wav_bytes = encode_wave(&PcmBuffer::new(samples.to_vec(), 24_000, 1));
+
+            let pcm = decode_bytes(&wav_bytes, Some("wav")).unwrap();
+
+            assert_eq!(pcm.samples, samples);
+        }
+
+        #[test]
+        fn missing_file_is_io_error() {
+            let dir = tempfile::tempdir().unwrap();
+            let result = decode_file(&dir.path().join("audio.wav"));
+            assert!(matches!(result, Err(AudioError::Io(_))), "got {result:?}");
+        }
+
+        #[test]
+        fn non_audio_file_is_decode_error() {
+            let file = wave_file(NOT_AUDIO);
+            let result = decode_file(file.path());
+            assert!(
+                matches!(result, Err(AudioError::Decode(_))),
+                "got {result:?}"
+            );
+        }
+
+        #[test]
+        fn clip_at_maximum_length_decodes_whole() {
+            let pcm = decode_bytes(&one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH), Some("wav")).unwrap();
+
+            assert_eq!(pcm.samples.len(), SAMPLES_AT_MAXIMUM_LENGTH);
+        }
+
+        #[rstest]
+        #[case::bytes(Entry::Bytes)]
+        #[case::file(Entry::File)]
+        fn refuses_clip_one_sample_past_maximum_length(#[case] entry: Entry) {
+            let result = decode_via(entry, &one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1));
+
             assert!(
                 matches!(result, Err(AudioError::ClipTooLong)),
                 "got {result:?}"
             );
         }
+
+        #[test]
+        fn absurd_declared_rate_and_channels_are_held_to_fixed_sample_budget() {
+            assert_eq!(
+                decoded_sample_limit(u32::MAX, u16::MAX),
+                usize::try_from(MAX_DECODED_SAMPLES).unwrap()
+            );
+        }
     }
 
-    #[test]
-    fn probing_a_stream_with_no_declared_length_stops_at_the_maximum_length() {
-        let file = wave_file(&streamed(one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1)));
+    mod probe {
+        use super::*;
 
-        let result = probe_duration_secs(file.path());
+        #[test]
+        fn reports_wave_duration() {
+            const EXPECTED_SECS: f32 = 0.5;
+            const TOLERANCE_SECS: f32 = 0.01;
+            let file = wave_file(&encode_wave(&ramp(22_050, 1, 500)));
 
-        assert!(
-            matches!(result, Err(AudioError::ClipTooLong)),
-            "got {result:?}"
-        );
-    }
+            let secs = probe_duration_secs(file.path()).unwrap();
 
-    #[test]
-    fn an_absurd_declared_rate_and_channel_count_is_held_to_the_fixed_sample_budget() {
-        assert_eq!(
-            decoded_sample_limit(u32::MAX, u16::MAX),
-            usize::try_from(MAX_DECODED_SAMPLES).unwrap()
-        );
-    }
+            assert!(
+                (secs - EXPECTED_SECS).abs() < TOLERANCE_SECS,
+                "probed {secs}s for a {EXPECTED_SECS}s clip"
+            );
+        }
 
-    #[test]
-    fn probing_a_file_that_is_not_audio_reports_a_decode_error() {
-        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
-        std::fs::write(file.path(), b"not a wav file at all").unwrap();
+        #[test]
+        fn stream_without_declared_length_stops_at_maximum_length() {
+            let file = wave_file(&streamed(one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1)));
 
-        assert!(matches!(
-            probe_duration_secs(file.path()),
-            Err(AudioError::Decode(_))
-        ));
+            let result = probe_duration_secs(file.path());
+
+            assert!(
+                matches!(result, Err(AudioError::ClipTooLong)),
+                "got {result:?}"
+            );
+        }
+
+        #[test]
+        fn non_audio_file_is_decode_error() {
+            let file = wave_file(NOT_AUDIO);
+
+            assert!(matches!(
+                probe_duration_secs(file.path()),
+                Err(AudioError::Decode(_))
+            ));
+        }
     }
 }

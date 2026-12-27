@@ -212,44 +212,52 @@ impl Drop for ControlledPlayback {
 #[cfg(test)]
 mod tests {
     use futures::poll;
+    use rstest::rstest;
 
     use super::*;
 
     const DEVICE_REFUSAL: &str = "no output device accepted the stream";
 
-    #[tokio::test]
-    async fn a_controlled_playback_carries_the_verdict_its_device_task_returned() {
-        let played = ControlledPlayback::from_task(
-            PlaybackControl::new(),
-            tokio::spawn(async { Ok::<(), AudioError>(()) }),
-        );
-        assert!(
-            played.await.is_ok(),
-            "a device that played the clip to the end must finish the utterance"
-        );
+    mod from_task {
+        use super::*;
 
-        let refused = ControlledPlayback::from_task(
-            PlaybackControl::new(),
-            tokio::spawn(async { Err(AudioError::Host(DEVICE_REFUSAL.to_owned())) }),
-        );
-        let outcome = refused.await;
-        assert!(
-            matches!(&outcome, Err(AudioError::Host(reason)) if reason == DEVICE_REFUSAL),
-            "a device that never opened must reach the caller, got {outcome:?}"
-        );
-    }
+        #[tokio::test]
+        async fn succeeds_when_device_task_played_clip() {
+            let played = ControlledPlayback::from_task(
+                PlaybackControl::new(),
+                tokio::spawn(async { Ok::<(), AudioError>(()) }),
+            );
 
-    #[tokio::test]
-    async fn a_device_task_that_died_reports_a_join_failure_instead_of_success() {
-        let task = tokio::spawn(std::future::pending::<Result<(), AudioError>>());
-        task.abort();
+            assert!(played.await.is_ok());
+        }
 
-        let outcome = ControlledPlayback::from_task(PlaybackControl::new(), task).await;
+        #[tokio::test]
+        async fn carries_device_task_error() {
+            let refused = ControlledPlayback::from_task(
+                PlaybackControl::new(),
+                tokio::spawn(async { Err(AudioError::Host(DEVICE_REFUSAL.to_owned())) }),
+            );
 
-        assert!(
-            matches!(&outcome, Err(AudioError::JoinFailed(_))),
-            "a task that never reported must not count as played, got {outcome:?}"
-        );
+            let outcome = refused.await;
+
+            assert!(
+                matches!(&outcome, Err(AudioError::Host(reason)) if reason == DEVICE_REFUSAL),
+                "got {outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_join_failure_when_device_task_died() {
+            let task = tokio::spawn(std::future::pending::<Result<(), AudioError>>());
+            task.abort();
+
+            let outcome = ControlledPlayback::from_task(PlaybackControl::new(), task).await;
+
+            assert!(
+                matches!(&outcome, Err(AudioError::JoinFailed(_))),
+                "got {outcome:?}"
+            );
+        }
     }
 
     fn playback_ending(
@@ -265,34 +273,39 @@ mod tests {
         (control, playback)
     }
 
-    #[tokio::test]
-    async fn dropping_a_playback_stops_it_unless_it_already_settled() {
-        for (case, verdict, polled, stop_expected) in [
-            ("never awaited and still playing", None, false, true),
-            ("awaited and still playing", None, true, true),
-            (
-                "never awaited though it would finish",
-                Some(Ok(())),
-                false,
-                true,
-            ),
-            ("settled as played", Some(Ok(())), true, false),
-            (
-                "settled as failed",
-                Some(Err(AudioError::Host(DEVICE_REFUSAL.to_owned()))),
-                true,
-                false,
-            ),
-        ] {
+    mod drop_playback {
+        use super::*;
+
+        #[rstest]
+        #[case::never_awaited_still_playing(None, false)]
+        #[case::awaited_still_playing(None, true)]
+        #[case::never_awaited_though_it_would_finish(Some(Ok(())), false)]
+        #[tokio::test]
+        async fn stops_unsettled_playback(
+            #[case] verdict: Option<Result<(), AudioError>>,
+            #[case] polled: bool,
+        ) {
             let (control, mut playback) = playback_ending(verdict);
             if polled {
-                let settled = poll!(&mut playback).is_ready();
-                assert_eq!(settled, !stop_expected, "{case}: wrong poll outcome");
+                assert!(poll!(&mut playback).is_pending());
             }
 
             drop(playback);
 
-            assert_eq!(control.is_stopped(), stop_expected, "{case}");
+            assert!(control.is_stopped());
+        }
+
+        #[rstest]
+        #[case::played(Ok(()))]
+        #[case::failed(Err(AudioError::Host(DEVICE_REFUSAL.to_owned())))]
+        #[tokio::test]
+        async fn leaves_settled_playback_alone(#[case] verdict: Result<(), AudioError>) {
+            let (control, mut playback) = playback_ending(Some(verdict));
+            assert!(poll!(&mut playback).is_ready());
+
+            drop(playback);
+
+            assert!(!control.is_stopped());
         }
     }
 }

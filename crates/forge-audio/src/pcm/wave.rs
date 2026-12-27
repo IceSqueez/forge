@@ -149,102 +149,80 @@ pub(crate) mod tests {
         }
     }
 
-    fn shapes() -> Vec<PcmBuffer> {
-        vec![
-            PcmBuffer::new(Vec::new(), 22_050, 1),
-            PcmBuffer::new(vec![7, -7, 3], 44_100, 1),
-            PcmBuffer::new(vec![1, 2, 3, 4], 48_000, 2),
-        ]
-    }
+    mod encode_wave {
+        use rstest::rstest;
 
-    #[test]
-    fn the_chunk_layout_is_the_one_a_wave_decoder_walks() {
-        for buffer in shapes() {
+        use super::*;
+
+        #[rstest]
+        #[case::empty(PcmBuffer::new(Vec::new(), 22_050, 1))]
+        #[case::mono(PcmBuffer::new(vec![7, -7, 3], 44_100, 1))]
+        #[case::stereo(PcmBuffer::new(vec![1, 2, 3, 4], 48_000, 2))]
+        fn lays_out_chunks_decoder_walks(#[case] buffer: PcmBuffer) {
             let wave = encode_wave(&buffer);
             let h = parse_header(&wave);
-            let shape = format!("{} samples", buffer.samples.len());
 
-            assert_eq!(&h.riff_tag, RIFF, "{shape}");
-            assert_eq!(&h.wave_tag, WAVE, "{shape}");
-            assert_eq!(&h.fmt_tag, FMT, "{shape}");
-            assert_eq!(&h.data_tag, DATA, "{shape}");
-            assert_eq!(
-                h.format_tag, WAVE_FORMAT_PCM,
-                "{shape}: only uncompressed PCM is announced"
-            );
+            assert_eq!(&h.riff_tag, RIFF);
+            assert_eq!(&h.wave_tag, WAVE);
+            assert_eq!(&h.fmt_tag, FMT);
+            assert_eq!(&h.data_tag, DATA);
+            assert_eq!(h.format_tag, WAVE_FORMAT_PCM);
             assert_eq!(
                 &wave[h.fmt_body_at + h.fmt_size as usize..][..TAG_BYTES],
                 DATA,
-                "{shape}: the declared fmt size must land the decoder on the data chunk"
+                "the declared fmt size must land the decoder on the data chunk"
             );
         }
-    }
 
-    #[test]
-    fn the_format_chunk_describes_the_buffer_the_engine_produced() {
-        for buffer in shapes() {
+        #[rstest]
+        #[case::empty(PcmBuffer::new(Vec::new(), 22_050, 1))]
+        #[case::mono(PcmBuffer::new(vec![7, -7, 3], 44_100, 1))]
+        #[case::stereo(PcmBuffer::new(vec![1, 2, 3, 4], 48_000, 2))]
+        fn format_chunk_describes_buffer(#[case] buffer: PcmBuffer) {
             let wave = encode_wave(&buffer);
             let h = parse_header(&wave);
-            let shape = format!("{} Hz, {} channels", buffer.sample_rate, buffer.channels);
 
-            assert_eq!(
-                h.sample_rate, buffer.sample_rate,
-                "{shape} must reach the page at its own rate"
-            );
-            assert_eq!(
-                h.channels, buffer.channels,
-                "{shape} must reach the page unmixed"
-            );
+            assert_eq!(h.sample_rate, buffer.sample_rate);
+            assert_eq!(h.channels, buffer.channels);
             assert_eq!(
                 usize::from(h.bits_per_sample) / BITS_IN_A_BYTE * buffer.samples.len(),
                 wave.len() - CANONICAL_HEADER_BYTES,
-                "{shape}: the declared bit depth must match the bytes actually written"
+                "declared bit depth must match the bytes written"
             );
             assert_eq!(
                 usize::from(h.block_align),
                 usize::from(buffer.channels) * usize::from(h.bits_per_sample) / BITS_IN_A_BYTE,
-                "{shape}: a frame is one sample per channel"
             );
-            assert_eq!(
-                h.byte_rate,
-                buffer.sample_rate * u32::from(h.block_align),
-                "{shape}: the byte rate is what the page plays the clip back at"
-            );
+            assert_eq!(h.byte_rate, buffer.sample_rate * u32::from(h.block_align));
         }
-    }
 
-    #[test]
-    fn the_declared_sizes_account_for_exactly_the_bytes_that_follow_them() {
-        for buffer in shapes() {
+        #[rstest]
+        #[case::empty(PcmBuffer::new(Vec::new(), 22_050, 1))]
+        #[case::mono(PcmBuffer::new(vec![7, -7, 3], 44_100, 1))]
+        #[case::stereo(PcmBuffer::new(vec![1, 2, 3, 4], 48_000, 2))]
+        fn declared_sizes_count_bytes_that_follow(#[case] buffer: PcmBuffer) {
             let wave = encode_wave(&buffer);
             let h = parse_header(&wave);
-            let payload = wave.len() - CANONICAL_HEADER_BYTES;
-            let shape = format!("{} samples", buffer.samples.len());
 
             assert_eq!(
-                h.riff_size as usize,
-                wave.len() - CHUNK_HEADER,
-                "{shape}: the RIFF size counts everything after its own field"
-            );
-            assert_eq!(
-                h.data_size as usize, payload,
-                "{shape}: the data size counts the payload alone"
+                (h.riff_size as usize, h.data_size as usize),
+                (
+                    wave.len() - CHUNK_HEADER,
+                    wave.len() - CANONICAL_HEADER_BYTES
+                )
             );
         }
-    }
 
-    #[test]
-    fn the_payload_carries_every_sample_in_order_as_little_endian_pairs() {
-        let samples = vec![0, 1, -1, i16::MIN, i16::MAX, -12_345];
-        let buffer = PcmBuffer::new(samples.clone(), 16_000, 1);
+        #[test]
+        fn payload_carries_samples_in_order_as_little_endian_pairs() {
+            let samples = vec![0, 1, -1, i16::MIN, i16::MAX, -12_345];
+            let buffer = PcmBuffer::new(samples.clone(), 16_000, 1);
 
-        let wave = encode_wave(&buffer);
-        let (pairs, _) = wave[CANONICAL_HEADER_BYTES..].as_chunks::<{ size_of::<i16>() }>();
-        let decoded: Vec<i16> = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
+            let wave = encode_wave(&buffer);
+            let (pairs, _) = wave[CANONICAL_HEADER_BYTES..].as_chunks::<{ size_of::<i16>() }>();
+            let decoded: Vec<i16> = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
 
-        assert_eq!(
-            decoded, samples,
-            "the page must hear the samples the engine produced, in order"
-        );
+            assert_eq!(decoded, samples);
+        }
     }
 }

@@ -54,11 +54,15 @@ impl RemoteFailure {
 mod tests {
     use std::collections::BTreeSet;
 
+    use rstest::rstest;
+
     use super::*;
+
+    const REFUSAL_REASON: &str = "autoplay blocked";
 
     fn every_failure() -> [RemoteFailure; 8] {
         [
-            RemoteFailure::PageRefused("autoplay blocked".into()),
+            RemoteFailure::PageRefused(REFUSAL_REASON.into()),
             RemoteFailure::ClipNotOffered,
             RemoteFailure::NotDelivered,
             RemoteFailure::NotPending,
@@ -78,23 +82,34 @@ mod tests {
         let catalogued: BTreeSet<MessageCode> = AUDIO_MESSAGES.codes.iter().cloned().collect();
 
         assert_eq!(produced, catalogued);
-        assert!(AUDIO_MESSAGES.check().is_ok());
     }
 
     #[test]
-    fn only_a_page_refusal_carries_upstream_detail() {
-        for failure in every_failure() {
-            let detail = failure.message().detail().map(|d| d.as_str().to_owned());
-            let expected = matches!(failure, RemoteFailure::PageRefused(_))
-                .then(|| "autoplay blocked".to_owned());
+    fn catalog_passes_its_check() {
+        assert!(AUDIO_MESSAGES.check().is_ok());
+    }
 
-            assert_eq!(detail, expected, "{failure:?}");
+    mod detail {
+        use super::*;
+
+        #[test]
+        fn page_refusal_carries_upstream_reason() {
+            let message = RemoteFailure::PageRefused(REFUSAL_REASON.into()).message();
+
+            assert_eq!(message.detail().map(|d| d.as_str()), Some(REFUSAL_REASON));
         }
-        assert!(
-            RemoteFailure::PageRefused(String::new())
-                .message()
-                .detail()
-                .is_none()
-        );
+
+        #[rstest]
+        #[case::empty_page_refusal(RemoteFailure::PageRefused(String::new()))]
+        #[case::clip_not_offered(RemoteFailure::ClipNotOffered)]
+        #[case::not_delivered(RemoteFailure::NotDelivered)]
+        #[case::not_pending(RemoteFailure::NotPending)]
+        #[case::never_fetched(RemoteFailure::NeverFetched)]
+        #[case::no_verdict(RemoteFailure::NoVerdict)]
+        #[case::withdrawn(RemoteFailure::Withdrawn)]
+        #[case::server_stopped(RemoteFailure::ServerStopped)]
+        fn is_absent_without_upstream_reason(#[case] failure: RemoteFailure) {
+            assert!(failure.message().detail().is_none());
+        }
     }
 }

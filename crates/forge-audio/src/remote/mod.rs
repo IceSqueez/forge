@@ -137,29 +137,33 @@ pub trait RemoteAudioDestination: Send + Sync {
 #[cfg(test)]
 mod tests {
     use forge_types::REDACTION_STAMP;
+    use rstest::rstest;
 
     use super::*;
 
     const CAPABILITY: &str = "clip-cap-7Hq2ZtVn9Lx4";
 
-    #[test]
-    fn clip_id_withholds_the_capability_from_every_debug_rendering() {
-        let clip_id = RemoteClipId::new(CAPABILITY);
-        assert_eq!(clip_id.expose(), CAPABILITY);
+    fn clip_id_debug() -> String {
+        format!("{:?}", RemoteClipId::new(CAPABILITY))
+    }
 
+    fn delivery_debug() -> String {
         let delivery = RemoteDelivery {
-            clip_id: clip_id.clone(),
+            clip_id: RemoteClipId::new(CAPABILITY),
             live_players: 1,
         };
-        for rendering in [format!("{clip_id:?}"), format!("{delivery:?}")] {
-            assert!(
-                !rendering.contains(CAPABILITY),
-                "{rendering} leaks the capability"
-            );
-            assert!(
-                rendering.contains(REDACTION_STAMP),
-                "{rendering} does not mark the value as withheld"
-            );
-        }
+        format!("{delivery:?}")
+    }
+
+    #[rstest]
+    #[case::clip_id(clip_id_debug)]
+    #[case::delivery(delivery_debug)]
+    fn debug_rendering_withholds_capability(#[case] render: fn() -> String) {
+        let rendering = render();
+
+        assert!(
+            !rendering.contains(CAPABILITY) && rendering.contains(REDACTION_STAMP),
+            "{rendering} leaks the capability or lacks the redaction stamp"
+        );
     }
 }

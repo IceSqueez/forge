@@ -339,68 +339,66 @@ pub(crate) fn ends_playback(kind: cpal::ErrorKind) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_stream_error_ends_playback_only_when_the_device_can_no_longer_play() {
-        for (kind, ends) in [
-            (cpal::ErrorKind::Xrun, false),
-            (cpal::ErrorKind::DeviceChanged, false),
-            (cpal::ErrorKind::RealtimeDenied, false),
-            (cpal::ErrorKind::DeviceNotAvailable, true),
-            (cpal::ErrorKind::StreamInvalidated, true),
-            (cpal::ErrorKind::BackendError, true),
-        ] {
-            let watch = OutputWatch::new(PlaybackControl::new());
-            let mut on_error = stream_error_callback(Arc::clone(&watch));
-
-            on_error(cpal::Error::new(kind));
-
-            assert_eq!(
-                watch.failure.get().is_some(),
-                ends,
-                "wrong verdict for {kind:?}"
-            );
-            assert_eq!(
-                watch.hiccups(),
-                u64::from(!ends),
-                "wrong hiccup count for {kind:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn hiccups_add_up_and_stay_counted_when_a_fatal_error_follows() {
+    #[rstest]
+    #[case::xrun(cpal::ErrorKind::Xrun, false)]
+    #[case::device_changed(cpal::ErrorKind::DeviceChanged, false)]
+    #[case::realtime_denied(cpal::ErrorKind::RealtimeDenied, false)]
+    #[case::device_not_available(cpal::ErrorKind::DeviceNotAvailable, true)]
+    #[case::stream_invalidated(cpal::ErrorKind::StreamInvalidated, true)]
+    #[case::backend_error(cpal::ErrorKind::BackendError, true)]
+    fn stream_error_ends_playback_only_when_device_cannot_play(
+        #[case] kind: cpal::ErrorKind,
+        #[case] ends: bool,
+    ) {
         let watch = OutputWatch::new(PlaybackControl::new());
         let mut on_error = stream_error_callback(Arc::clone(&watch));
 
+        on_error(cpal::Error::new(kind));
+
+        assert_eq!(
+            (watch.failure.get().is_some(), watch.hiccups()),
+            (ends, u64::from(!ends))
+        );
+    }
+
+    #[test]
+    fn hiccup_count_survives_fatal_error() {
+        let watch = OutputWatch::new(PlaybackControl::new());
+        let mut on_error = stream_error_callback(Arc::clone(&watch));
         on_error(cpal::Error::new(cpal::ErrorKind::Xrun));
         on_error(cpal::Error::new(cpal::ErrorKind::Xrun));
         on_error(cpal::Error::new(cpal::ErrorKind::DeviceChanged));
-        assert!(watch.failure.get().is_none(), "a hiccup ended the clip");
 
         on_error(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable));
 
         assert_eq!(watch.hiccups(), 3);
     }
 
-    #[test]
-    fn a_start_abandoned_before_it_returned_raises_the_stop_flag_and_a_finished_one_does_not() {
-        for (finished_starting, stop_raised) in [(false, true), (true, false)] {
+    mod stop_if_abandoned {
+        use super::*;
+
+        #[test]
+        fn raises_stop_flag_when_start_is_abandoned() {
             let control = PlaybackControl::new();
             let guard = StopIfAbandoned(Some(Arc::clone(&control)));
 
-            if finished_starting {
-                guard.disarm();
-            } else {
-                drop(guard);
-            }
+            drop(guard);
 
-            assert_eq!(
-                control.is_stopped(),
-                stop_raised,
-                "finished starting: {finished_starting}"
-            );
+            assert!(control.is_stopped());
+        }
+
+        #[test]
+        fn leaves_stop_flag_down_when_start_finished() {
+            let control = PlaybackControl::new();
+            let guard = StopIfAbandoned(Some(Arc::clone(&control)));
+
+            guard.disarm();
+
+            assert!(!control.is_stopped());
         }
     }
 }

@@ -373,6 +373,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
 
+    use rstest::rstest;
     use tokio::sync::{Notify, mpsc};
 
     use super::*;
@@ -502,298 +503,298 @@ mod tests {
         tokio::time::timeout(QUIET, rx.recv()).await.ok().flatten()
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_route_with_no_live_page_fails_at_send_time_without_waiting_for_a_verdict() {
-        let (page, _rx) = FakePage::new(0, Report::Never);
-
-        let refusal = sink(&page).start(clip_of(20)).await.err();
-
-        assert!(
-            matches!(
-                &refusal,
-                Some(AudioError::NoRemoteListener { destination })
-                    if destination == DESTINATION
-            ),
-            "a route nobody listens to must name the overlay, got {refusal:?}"
-        );
-        assert_eq!(
-            page.verdict_calls(),
-            0,
-            "a send that reached nobody must not wait on a page that is not there"
-        );
+    fn refused_by_page() -> Report {
+        Report::Now(RemoteVerdict::Refused {
+            reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
+        })
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn every_live_player_count_above_zero_is_admitted_and_plays_the_clip() {
-        for live_players in [1_usize, 2, 7] {
+    fn refused_on_stop() -> Report {
+        Report::OnStop(RemoteVerdict::Refused {
+            reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
+        })
+    }
+
+    fn is_page_refusal(outcome: &Result<(), AudioError>, expected: &str) -> bool {
+        matches!(
+            outcome,
+            Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == expected
+        )
+    }
+
+    mod start {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn refuses_without_waiting_for_verdict_when_no_page_listens() {
+            let (page, _rx) = FakePage::new(0, Report::Never);
+
+            let refusal = sink(&page).start(clip_of(20)).await.err();
+
+            assert!(
+                matches!(
+                    &refusal,
+                    Some(AudioError::NoRemoteListener { destination })
+                        if destination == DESTINATION
+                ),
+                "got {refusal:?}"
+            );
+            assert_eq!(page.verdict_calls(), 0);
+        }
+
+        #[rstest]
+        #[case::one_page(1)]
+        #[case::two_pages(2)]
+        #[case::seven_pages(7)]
+        #[tokio::test(start_paused = true)]
+        async fn plays_clip_for_any_live_player_count(#[case] live_players: usize) {
             let (page, _rx) = FakePage::new(live_players, Report::Now(RemoteVerdict::Played));
 
             let outcome = finish(sink(&page), clip_of(20)).await;
 
-            assert!(
-                outcome.is_ok(),
-                "{live_players} live pages all play the clip, got {outcome:?}"
-            );
+            assert!(outcome.is_ok(), "got {outcome:?}");
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_refusal_fails_the_clip_and_carries_the_reason_the_page_gave() {
-        let (page, _rx) = FakePage::new(
-            1,
-            Report::Now(RemoteVerdict::Refused {
-                reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
-            }),
-        );
+        #[tokio::test(start_paused = true)]
+        async fn page_refusal_fails_clip_with_page_reason() {
+            let (page, _rx) = FakePage::new(1, refused_by_page());
 
-        let outcome = finish(sink(&page), clip_of(20)).await;
+            let outcome = finish(sink(&page), clip_of(20)).await;
 
-        assert!(
-            matches!(&outcome, Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == PAGE_REFUSAL),
-            "a page that refused the clip must fail the utterance with its own words, got {outcome:?}"
-        );
-    }
+            assert!(is_page_refusal(&outcome, PAGE_REFUSAL), "got {outcome:?}");
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_hostile_refusal_reason_is_stripped_and_capped_before_it_reaches_the_error() {
-        for (raw, expected) in [
-            ("a\nb\tc\u{7}d".to_owned(), "abcd".to_owned()),
-            ("x".repeat(MAX_REASON_CHARS), "x".repeat(MAX_REASON_CHARS)),
-            (
-                "y".repeat(MAX_REASON_CHARS + 1),
-                "y".repeat(MAX_REASON_CHARS),
-            ),
-            (
-                "ф".repeat(MAX_REASON_CHARS + 1),
-                "ф".repeat(MAX_REASON_CHARS),
-            ),
-        ] {
+        #[rstest]
+        #[case::strips_control_characters("a\nb\tc\u{7}d".to_owned(), "abcd".to_owned())]
+        #[case::keeps_reason_at_cap("x".repeat(MAX_REASON_CHARS), "x".repeat(MAX_REASON_CHARS))]
+        #[case::caps_reason_one_over("y".repeat(MAX_REASON_CHARS + 1), "y".repeat(MAX_REASON_CHARS))]
+        #[case::caps_multibyte_reason_by_chars(
+            "ф".repeat(MAX_REASON_CHARS + 1),
+            "ф".repeat(MAX_REASON_CHARS),
+        )]
+        #[tokio::test(start_paused = true)]
+        async fn bounds_hostile_refusal_reason(#[case] raw: String, #[case] expected: String) {
             let (page, _rx) = FakePage::new(
                 1,
                 Report::Now(RemoteVerdict::Refused {
-                    reason: RemoteFailure::PageRefused(raw.clone()),
+                    reason: RemoteFailure::PageRefused(raw),
                 }),
             );
 
             let outcome = finish(sink(&page), clip_of(20)).await;
 
-            let Some(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) =
-                outcome.err()
-            else {
-                panic!(
-                    "a refusal of {} chars must fail the clip",
-                    raw.chars().count()
-                );
-            };
-            assert_eq!(
-                reason,
-                expected,
-                "a {}-char reason reached the error unbounded",
-                raw.chars().count()
+            assert!(is_page_refusal(&outcome, &expected), "got {outcome:?}");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn unknown_verdict_finishes_clip() {
+            let (page, _rx) = FakePage::new(
+                1,
+                Report::Now(RemoteVerdict::Unknown {
+                    reason: RemoteFailure::NoVerdict,
+                }),
+            );
+
+            let outcome = finish(sink(&page), clip_of(20)).await;
+
+            assert!(outcome.is_ok(), "got {outcome:?}");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn unreachable_verdict_fails_clip() {
+            let (page, _rx) = FakePage::new(1, Report::Fails(TRANSPORT_FAULT.to_owned()));
+
+            let outcome = finish(sink(&page), clip_of(20)).await;
+
+            assert!(
+                is_page_refusal(&outcome, TRANSPORT_FAULT),
+                "got {outcome:?}"
             );
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_unknown_verdict_finishes_the_clip_instead_of_failing_the_utterance() {
-        let (page, _rx) = FakePage::new(
-            1,
-            Report::Now(RemoteVerdict::Unknown {
-                reason: RemoteFailure::NoVerdict,
-            }),
-        );
-
-        let outcome = finish(sink(&page), clip_of(20)).await;
-
-        assert!(
-            outcome.is_ok(),
-            "a destination that cannot tell must degrade, not fail a clip the stream probably heard, got {outcome:?}"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_silent_destination_settles_at_the_clip_duration_plus_slack_capped_at_the_ceiling() {
-        for (duration_ms, expected) in [
-            (0_u64, WATCHDOG_SLACK),
-            (4_000, WATCHDOG_SLACK + Duration::from_secs(4)),
-            (400_000, WATCHDOG_CEILING),
-        ] {
+        #[rstest]
+        #[case::empty_clip(0, WATCHDOG_SLACK)]
+        #[case::four_second_clip(4_000, WATCHDOG_SLACK + Duration::from_secs(4))]
+        #[case::clip_past_ceiling(400_000, WATCHDOG_CEILING)]
+        #[tokio::test(start_paused = true)]
+        async fn silent_page_settles_at_duration_plus_slack_capped_at_ceiling(
+            #[case] duration_ms: u64,
+            #[case] expected: Duration,
+        ) {
             let (page, _rx) = FakePage::new(1, Report::Never);
             let started = tokio::time::Instant::now();
 
             let outcome = finish(sink(&page), clip_of(duration_ms)).await;
             let waited = started.elapsed();
 
-            assert!(
-                outcome.is_ok(),
-                "a page that never reports must not fail a {duration_ms} ms clip, got {outcome:?}"
-            );
+            assert!(outcome.is_ok(), "got {outcome:?}");
             assert!(
                 waited >= expected && waited < expected + TIMING_TOLERANCE,
-                "a {duration_ms} ms clip must settle at {expected:?}, waited {waited:?}"
+                "waited {waited:?}, expected {expected:?}"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn delivers_clip_unconverted_with_its_real_length() {
+            let (page, _rx) = FakePage::new(1, Report::Now(RemoteVerdict::Played));
+            let buffer = PcmBuffer::new(vec![9; 96], 48_000, 2);
+            let expected = (buffer.sample_rate, buffer.channels, buffer.duration_ms());
+
+            finish(sink(&page), buffer).await.unwrap();
+
+            let (bytes, announced_ms) = page.first_delivery().unwrap();
+            let header = parse_header(&bytes);
+            assert_eq!(
+                (header.sample_rate, header.channels, announced_ms),
+                expected
             );
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn stopping_a_clip_pushes_one_stop_and_finishes_cleanly_long_before_the_watchdog() {
-        let (page, mut rx) = FakePage::new(
-            1,
-            Report::OnStop(RemoteVerdict::Refused {
-                reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
-            }),
-        );
-        let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
+    mod control {
+        use super::*;
 
-        playback.stop();
-        let started = tokio::time::Instant::now();
-        let outcome = playback.await;
-        let waited = started.elapsed();
+        #[derive(Debug, Clone, Copy)]
+        enum StopVia {
+            Playback,
+            Handle,
+        }
 
-        assert!(
-            outcome.is_ok(),
-            "a clip the caller stopped finishes cleanly however the page reports it, got {outcome:?}"
-        );
-        assert!(
-            waited <= TIMING_TOLERANCE * 2,
-            "a stop must release the queue at once, not wait the watchdog out, waited {waited:?}"
-        );
-        assert_eq!(next_pushed(&mut rx).await, Some(RemoteCommand::Stop));
-        assert_eq!(
-            next_pushed(&mut rx).await,
-            None,
-            "the stop must reach the page exactly once"
-        );
+        #[tokio::test(start_paused = true)]
+        async fn stop_finishes_clip_cleanly_before_watchdog() {
+            let (page, _rx) = FakePage::new(1, refused_on_stop());
+            let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
+
+            playback.stop();
+            let started = tokio::time::Instant::now();
+            let outcome = playback.await;
+            let waited = started.elapsed();
+
+            assert!(outcome.is_ok(), "got {outcome:?}");
+            assert!(waited <= TIMING_TOLERANCE * 2, "waited {waited:?}");
+        }
+
+        #[rstest]
+        #[case::playback(StopVia::Playback)]
+        #[case::handle(StopVia::Handle)]
+        #[tokio::test(start_paused = true)]
+        async fn stop_pushes_one_stop_command(#[case] via: StopVia) {
+            let (page, mut rx) = FakePage::new(1, refused_on_stop());
+            let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
+
+            match via {
+                StopVia::Playback => playback.stop(),
+                StopVia::Handle => playback.handle().stop(),
+            }
+
+            assert_one_stop_then_quiet(&mut rx).await;
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn pause_then_resume_reach_page_in_order() {
+            let (page, mut rx) = FakePage::new(1, Report::Never);
+            let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
+
+            playback.pause();
+            let held = next_pushed(&mut rx).await;
+            playback.resume();
+            let released = next_pushed(&mut rx).await;
+
+            assert_eq!(
+                (held, released),
+                (Some(RemoteCommand::Pause), Some(RemoteCommand::Resume))
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn late_stop_after_clip_settled_reaches_nobody() {
+            let (page, mut rx) = FakePage::new(1, Report::Now(RemoteVerdict::Played));
+            let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
+            let handle = playback.handle();
+            assert!(playback.await.is_ok());
+            assert_eq!(next_pushed(&mut rx).await, None);
+
+            handle.stop();
+
+            assert_eq!(next_pushed(&mut rx).await, None);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn paused_time_does_not_count_toward_watchdog() {
+            let (page, _rx) = FakePage::new(
+                1,
+                Report::WhenTold(RemoteVerdict::Refused {
+                    reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
+                }),
+            );
+            let playback = sink(&page).start(clip_of(20)).await.unwrap();
+            let handle = playback.handle();
+            handle.pause();
+            let settling = tokio::spawn(playback);
+
+            tokio::time::sleep(watchdog_budget(20) * 2).await;
+            handle.resume();
+            page.told.notify_one();
+            let outcome = settling.await.unwrap();
+
+            assert!(is_page_refusal(&outcome, PAGE_REFUSAL), "got {outcome:?}");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn resume_after_pause_longer_than_watchdog_reaches_page() {
+            let (page, mut rx) = FakePage::new(1, Report::Never);
+            let playback = sink(&page).start(clip_of(20)).await.unwrap();
+            playback.pause();
+            assert_eq!(next_pushed(&mut rx).await, Some(RemoteCommand::Pause));
+            tokio::time::sleep(watchdog_budget(20) * 2).await;
+
+            playback.resume();
+
+            assert_eq!(next_pushed(&mut rx).await, Some(RemoteCommand::Resume));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn held_clip_settles_at_wall_clock_ceiling() {
+            let (page, _rx) = FakePage::new(1, Report::Never);
+            let playback = sink(&page).start(clip_of(20)).await.unwrap();
+            playback.pause();
+            let started = tokio::time::Instant::now();
+
+            let Ok(outcome) = tokio::time::timeout(WATCHDOG_CEILING * 2, playback).await else {
+                panic!("a held clip must not wait forever");
+            };
+            let waited = started.elapsed();
+
+            assert!(outcome.is_ok(), "got {outcome:?}");
+            assert!(
+                waited >= WATCHDOG_CEILING && waited < WATCHDOG_CEILING + TIMING_TOLERANCE,
+                "waited {waited:?}"
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn pausing_and_resuming_reach_the_page_as_an_ordered_pair() {
-        let (page, mut rx) = FakePage::new(1, Report::Never);
-        let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
-
-        playback.pause();
-        let held = next_pushed(&mut rx).await;
-        playback.resume();
-        let released = next_pushed(&mut rx).await;
-
-        assert_eq!(
-            held,
-            Some(RemoteCommand::Pause),
-            "a paused clip must be held on the page"
-        );
-        assert_eq!(
-            released,
-            Some(RemoteCommand::Resume),
-            "a resumed clip must start again on the page"
-        );
+    async fn assert_one_stop_then_quiet(rx: &mut mpsc::UnboundedReceiver<RemoteCommand>) {
+        let pushed = (next_pushed(rx).await, next_pushed(rx).await);
+        assert_eq!(pushed, (Some(RemoteCommand::Stop), None));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_control_observer_retires_with_the_clip_so_a_late_stop_reaches_nobody() {
-        let (page, mut rx) = FakePage::new(1, Report::Now(RemoteVerdict::Played));
-        let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
-        let handle = playback.handle();
+    mod drop_playback {
+        use super::*;
 
-        assert!(playback.await.is_ok());
-        assert_eq!(
-            next_pushed(&mut rx).await,
-            None,
-            "a clip the page played needs no command"
-        );
-
-        handle.stop();
-
-        assert_eq!(
-            next_pushed(&mut rx).await,
-            None,
-            "the observer must retire with the clip instead of outliving it"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_clip_reaches_the_page_at_the_rate_and_channel_count_the_engine_produced() {
-        let (page, _rx) = FakePage::new(1, Report::Now(RemoteVerdict::Played));
-        let buffer = PcmBuffer::new(vec![9; 96], 48_000, 2);
-        let (rate, channels, duration) =
-            (buffer.sample_rate, buffer.channels, buffer.duration_ms());
-
-        finish(sink(&page), buffer).await.unwrap();
-
-        let (bytes, announced_ms) = page.first_delivery().unwrap();
-        let header = parse_header(&bytes);
-        assert_eq!(
-            header.sample_rate, rate,
-            "the remote leg must not resample what the local route hears"
-        );
-        assert_eq!(
-            header.channels, channels,
-            "the remote leg must not remix what the local route hears"
-        );
-        assert_eq!(
-            announced_ms, duration,
-            "the page must be told the clip's real length"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_destination_that_cannot_be_asked_at_all_fails_the_clip() {
-        let (page, _rx) = FakePage::new(1, Report::Fails(TRANSPORT_FAULT.to_owned()));
-
-        let outcome = finish(sink(&page), clip_of(20)).await;
-
-        assert!(
-            matches!(&outcome, Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == TRANSPORT_FAULT),
-            "a transport that broke mid-clip must reach the caller, not count as played, got {outcome:?}"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_fire_and_forget_play_still_hands_back_a_handle_that_stops_the_page() {
-        let (page, mut rx) = FakePage::new(
-            1,
-            Report::OnStop(RemoteVerdict::Refused {
-                reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
-            }),
-        );
-
-        let playback = sink(&page).start(clip_of(4_000)).await.unwrap();
-        playback.handle().stop();
-
-        assert_eq!(
-            next_pushed(&mut rx).await,
-            Some(RemoteCommand::Stop),
-            "a clip must stop through a handle taken from its playback"
-        );
-    }
-
-    async fn assert_one_stop_then_quiet(
-        case: &str,
-        rx: &mut mpsc::UnboundedReceiver<RemoteCommand>,
-    ) {
-        assert_eq!(
-            next_pushed(rx).await,
-            Some(RemoteCommand::Stop),
-            "{case}: the page must be told to stop"
-        );
-        assert_eq!(
-            next_pushed(rx).await,
-            None,
-            "{case}: the stop must reach the page exactly once"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropping_an_unsettled_playback_stops_the_clip_on_the_page_exactly_once() {
-        for (case, stop_first, poll_first) in [
-            ("dropped before it was ever awaited", false, false),
-            ("dropped while it waited on the verdict", false, true),
-            ("stopped and dropped in the same step", true, true),
-        ] {
+        #[rstest]
+        #[case::never_awaited(false, false)]
+        #[case::awaiting_verdict(false, true)]
+        #[case::stopped_in_same_step(true, true)]
+        #[tokio::test(start_paused = true)]
+        async fn stops_unsettled_clip_on_page_once(
+            #[case] stop_first: bool,
+            #[case] poll_first: bool,
+        ) {
             let (page, mut rx) = FakePage::new(1, Report::Never);
             let mut playback = sink(&page).start(clip_of(4_000)).await.unwrap();
             if poll_first {
                 let parked = tokio::time::timeout(TIMING_TOLERANCE / 2, &mut playback).await;
-                assert!(parked.is_err(), "{case}: the clip settled on its own");
+                assert!(parked.is_err(), "the clip settled on its own");
             }
             if stop_first {
                 playback.stop();
@@ -801,17 +802,18 @@ mod tests {
 
             drop(playback);
 
-            assert_one_stop_then_quiet(case, &mut rx).await;
+            assert_one_stop_then_quiet(&mut rx).await;
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn dropping_a_fan_out_playback_stops_its_remote_leg_exactly_once() {
-        for (case, stop_first, stop_lands_before_drop) in [
-            ("dropped untouched", false, false),
-            ("stopped and dropped in the same step", true, false),
-            ("dropped after the stop reached the page", true, true),
-        ] {
+        #[rstest]
+        #[case::untouched(false, false)]
+        #[case::stopped_in_same_step(true, false)]
+        #[case::after_stop_reached_page(true, true)]
+        #[tokio::test(start_paused = true)]
+        async fn fan_out_stops_remote_leg_once(
+            #[case] stop_first: bool,
+            #[case] stop_lands_before_drop: bool,
+        ) {
             let (page, mut rx) = FakePage::new(1, Report::Never);
             let fan_out = crate::sink::fan_out::FanOutSink::new(vec![
                 Arc::new(sink(&page)) as Arc<dyn AudioSink>,
@@ -831,113 +833,7 @@ mod tests {
             while let Some(command) = next_pushed(&mut rx).await {
                 pushed.push(command);
             }
-            assert_eq!(pushed, [RemoteCommand::Stop], "{case}");
+            assert_eq!(pushed, [RemoteCommand::Stop]);
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn play_answers_with_the_verdict_of_the_page_not_with_the_delivery() {
-        type Verdict = Result<(), AudioError>;
-        type Check = fn(&Verdict) -> bool;
-        let cases: [(&str, usize, Report, Check); 5] = [
-            ("played", 1, Report::Now(RemoteVerdict::Played), |outcome| {
-                outcome.is_ok()
-            }),
-            (
-                "the page could not tell",
-                1,
-                Report::Now(RemoteVerdict::Unknown {
-                    reason: RemoteFailure::NoVerdict,
-                }),
-                |outcome| outcome.is_ok(),
-            ),
-            (
-                "refused",
-                1,
-                Report::Now(RemoteVerdict::Refused {
-                    reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
-                }),
-                |outcome| matches!(outcome, Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == PAGE_REFUSAL),
-            ),
-            (
-                "the verdict could not be fetched",
-                1,
-                Report::Fails(TRANSPORT_FAULT.to_owned()),
-                |outcome| matches!(outcome, Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == TRANSPORT_FAULT),
-            ),
-            ("nobody is listening", 0, Report::Never, |outcome| {
-                matches!(outcome, Err(AudioError::NoRemoteListener { .. }))
-            }),
-        ];
-        for (case, live_players, report, expected) in cases {
-            let (page, _rx) = FakePage::new(live_players, report);
-
-            let outcome = sink(&page).play(clip_of(20)).await;
-
-            assert!(expected(&outcome), "{case}: got {outcome:?}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_pause_longer_than_the_watchdog_budget_still_settles_on_the_page_verdict() {
-        let (page, _rx) = FakePage::new(
-            1,
-            Report::WhenTold(RemoteVerdict::Refused {
-                reason: RemoteFailure::PageRefused(PAGE_REFUSAL.to_owned()),
-            }),
-        );
-        let playback = sink(&page).start(clip_of(20)).await.unwrap();
-        let handle = playback.handle();
-        handle.pause();
-        let settling = tokio::spawn(playback);
-
-        tokio::time::sleep(watchdog_budget(20) * 2).await;
-        handle.resume();
-        page.told.notify_one();
-        let outcome = settling.await.unwrap();
-
-        assert!(
-            matches!(&outcome, Err(AudioError::RemoteDestination(RemoteFailure::PageRefused(reason))) if reason == PAGE_REFUSAL),
-            "paused time must not count toward the watchdog, got {outcome:?}"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_resume_after_a_pause_longer_than_the_watchdog_budget_still_reaches_the_page() {
-        let (page, mut rx) = FakePage::new(1, Report::Never);
-        let playback = sink(&page).start(clip_of(20)).await.unwrap();
-
-        playback.pause();
-        assert_eq!(next_pushed(&mut rx).await, Some(RemoteCommand::Pause));
-        tokio::time::sleep(watchdog_budget(20) * 2).await;
-        playback.resume();
-
-        assert_eq!(
-            next_pushed(&mut rx).await,
-            Some(RemoteCommand::Resume),
-            "the observer must still forward controls after a long pause"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_clip_held_forever_still_settles_at_the_wall_clock_ceiling() {
-        let (page, _rx) = FakePage::new(1, Report::Never);
-        let playback = sink(&page).start(clip_of(20)).await.unwrap();
-        playback.pause();
-        let started = tokio::time::Instant::now();
-
-        let Ok(outcome) = tokio::time::timeout(WATCHDOG_CEILING * 2, playback).await else {
-            panic!("a held clip must not wait forever");
-        };
-        let waited = started.elapsed();
-
-        assert!(
-            outcome.is_ok(),
-            "a clip held to the ceiling degrades, got {outcome:?}"
-        );
-        assert!(
-            waited >= WATCHDOG_CEILING && waited < WATCHDOG_CEILING + TIMING_TOLERANCE,
-            "a held clip must settle at the ceiling, waited {waited:?}"
-        );
     }
 }

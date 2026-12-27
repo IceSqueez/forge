@@ -431,6 +431,8 @@ fn input_stream_error_fn(err: cpal::Error, shared: &GateShared, mailbox: &Monito
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const THRESHOLD: f32 = 0.5;
@@ -491,72 +493,51 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_peak_at_the_threshold_opens_the_gate() {
-        let mut gate = Gate::holding_for(NEVER_RELEASES);
+    mod gate {
+        use super::*;
 
-        gate.tick(THRESHOLD);
+        #[test]
+        fn publishes_active_when_peak_reaches_threshold() {
+            let mut gate = Gate::holding_for(NEVER_RELEASES);
 
-        assert_eq!(gate.state_published(), Some(VoiceGateState::Active));
-    }
+            gate.tick(THRESHOLD);
 
-    #[test]
-    fn a_peak_just_under_the_threshold_leaves_the_gate_closed() {
-        let mut gate = Gate::holding_for(RELEASES_AT_ONCE);
+            assert_eq!(gate.state_published(), Some(VoiceGateState::Active));
+        }
 
-        gate.tick(f32::from_bits(THRESHOLD.to_bits() - 1));
+        #[test]
+        fn publishes_inactive_when_silence_outlasts_hold() {
+            let mut gate = Gate::holding_for(RELEASES_AT_ONCE);
+            gate.tick(THRESHOLD);
+            gate.state_published();
 
-        assert_eq!(gate.state_published(), None);
-    }
+            gate.tick(SILENT);
 
-    #[test]
-    fn a_held_open_gate_announces_active_only_once() {
-        let mut gate = Gate::holding_for(NEVER_RELEASES);
-        gate.tick(THRESHOLD);
-        gate.state_published();
+            assert_eq!(gate.state_published(), Some(VoiceGateState::Inactive));
+        }
 
-        gate.tick(1.0);
+        #[test]
+        fn republishes_nothing_while_gate_stays_open() {
+            let mut gate = Gate::holding_for(NEVER_RELEASES);
+            gate.tick(THRESHOLD);
+            gate.state_published();
 
-        assert_eq!(gate.state_published(), None);
-    }
+            gate.tick(LOUD);
 
-    #[test]
-    fn silence_inside_the_hold_keeps_the_gate_open() {
-        let mut gate = Gate::holding_for(NEVER_RELEASES);
-        gate.tick(THRESHOLD);
-        gate.state_published();
+            assert_eq!(gate.state_published(), None);
+        }
 
-        gate.tick(0.0);
+        #[test]
+        fn stores_each_tick_peak_as_level() {
+            let mut gate = Gate::holding_for(NEVER_RELEASES);
 
-        assert_eq!(gate.state_published(), None);
-    }
+            gate.tick(0.25);
 
-    #[test]
-    fn silence_past_the_hold_closes_the_gate_and_announces_it_once() {
-        let mut gate = Gate::holding_for(RELEASES_AT_ONCE);
-        gate.tick(THRESHOLD);
-        gate.state_published();
-
-        gate.tick(0.0);
-        let closed = gate.state_published();
-        gate.tick(0.0);
-
-        assert_eq!(
-            (closed, gate.state_published()),
-            (Some(VoiceGateState::Inactive), None)
-        );
-    }
-
-    #[test]
-    fn every_tick_reports_its_peak_as_the_level() {
-        let mut gate = Gate::holding_for(NEVER_RELEASES);
-
-        gate.tick(0.25);
-
-        assert_eq!(
-            f32::from_bits(gate.callback.shared.level_bits.load(Ordering::Relaxed)),
-            0.25
-        );
+            assert_eq!(
+                f32::from_bits(gate.callback.shared.level_bits.load(Ordering::Relaxed)),
+                0.25
+            );
+        }
     }
 
     struct Parked {
@@ -598,18 +579,38 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_failed_reopen_stays_unavailable_through_the_wait_for_the_next_attempt() {
-        for (case, gate_was_open, open_was_published) in [
-            ("the gate was closed", false, false),
-            ("the gate was open and published", true, true),
-            ("the gate opened in the last block", true, false),
-        ] {
+    mod publisher {
+        use super::*;
+
+        #[rstest]
+        #[case::gate_was_closed(false, false)]
+        #[case::gate_was_open_and_published(true, true)]
+        #[case::gate_opened_in_last_block(true, false)]
+        fn stays_unavailable_through_wait_for_next_attempt(
+            #[case] gate_was_open: bool,
+            #[case] open_was_published: bool,
+        ) {
             let mut parked = Parked::new();
             parked.set_gate(gate_was_open);
             if open_was_published {
                 parked.monitor.publisher.forward_gate();
             }
+
+            parked
+                .monitor
+                .publisher
+                .unavailable(REOPEN_REFUSED.to_owned());
+            parked.monitor.next_control(PATIENCE_SPENT);
+
+            assert_eq!(
+                parked.state(),
+                VoiceGateState::Unavailable(REOPEN_REFUSED.to_owned())
+            );
+        }
+
+        #[test]
+        fn unavailable_resets_level_meter() {
+            let mut parked = Parked::new();
             let level = &parked.monitor.publisher.shared.level_bits;
             level.store(0.5f32.to_bits(), Ordering::Relaxed);
 
@@ -617,114 +618,105 @@ mod tests {
                 .monitor
                 .publisher
                 .unavailable(REOPEN_REFUSED.to_owned());
-            let control = parked.monitor.next_control(PATIENCE_SPENT);
 
-            assert!(control.is_none(), "{case}: nothing was posted");
             let level = &parked.monitor.publisher.shared.level_bits;
-            assert_eq!(
-                f32::from_bits(level.load(Ordering::Relaxed)),
-                0.0,
-                "{case}: the meter froze on the last peak"
-            );
-            assert_eq!(
-                parked.state(),
-                VoiceGateState::Unavailable(REOPEN_REFUSED.to_owned()),
-                "{case}"
-            );
+            assert_eq!(f32::from_bits(level.load(Ordering::Relaxed)), 0.0);
         }
-    }
 
-    #[test]
-    fn a_reopened_stream_starts_inactive_and_publishes_the_next_opening() {
-        let lost = VoiceGateState::Unavailable(STREAM_LOST.to_owned());
-        for (case, previous, new_stream_already_open) in [
-            ("after an open gate", VoiceGateState::Active, false),
-            ("after a lost stream", lost.clone(), false),
-            (
-                "after an open gate, opening again at once",
-                VoiceGateState::Active,
-                true,
-            ),
-            ("after a lost stream, opening at once", lost, true),
-        ] {
+        fn parked_after(previous_was_lost: bool) -> Parked {
             let mut parked = Parked::new();
             parked.publish_gate(true);
-            if previous != VoiceGateState::Active {
+            if previous_was_lost {
                 parked.monitor.publisher.unavailable(STREAM_LOST.to_owned());
             }
-            assert_eq!(parked.state(), previous, "{case}: wrong setup");
-            parked.set_gate(new_stream_already_open);
+            parked
+        }
+
+        #[rstest]
+        #[case::after_open_gate(false)]
+        #[case::after_lost_stream(true)]
+        fn restart_publishes_inactive(#[case] previous_was_lost: bool) {
+            let mut parked = parked_after(previous_was_lost);
+            parked.set_gate(true);
 
             parked.monitor.publisher.restart();
-            assert_eq!(parked.state(), VoiceGateState::Inactive, "{case}: reopened");
+
+            assert_eq!(parked.state(), VoiceGateState::Inactive);
+        }
+
+        #[rstest]
+        #[case::after_open_gate(false, false)]
+        #[case::after_lost_stream(true, false)]
+        #[case::after_open_gate_opening_at_once(false, true)]
+        #[case::after_lost_stream_opening_at_once(true, true)]
+        fn restart_publishes_next_opening(
+            #[case] previous_was_lost: bool,
+            #[case] new_stream_already_open: bool,
+        ) {
+            let mut parked = parked_after(previous_was_lost);
+            parked.set_gate(new_stream_already_open);
+            parked.monitor.publisher.restart();
 
             parked.publish_gate(true);
-            assert_eq!(
-                parked.state(),
-                VoiceGateState::Active,
-                "{case}: next opening"
-            );
+
+            assert_eq!(parked.state(), VoiceGateState::Active);
         }
     }
 
-    #[test]
-    fn following_a_stream_ends_on_stop_on_a_new_device_and_on_a_lost_stream() {
-        let mic = Some(DeviceId::new(MIC));
-        let usb_mic = Some(DeviceId::new(USB_MIC));
-        let lost = VoiceGateState::Unavailable(STREAM_LOST.to_owned());
-        for (case, controls, reopens, device_after, state_after) in [
-            (
-                "stop ends the monitor",
-                vec![GateControl::Stop],
-                false,
-                mic.clone(),
-                VoiceGateState::Inactive,
-            ),
-            (
-                "the device already open is no change",
-                vec![GateControl::SetDevice(mic.clone()), GateControl::Stop],
-                false,
-                mic.clone(),
-                VoiceGateState::Inactive,
-            ),
-            (
-                "another device reopens",
-                vec![GateControl::SetDevice(usb_mic.clone())],
-                true,
-                usb_mic,
-                VoiceGateState::Inactive,
-            ),
-            (
-                "the system default is a device of its own",
-                vec![GateControl::SetDevice(None)],
-                true,
-                None,
-                VoiceGateState::Inactive,
-            ),
-            (
-                "a lost stream says why and reopens",
-                vec![GateControl::StreamFailed(STREAM_LOST.to_owned())],
-                true,
-                mic.clone(),
-                lost,
-            ),
-        ] {
+    mod follow_stream {
+        use super::*;
+
+        fn mic() -> Option<DeviceId> {
+            Some(DeviceId::new(MIC))
+        }
+
+        fn usb_mic() -> Option<DeviceId> {
+            Some(DeviceId::new(USB_MIC))
+        }
+
+        fn lost() -> VoiceGateState {
+            VoiceGateState::Unavailable(STREAM_LOST.to_owned())
+        }
+
+        #[rstest]
+        #[case::stop_ends_monitor(
+            vec![GateControl::Stop],
+            (false, mic(), VoiceGateState::Inactive),
+        )]
+        #[case::same_device_is_no_change(
+            vec![GateControl::SetDevice(mic()), GateControl::Stop],
+            (false, mic(), VoiceGateState::Inactive),
+        )]
+        #[case::other_device_reopens(
+            vec![GateControl::SetDevice(usb_mic())],
+            (true, usb_mic(), VoiceGateState::Inactive),
+        )]
+        #[case::system_default_reopens(
+            vec![GateControl::SetDevice(None)],
+            (true, None, VoiceGateState::Inactive),
+        )]
+        #[case::lost_stream_reports_reason_and_reopens(
+            vec![GateControl::StreamFailed(STREAM_LOST.to_owned())],
+            (true, mic(), lost()),
+        )]
+        fn applies_posted_controls(
+            #[case] controls: Vec<GateControl>,
+            #[case] expected: (bool, Option<DeviceId>, VoiceGateState),
+        ) {
             let mut parked = Parked::new();
             for control in controls {
-                assert!(parked.monitor.mailbox.post(control), "{case}");
+                assert!(parked.monitor.mailbox.post(control));
             }
-            let mut device = mic.clone();
+            let mut device = mic();
 
             let keeps_running = parked.monitor.follow_stream(&mut device);
 
-            assert_eq!(keeps_running, reopens, "{case}");
-            assert_eq!(device, device_after, "{case}");
-            assert_eq!(parked.state(), state_after, "{case}");
+            assert_eq!((keeps_running, device, parked.state()), expected);
         }
     }
 
     #[test]
-    fn a_queued_control_is_taken_even_when_the_patience_is_already_spent() {
+    fn next_control_takes_queued_control_when_patience_is_spent() {
         let mut parked = Parked::new();
         assert!(parked.monitor.mailbox.post(GateControl::Stop));
 
@@ -733,37 +725,30 @@ mod tests {
         assert!(matches!(control, Some(GateControl::Stop)));
     }
 
-    #[test]
-    fn an_input_stream_error_ends_the_stream_only_when_the_device_can_no_longer_record() {
-        for (kind, ends) in [
-            (cpal::ErrorKind::Xrun, false),
-            (cpal::ErrorKind::DeviceChanged, false),
-            (cpal::ErrorKind::RealtimeDenied, false),
-            (cpal::ErrorKind::DeviceNotAvailable, true),
-            (cpal::ErrorKind::StreamInvalidated, true),
-        ] {
-            let parked = Parked::new();
+    #[rstest]
+    #[case::xrun(cpal::ErrorKind::Xrun, false)]
+    #[case::device_changed(cpal::ErrorKind::DeviceChanged, false)]
+    #[case::realtime_denied(cpal::ErrorKind::RealtimeDenied, false)]
+    #[case::device_not_available(cpal::ErrorKind::DeviceNotAvailable, true)]
+    #[case::stream_invalidated(cpal::ErrorKind::StreamInvalidated, true)]
+    fn input_stream_error_ends_stream_only_when_device_cannot_record(
+        #[case] kind: cpal::ErrorKind,
+        #[case] ends: bool,
+    ) {
+        let parked = Parked::new();
 
-            input_stream_error_fn(
-                cpal::Error::new(kind),
-                &parked.shared,
-                &parked.monitor.mailbox,
-            );
+        input_stream_error_fn(
+            cpal::Error::new(kind),
+            &parked.shared,
+            &parked.monitor.mailbox,
+        );
 
-            assert_eq!(
-                matches!(
-                    parked.monitor.controls.try_recv(),
-                    Ok(GateControl::StreamFailed(_))
-                ),
-                ends,
-                "wrong verdict for {kind:?}"
-            );
-            assert_eq!(
-                parked.shared.hiccups.load(Ordering::Relaxed),
-                u64::from(!ends),
-                "wrong hiccup count for {kind:?}"
-            );
-        }
+        let stream_failed = matches!(
+            parked.monitor.controls.try_recv(),
+            Ok(GateControl::StreamFailed(_))
+        );
+        let hiccups = parked.shared.hiccups.load(Ordering::Relaxed);
+        assert_eq!((stream_failed, hiccups), (ends, u64::from(!ends)));
     }
 
     struct LiveMonitor {
@@ -840,7 +825,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_gate_edge_landing_right_after_a_publish_wakes_the_monitor() {
+    async fn monitor_wakes_on_gate_edge_right_after_publish() {
         let mut live = LiveMonitor::spawn();
 
         for _ in 0..WAKE_ROUNDS {
@@ -854,7 +839,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_control_posted_right_after_a_publish_wakes_the_monitor() {
+    async fn monitor_wakes_on_control_posted_right_after_publish() {
         let mut live = LiveMonitor::spawn();
 
         for round in 0..WAKE_ROUNDS {

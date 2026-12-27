@@ -107,6 +107,8 @@ fn pick_default_device(chain: &[&str], devices: &[DeviceInfo]) -> Option<DeviceI
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn dev(id: &str, is_default: bool) -> DeviceInfo {
@@ -115,106 +117,6 @@ mod tests {
             name: id.to_owned(),
             is_default,
         }
-    }
-
-    #[test]
-    fn the_canonical_chain_wins_and_the_flagged_device_is_the_fallback() {
-        for (label, devices, input) in [
-            (
-                "canonical_chain_beats_is_default_flagged_sysdefault",
-                [dev("sysdefault", true), dev("pipewire", false)],
-                "pipewire",
-            ),
-            (
-                "falls_back_to_is_default_when_no_canonical_name_present",
-                [dev("BuiltInOutput", false), dev("USB DAC", true)],
-                "USB DAC",
-            ),
-        ] {
-            assert_eq!(
-                pick_default_output_device(&devices),
-                Some(DeviceId::new(input)),
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn canonical_chain_is_consulted_in_priority_order() {
-        for (devices, expected) in [
-            (
-                vec![
-                    dev("default", false),
-                    dev("pipewire", false),
-                    dev("pulse", true),
-                ],
-                "default",
-            ),
-            (vec![dev("pipewire", false), dev("pulse", true)], "pipewire"),
-            (
-                vec![
-                    dev("pulse", false),
-                    dev("pipewire", false),
-                    dev("default", false),
-                ],
-                "default",
-            ),
-        ] {
-            assert_eq!(
-                pick_default_output_device(&devices),
-                Some(DeviceId::new(expected)),
-                "chain order violated for {devices:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn canonical_chain_ids_survive_noise_filtering() {
-        for id in CANONICAL_OUTPUT_CHAIN.iter().chain(CANONICAL_INPUT_CHAIN) {
-            assert!(
-                !is_noise_device_id(id),
-                "chain member wrongly filtered as noise: {id}"
-            );
-        }
-    }
-
-    #[test]
-    fn input_picker_walks_the_canonical_then_default_then_non_null_ladder() {
-        for (devices, expected) in [
-            (
-                vec![dev("sysdefault", true), dev("pipewire", false)],
-                "pipewire",
-            ),
-            (
-                vec![
-                    dev("pulse", false),
-                    dev("pipewire", false),
-                    dev("default", true),
-                ],
-                "default",
-            ),
-            (vec![dev("pulse", true), dev("pipewire", false)], "pipewire"),
-            (
-                vec![dev("Built-in Mic", false), dev("USB Mic", true)],
-                "USB Mic",
-            ),
-            (
-                vec![dev("null", true), dev("Webcam Mic", false)],
-                "Webcam Mic",
-            ),
-            (vec![dev("null", false)], "null"),
-        ] {
-            assert_eq!(
-                pick_default_input_device(&devices),
-                Some(DeviceId::new(expected)),
-                "input ladder violated for {devices:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn input_picker_returns_none_when_the_host_reports_no_devices() {
-        assert_eq!(pick_default_input_device(&[]), None);
     }
 
     fn named(id: &str, name: &str, is_default: bool) -> DeviceInfo {
@@ -229,78 +131,148 @@ mod tests {
         devices.iter().map(|d| d.id.as_str()).collect()
     }
 
+    mod default_output {
+        use super::*;
+
+        #[rstest]
+        #[case::canonical_beats_flagged(
+            vec![dev("sysdefault", true), dev("pipewire", false)],
+            "pipewire",
+        )]
+        #[case::flagged_when_no_canonical(
+            vec![dev("BuiltInOutput", false), dev("USB DAC", true)],
+            "USB DAC",
+        )]
+        #[case::default_beats_pipewire_and_pulse(
+            vec![dev("default", false), dev("pipewire", false), dev("pulse", true)],
+            "default",
+        )]
+        #[case::pipewire_beats_pulse(
+            vec![dev("pipewire", false), dev("pulse", true)],
+            "pipewire",
+        )]
+        #[case::chain_order_ignores_host_order(
+            vec![dev("pulse", false), dev("pipewire", false), dev("default", false)],
+            "default",
+        )]
+        fn picks_by_canonical_chain_then_flag(
+            #[case] devices: Vec<DeviceInfo>,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(
+                pick_default_output_device(&devices),
+                Some(DeviceId::new(expected))
+            );
+        }
+    }
+
     #[test]
-    fn selectable_devices_hide_noise_and_duplicates_but_keep_a_real_default() {
-        for (case, listed, expected) in [
-            ("nothing to list", vec![], vec![]),
-            (
-                "every alsa plugin family and the null device are hidden",
-                vec![
-                    named("null", "Discard all samples", false),
-                    named("sysdefault:CARD=PCH", "HDA Intel", false),
-                    named("dmix:CARD=PCH,DEV=0", "Direct mix", false),
-                    named("surround51:CARD=PCH", "Surround", false),
-                    named("hdmi:CARD=NVidia,DEV=0", "HDMI", false),
-                    named("plughw:CARD=PCH,DEV=0", "Plug", false),
-                    named("hw:CARD=PCH,DEV=0", "Raw", false),
-                    named("pipewire", "PipeWire", false),
-                ],
-                vec!["pipewire"],
-            ),
-            (
-                "a host of nothing but noise offers nothing",
-                vec![named("hw:0,0", "Raw", true), named("null", "Null", false)],
-                vec![],
-            ),
-            (
-                "noise is hidden and the first of each name is kept",
-                vec![
-                    named("hw:CARD=Mic", "Mic", false),
-                    named("pipewire", "Speakers", false),
-                    named("speakers-copy", "Speakers", false),
-                    named("headset", "Headset", false),
-                ],
-                vec!["pipewire", "headset"],
-            ),
-            (
-                "a noise entry does not claim its name from a real device",
-                vec![
-                    named("hw:CARD=Mic", "Mic", false),
-                    named("usb-mic", "Mic", false),
-                ],
-                vec!["usb-mic"],
-            ),
-            (
-                "a default hidden as a duplicate name is listed again",
-                vec![
-                    named("speakers-a", "Speakers", false),
-                    named("speakers-b", "Speakers", true),
-                ],
-                vec!["speakers-a", "speakers-b"],
-            ),
-            (
-                "a noise default is never listed again",
-                vec![
-                    named("hw:CARD=Mic", "Mic", true),
-                    named("pipewire", "Speakers", false),
-                ],
-                vec!["pipewire"],
-            ),
-            (
-                "a kept default is not listed twice",
-                vec![named("pipewire", "Speakers", true)],
-                vec!["pipewire"],
-            ),
-            (
-                "the host's order survives",
-                vec![
-                    named("zebra", "Zebra", false),
-                    named("alpha", "Alpha", false),
-                ],
-                vec!["zebra", "alpha"],
-            ),
-        ] {
-            assert_eq!(ids(&selectable_devices(listed)), expected, "{case}");
+    fn canonical_chain_ids_survive_noise_filtering() {
+        for id in CANONICAL_OUTPUT_CHAIN.iter().chain(CANONICAL_INPUT_CHAIN) {
+            assert!(
+                !is_noise_device_id(id),
+                "chain member wrongly filtered as noise: {id}"
+            );
+        }
+    }
+
+    mod default_input {
+        use super::*;
+
+        #[rstest]
+        #[case::canonical_beats_flagged_sysdefault(
+            vec![dev("sysdefault", true), dev("pipewire", false)],
+            "pipewire",
+        )]
+        #[case::default_beats_pipewire_and_pulse(
+            vec![dev("pulse", false), dev("pipewire", false), dev("default", true)],
+            "default",
+        )]
+        #[case::pipewire_beats_flagged_pulse(
+            vec![dev("pulse", true), dev("pipewire", false)],
+            "pipewire",
+        )]
+        #[case::flagged_when_no_canonical(
+            vec![dev("Built-in Mic", false), dev("USB Mic", true)],
+            "USB Mic",
+        )]
+        #[case::non_null_beats_flagged_null(
+            vec![dev("null", true), dev("Webcam Mic", false)],
+            "Webcam Mic",
+        )]
+        #[case::null_when_nothing_else(vec![dev("null", false)], "null")]
+        fn picks_canonical_then_default_then_non_null(
+            #[case] devices: Vec<DeviceInfo>,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(
+                pick_default_input_device(&devices),
+                Some(DeviceId::new(expected))
+            );
+        }
+
+        #[test]
+        fn returns_none_when_host_reports_no_devices() {
+            assert_eq!(pick_default_input_device(&[]), None);
+        }
+    }
+
+    mod selectable_devices {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_listed(vec![], vec![])]
+        #[case::alsa_plugin_families_and_null_hidden(
+            vec![
+                named("null", "Discard all samples", false),
+                named("sysdefault:CARD=PCH", "HDA Intel", false),
+                named("dmix:CARD=PCH,DEV=0", "Direct mix", false),
+                named("surround51:CARD=PCH", "Surround", false),
+                named("hdmi:CARD=NVidia,DEV=0", "HDMI", false),
+                named("plughw:CARD=PCH,DEV=0", "Plug", false),
+                named("hw:CARD=PCH,DEV=0", "Raw", false),
+                named("pipewire", "PipeWire", false),
+            ],
+            vec!["pipewire"],
+        )]
+        #[case::only_noise_offers_nothing(
+            vec![named("hw:0,0", "Raw", true), named("null", "Null", false)],
+            vec![],
+        )]
+        #[case::first_of_each_name_kept(
+            vec![
+                named("hw:CARD=Mic", "Mic", false),
+                named("pipewire", "Speakers", false),
+                named("speakers-copy", "Speakers", false),
+                named("headset", "Headset", false),
+            ],
+            vec!["pipewire", "headset"],
+        )]
+        #[case::noise_does_not_claim_name_from_real_device(
+            vec![named("hw:CARD=Mic", "Mic", false), named("usb-mic", "Mic", false)],
+            vec!["usb-mic"],
+        )]
+        #[case::default_hidden_as_duplicate_name_listed_again(
+            vec![
+                named("speakers-a", "Speakers", false),
+                named("speakers-b", "Speakers", true),
+            ],
+            vec!["speakers-a", "speakers-b"],
+        )]
+        #[case::noise_default_never_listed(
+            vec![named("hw:CARD=Mic", "Mic", true), named("pipewire", "Speakers", false)],
+            vec!["pipewire"],
+        )]
+        #[case::kept_default_not_listed_twice(
+            vec![named("pipewire", "Speakers", true)],
+            vec!["pipewire"],
+        )]
+        #[case::host_order_survives(
+            vec![named("zebra", "Zebra", false), named("alpha", "Alpha", false)],
+            vec!["zebra", "alpha"],
+        )]
+        fn lists_real_devices_once(#[case] listed: Vec<DeviceInfo>, #[case] expected: Vec<&str>) {
+            assert_eq!(ids(&selectable_devices(listed)), expected);
         }
     }
 }

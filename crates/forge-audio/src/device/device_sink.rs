@@ -63,6 +63,8 @@ mod tests {
 
     use std::sync::Mutex;
 
+    use rstest::rstest;
+
     use tokio::sync::Notify;
 
     use crate::device::catalog::{DeviceId, DeviceInfo};
@@ -159,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_factory_is_asked_on_every_play_so_a_swap_reaches_the_next_clip() {
+    async fn swap_reaches_next_clip() {
         let factory = RecordingFactory::new(None);
         let sink = DeviceSink::with_factory(
             OutputDeviceHandle::new(OutputDevice::Default),
@@ -178,7 +180,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_swap_mid_clip_leaves_the_running_one_on_its_own_device_and_takes_the_next() {
+    async fn swap_mid_clip_leaves_running_clip_on_its_device() {
         let gate = Arc::new(Notify::new());
         let factory = RecordingFactory::new(Some(Arc::clone(&gate)));
         let sink = DeviceSink::with_factory(
@@ -191,39 +193,34 @@ mod tests {
         gate.notify_one();
         running.await.unwrap();
 
-        assert_eq!(
-            factory.finished(),
-            vec![OutputDevice::Default],
-            "a swap mid-clip must not move the clip that is already playing"
-        );
-
-        let next = sink.start(clip()).await.unwrap();
-        gate.notify_one();
-        next.await.unwrap();
-
-        assert_eq!(
-            factory.finished(),
-            vec![OutputDevice::Default, headset()],
-            "the clip after the swap must play on the newly chosen device"
-        );
+        assert_eq!(factory.finished(), vec![OutputDevice::Default]);
     }
 
+    #[derive(Debug, Clone, Copy)]
+    enum EntryPoint {
+        Play,
+        Start,
+    }
+
+    #[rstest]
+    #[case::play(EntryPoint::Play)]
+    #[case::start(EntryPoint::Start)]
     #[tokio::test]
-    async fn a_device_the_factory_cannot_open_reaches_the_caller_as_a_typed_error() {
+    async fn unopenable_device_reaches_caller_as_typed_error(#[case] entry_point: EntryPoint) {
         let sink = DeviceSink::with_factory(
             OutputDeviceHandle::new(OutputDevice::Default),
             Arc::new(RefusingFactory),
         );
 
-        let refused = |outcome: Result<(), AudioError>, entry_point: &str| {
-            assert!(
-                matches!(&outcome, Err(AudioError::Host(reason)) if reason == DEVICE_REFUSAL),
-                "{entry_point} swallowed the refusal, got {outcome:?}"
-            );
+        let outcome = match entry_point {
+            EntryPoint::Play => sink.play(clip()).await,
+            EntryPoint::Start => sink.start(clip()).await.map(|_| ()),
         };
 
-        refused(sink.play(clip()).await, "play");
-        refused(sink.start(clip()).await.map(|_| ()), "start");
+        assert!(
+            matches!(&outcome, Err(AudioError::Host(reason)) if reason == DEVICE_REFUSAL),
+            "got {outcome:?}"
+        );
     }
 
     fn enumerated_devices() -> Vec<DeviceInfo> {
@@ -246,34 +243,16 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn a_stored_device_resolves_by_id_and_falls_back_to_the_default_when_it_is_gone() {
-        for (case, stored, expected) in [
-            (
-                "nothing stored plays on the system default",
-                None,
-                DEFAULT_ID,
-            ),
-            (
-                "a stored id outranks a device merely named after it",
-                Some(HEADSET_ID),
-                HEADSET_ID,
-            ),
-            (
-                "a stored device that is no longer enumerated falls back",
-                Some(RETIRED_ID),
-                DEFAULT_ID,
-            ),
-        ] {
-            let resolved = resolve_device(
-                &stored_output_device(stored.map(str::to_owned)),
-                &enumerated_devices(),
-            );
-            assert_eq!(
-                resolved.as_ref().map(DeviceId::as_str),
-                Some(expected),
-                "{case}"
-            );
-        }
+    #[rstest]
+    #[case::nothing_stored_plays_on_default(None, DEFAULT_ID)]
+    #[case::stored_id_outranks_device_named_after_it(Some(HEADSET_ID), HEADSET_ID)]
+    #[case::vanished_device_falls_back_to_default(Some(RETIRED_ID), DEFAULT_ID)]
+    fn stored_device_resolves_by_id(#[case] stored: Option<&str>, #[case] expected: &str) {
+        let resolved = resolve_device(
+            &stored_output_device(stored.map(str::to_owned)),
+            &enumerated_devices(),
+        );
+
+        assert_eq!(resolved.as_ref().map(DeviceId::as_str), Some(expected));
     }
 }

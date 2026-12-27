@@ -40,6 +40,8 @@ fn append_tone(samples: &mut Vec<i16>, frequency_hz: f64) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const TONE_COUNT: usize = 2;
@@ -85,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn cue_is_stereo_at_configured_rate_and_two_tones_long() {
+    fn cue_shape_matches_config() {
         let cue = alert_cue();
         assert_eq!(
             (cue.sample_rate, cue.channels, cue.samples.len()),
@@ -98,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn every_frame_carries_the_same_sample_on_both_channels() {
+    fn every_frame_carries_same_sample_on_both_channels() {
         let cue = alert_cue();
         assert!(
             cue.samples
@@ -139,17 +141,31 @@ mod tests {
         assert_eq!((left.first(), left.last()), (Some(&0), Some(&0)));
     }
 
-    #[test]
-    fn fade_in_and_fade_out_ramp_linearly_within_cap() {
+    #[derive(Debug, Clone, Copy)]
+    enum Fade {
+        In,
+        Out,
+    }
+
+    #[rstest]
+    #[case::fade_in(Fade::In)]
+    #[case::fade_out(Fade::Out)]
+    fn fade_ramps_linearly_within_cap(#[case] fade_kind: Fade) {
         let cap = f64::from(amplitude_cap());
-        let fade = fade_frames() as f64;
+        let fade = fade_frames();
         let left = left_channel(&alert_cue());
         for tone in left.chunks(tone_frames()) {
             let last = tone.len() - 1;
-            for (frame, &sample) in tone.iter().enumerate() {
-                let envelope = (frame as f64 / fade)
-                    .min((last - frame) as f64 / fade)
-                    .min(1.0);
+            let ramp = match fade_kind {
+                Fade::In => 0..fade,
+                Fade::Out => tone.len() - fade..tone.len(),
+            };
+            for frame in ramp {
+                let envelope = match fade_kind {
+                    Fade::In => frame as f64 / fade as f64,
+                    Fade::Out => (last - frame) as f64 / fade as f64,
+                };
+                let sample = tone[frame];
                 assert!(
                     f64::from(sample.unsigned_abs()) <= cap * envelope + 1.0,
                     "frame {frame} sample {sample} above envelope {envelope}"

@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_remote_leg_reaches_the_target_overlay_carrying_the_show_token() {
+    async fn remote_leg_reaches_target_overlay_carrying_show_token() {
         let page = Arc::new(FakePage::default());
         let factory = RemoteLegFactory::new(page.clone(), None);
 
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_supplied_local_leg_plays_alongside_the_remote_one() {
+    async fn supplied_local_leg_plays_alongside_remote_leg() {
         let page = Arc::new(FakePage::default());
         let local = Arc::new(CountingSink::default());
         let factory = RemoteLegFactory::new(page.clone(), Some(local.clone()));

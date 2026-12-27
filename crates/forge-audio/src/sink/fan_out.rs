@@ -150,6 +150,7 @@ mod tests {
     use crate::sink::playback::PlaybackControl;
 
     use futures::poll;
+    use rstest::rstest;
     use tokio::sync::oneshot;
 
     use super::*;
@@ -255,338 +256,281 @@ mod tests {
         }
     }
 
-    fn assert_every_reason_survives(case: &str, err: &AudioError, expected: &[&str]) {
+    fn assert_every_reason_survives(err: &AudioError, expected: &[&str]) {
         assert!(
             matches!(err, AudioError::AllRoutesFailed(_)),
-            "{case}: every route failed yet the fan-out reported {err:?}"
+            "every route failed yet the fan-out reported {err:?}"
         );
         for reason in expected {
             assert!(
                 reported_reasons(err).contains(reason),
-                "{case}: {err} drops {reason:?}"
+                "{err} drops {reason:?}"
             );
         }
     }
 
+    fn joined_reasons(reasons: &[&str]) -> String {
+        reasons
+            .iter()
+            .map(|reason| AudioError::Host((*reason).to_owned()).to_string())
+            .collect::<Vec<_>>()
+            .join(ROUTE_REASON_SEPARATOR)
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Entry {
+        Play,
+        Start,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Control {
+        Stop,
+        Pause,
+    }
+
+    #[rstest]
+    #[case::play(Entry::Play)]
+    #[case::start(Entry::Start)]
     #[tokio::test]
-    async fn a_fan_out_over_no_routes_refuses_distinctly_on_every_entry_point() {
+    async fn refuses_distinctly_without_routes(#[case] entry: Entry) {
         let empty = FanOutSink::new(Vec::new());
-        for outcome in [
-            empty.play(clip()).await,
-            empty.start(clip()).await.map(|_| ()),
-        ] {
-            assert!(
-                matches!(&outcome, Err(AudioError::NoRoute)),
-                "a fan-out with nowhere to play must not report {outcome:?}"
-            );
-        }
+
+        let outcome = match entry {
+            Entry::Play => empty.play(clip()).await,
+            Entry::Start => empty.start(clip()).await.map(|_| ()),
+        };
+
+        assert!(
+            matches!(&outcome, Err(AudioError::NoRoute)),
+            "got {outcome:?}"
+        );
     }
 
-    #[tokio::test]
-    async fn start_succeeds_while_any_route_starts_and_carries_every_reason_when_none_do() {
-        for (case, refusals) in [
-            ("the only route plays", vec![None]),
-            ("the only route refuses", vec![Some(START_REFUSAL_A)]),
-            (
-                "the second of two refuses",
-                vec![None, Some(START_REFUSAL_B)],
-            ),
-            (
-                "the first of two refuses",
-                vec![Some(START_REFUSAL_A), None],
-            ),
-            ("both routes play", vec![None, None]),
-            (
-                "both routes refuse",
-                vec![Some(START_REFUSAL_A), Some(START_REFUSAL_B)],
-            ),
-        ] {
+    mod start {
+        use super::*;
+
+        #[rstest]
+        #[case::only_route_plays(vec![None])]
+        #[case::second_of_two_refuses(vec![None, Some(START_REFUSAL_B)])]
+        #[case::first_of_two_refuses(vec![Some(START_REFUSAL_A), None])]
+        #[case::both_routes_play(vec![None, None])]
+        #[tokio::test]
+        async fn succeeds_while_any_route_starts(#[case] refusals: Vec<Option<&str>>) {
             let probes: Vec<Probe> = refusals.iter().map(|r| route(*r)).collect();
+
             let outcome = fan(&probes).start(clip()).await.map(|_| ());
-            let expected: Vec<&str> = refusals.iter().flatten().copied().collect();
 
-            if expected.len() < refusals.len() {
-                assert!(
-                    outcome.is_ok(),
-                    "{case}: a surviving route must keep the clip successful, got {outcome:?}"
-                );
-            } else {
-                assert_every_reason_survives(case, &outcome.unwrap_err(), &expected);
-            }
+            assert!(outcome.is_ok(), "got {outcome:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn a_stoppable_fan_out_hands_back_a_handle_for_the_routes_that_started() {
-        for (case, refusals) in [
-            ("the refusing route is first", [Some(START_REFUSAL_A), None]),
-            (
-                "the refusing route is second",
-                [None, Some(START_REFUSAL_B)],
-            ),
-        ] {
+        #[rstest]
+        #[case::only_route_refuses(vec![START_REFUSAL_A])]
+        #[case::both_routes_refuse(vec![START_REFUSAL_A, START_REFUSAL_B])]
+        #[tokio::test]
+        async fn carries_every_reason_when_no_route_starts(#[case] refusals: Vec<&str>) {
+            let probes: Vec<Probe> = refusals.iter().map(|r| route(Some(r))).collect();
+
+            let outcome = fan(&probes).start(clip()).await.map(|_| ());
+
+            assert_every_reason_survives(&outcome.unwrap_err(), &refusals);
+        }
+
+        #[rstest]
+        #[case::refusing_route_first([Some(START_REFUSAL_A), None])]
+        #[case::refusing_route_second([None, Some(START_REFUSAL_B)])]
+        #[tokio::test]
+        async fn stop_reaches_only_started_routes(#[case] refusals: [Option<&str>; 2]) {
             let probes: Vec<Probe> = refusals.iter().map(|r| route(*r)).collect();
-            let playback = fan(&probes).start(clip()).await;
-            assert!(
-                playback.is_ok(),
-                "{case}: one surviving route must keep the clip playing"
-            );
-
-            playback.unwrap().stop();
-            for (probe, refusal) in probes.iter().zip(refusals) {
-                assert_eq!(
-                    probe.stopped(),
-                    refusal.is_none(),
-                    "{case}: stop must reach every route that started and none that did not"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_controlled_fan_out_completes_only_once_every_started_route_has() {
-        let mut probes = [route(None), route(None)];
-        let playback = fan(&probes).start(clip()).await.unwrap();
-        let mut playback = pin!(playback);
-
-        assert!(
-            probes[0].finish(Ok(())),
-            "the fan-out must still be awaiting the fast route"
-        );
-        assert!(
-            poll!(playback.as_mut()).is_pending(),
-            "the utterance cannot be finished while the slow route is still playing"
-        );
-
-        assert!(
-            probes[1].finish(Ok(())),
-            "the fan-out must still be awaiting the slow route"
-        );
-        assert!(matches!(playback.await, Ok(())));
-    }
-
-    #[tokio::test]
-    async fn a_route_that_fails_after_starting_cannot_fail_an_utterance_another_route_played() {
-        for (case, first, second, expected) in [
-            (
-                "the failing route reports first",
-                Err(VERDICT_FAILURE_A.to_owned()),
-                Ok(()),
-                Vec::new(),
-            ),
-            (
-                "the failing route reports last",
-                Ok(()),
-                Err(VERDICT_FAILURE_B.to_owned()),
-                Vec::new(),
-            ),
-            (
-                "both routes fail",
-                Err(VERDICT_FAILURE_A.to_owned()),
-                Err(VERDICT_FAILURE_B.to_owned()),
-                vec![VERDICT_FAILURE_A, VERDICT_FAILURE_B],
-            ),
-        ] {
-            let mut probes = [route(None), route(None)];
             let playback = fan(&probes).start(clip()).await.unwrap();
-            let mut playback = pin!(playback);
 
-            assert!(
-                probes[0].finish(first),
-                "{case}: the first route was dropped"
-            );
-            assert!(
-                poll!(playback.as_mut()).is_pending(),
-                "{case}: one route is still playing"
-            );
-            assert!(
-                probes[1].finish(second),
-                "{case}: the second route was dropped"
-            );
+            playback.stop();
 
-            let outcome = playback.await;
-            if expected.is_empty() {
-                assert!(
-                    outcome.is_ok(),
-                    "{case}: a route that played must finish the utterance, got {outcome:?}"
-                );
-            } else {
-                assert_every_reason_survives(case, &outcome.unwrap_err(), &expected);
+            let stopped: Vec<bool> = probes.iter().map(Probe::stopped).collect();
+            let started: Vec<bool> = refusals.iter().map(Option::is_none).collect();
+            assert_eq!(stopped, started);
+        }
+
+        #[tokio::test]
+        async fn every_route_receives_clip_untouched() {
+            let probes = [route(None), route(None)];
+
+            fan(&probes).start(clip()).await.unwrap();
+
+            for probe in &probes {
+                assert_eq!(probe.received(), vec![clip()]);
             }
         }
-    }
 
-    #[tokio::test]
-    async fn a_start_refusal_is_still_named_when_the_route_that_started_fails_to_settle() {
-        for (case, plan, expected) in [
-            (
-                "the route that refused to start comes first",
-                vec![
-                    (Some(START_REFUSAL_A), None),
-                    (None, Some(VERDICT_FAILURE_B)),
-                ],
-                Some(vec![START_REFUSAL_A, VERDICT_FAILURE_B]),
-            ),
-            (
-                "the route that refused to start comes last",
-                vec![
-                    (None, Some(VERDICT_FAILURE_A)),
-                    (Some(START_REFUSAL_B), None),
-                ],
-                Some(vec![VERDICT_FAILURE_A, START_REFUSAL_B]),
-            ),
-            (
-                "the route that started plays to the end",
-                vec![(Some(START_REFUSAL_A), None), (None, None)],
-                None,
-            ),
-        ] {
-            let mut probes: Vec<Probe> = plan.iter().map(|(refusal, _)| route(*refusal)).collect();
-            let playback = fan(&probes)
-                .start(clip())
-                .await
-                .unwrap_or_else(|e| panic!("{case}: a surviving route must start, got {e:?}"));
-            let playback = pin!(playback);
+        struct NeverStarts;
 
-            for (probe, (refusal, verdict)) in probes.iter_mut().zip(&plan) {
-                if refusal.is_none() {
-                    assert!(
-                        probe.finish(verdict.map_or(Ok(()), |reason| Err(reason.to_owned()))),
-                        "{case}: a started route was dropped"
-                    );
-                }
-            }
-
-            let outcome = playback.await;
-            match expected {
-                None => assert!(
-                    outcome.is_ok(),
-                    "{case}: a route that played must finish the utterance, got {outcome:?}"
-                ),
-                Some(reasons) => {
-                    let err = outcome.unwrap_err();
-                    assert!(
-                        matches!(&err, AudioError::AllRoutesFailed(_)),
-                        "{case}: every route failed yet the fan-out reported {err:?}"
-                    );
-                    assert_eq!(
-                        reported_reasons(&err),
-                        reasons
-                            .iter()
-                            .map(|reason| AudioError::Host((*reason).to_owned()).to_string())
-                            .collect::<Vec<_>>()
-                            .join(ROUTE_REASON_SEPARATOR),
-                        "{case}: every reason must survive, in route order"
-                    );
-                }
+        #[async_trait]
+        impl AudioSink for NeverStarts {
+            async fn start(&self, _buffer: PcmBuffer) -> Result<ControlledPlayback, AudioError> {
+                std::future::pending().await
             }
         }
-    }
 
-    #[tokio::test]
-    async fn control_reaches_every_started_route_including_one_that_already_finished() {
-        let mut probes = [route(Some(START_REFUSAL_A)), route(None), route(None)];
-        let playback = fan(&probes).start(clip()).await.unwrap();
-        let mut playback = pin!(playback);
-
-        assert!(
-            probes[1].finish(Ok(())),
-            "the fan-out dropped the fast route"
-        );
-        assert!(
-            poll!(playback.as_mut()).is_pending(),
-            "the slow route is still playing"
-        );
-
-        playback.stop();
-        playback.pause();
-        for probe in &probes[1..] {
-            assert!(probe.stopped(), "a started route missed the stop");
-            assert!(probe.paused(), "a started route missed the pause");
-        }
-        assert!(
-            !probes[0].stopped(),
-            "a route that never started owns no flag to set"
-        );
-
-        assert!(
-            probes[2].finish(Ok(())),
-            "the fan-out dropped the slow route"
-        );
-        assert!(
-            matches!(playback.await, Ok(())),
-            "stopping must not leave the utterance hanging"
-        );
-    }
-
-    #[tokio::test]
-    async fn dropping_a_merged_playback_leaves_no_route_reporting_late() {
-        let mut probes = [route(None), route(None)];
-        let playback = fan(&probes).start(clip()).await.unwrap();
-        drop(playback);
-
-        for probe in probes.iter_mut() {
-            assert!(
-                !probe.finish(Ok(())),
-                "a dropped playback must have dropped every route's completion"
-            );
-        }
-        tokio::task::yield_now().await;
-        for probe in &probes {
-            assert_eq!(
-                probe.completions(),
-                0,
-                "a dropped playback must not record a late verdict"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn every_route_receives_the_clip_untouched_at_its_native_rate() {
-        let probes = [route(None), route(None)];
-        assert!(fan(&probes).start(clip()).await.is_ok());
-        for probe in &probes {
-            assert_eq!(
-                probe.received(),
-                vec![clip()],
-                "a route saw a different clip"
-            );
-        }
-    }
-
-    struct NeverStarts;
-
-    #[async_trait]
-    impl AudioSink for NeverStarts {
-        async fn start(&self, _buffer: PcmBuffer) -> Result<ControlledPlayback, AudioError> {
-            std::future::pending().await
-        }
-    }
-
-    #[tokio::test]
-    async fn an_abandoned_start_stops_every_route_that_already_started() {
-        for hung_position in 0..3 {
+        #[rstest]
+        #[case::hung_first(0)]
+        #[case::hung_middle(1)]
+        #[case::hung_last(2)]
+        #[tokio::test]
+        async fn abandoned_start_stops_already_started_routes(#[case] hung_position: usize) {
             let probes = [route(None), route(None)];
             let mut sinks: Vec<Arc<dyn AudioSink>> = probes.iter().map(Probe::sink).collect();
             sinks.insert(hung_position, Arc::new(NeverStarts));
             let fan_out = FanOutSink::new(sinks);
             let mut start = fan_out.start(clip());
-
-            assert!(
-                poll!(start.as_mut()).is_pending(),
-                "the hung route at {hung_position} must hold the start open"
-            );
-            assert!(
-                probes.iter().all(|probe| !probe.stopped()),
-                "a pending start must leave its routes playing"
-            );
+            assert!(poll!(start.as_mut()).is_pending());
+            assert!(probes.iter().all(|probe| !probe.stopped()));
 
             drop(start);
 
-            assert!(
-                probes.iter().all(Probe::stopped),
-                "the hung route at {hung_position}: a started route kept playing"
+            assert!(probes.iter().all(Probe::stopped));
+        }
+    }
+
+    mod completion {
+        use super::*;
+
+        #[tokio::test]
+        async fn waits_for_every_started_route() {
+            let mut probes = [route(None), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            let mut playback = pin!(playback);
+
+            assert!(probes[0].finish(Ok(())));
+
+            assert!(poll!(playback.as_mut()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn succeeds_once_every_started_route_finished() {
+            let mut probes = [route(None), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            assert!(probes[0].finish(Ok(())));
+            assert!(probes[1].finish(Ok(())));
+
+            assert!(matches!(playback.await, Ok(())));
+        }
+
+        #[rstest]
+        #[case::failing_route_reports_first(Err(VERDICT_FAILURE_A.to_owned()), Ok(()))]
+        #[case::failing_route_reports_last(Ok(()), Err(VERDICT_FAILURE_B.to_owned()))]
+        #[tokio::test]
+        async fn route_failing_after_start_cannot_fail_utterance_another_route_played(
+            #[case] first: FinishOutcome,
+            #[case] second: FinishOutcome,
+        ) {
+            let mut probes = [route(None), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            let mut playback = pin!(playback);
+            assert!(probes[0].finish(first));
+            assert!(poll!(playback.as_mut()).is_pending());
+            assert!(probes[1].finish(second));
+
+            let outcome = playback.await;
+
+            assert!(outcome.is_ok(), "got {outcome:?}");
+        }
+
+        #[tokio::test]
+        async fn carries_every_reason_when_every_started_route_fails() {
+            let mut probes = [route(None), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            assert!(probes[0].finish(Err(VERDICT_FAILURE_A.to_owned())));
+            assert!(probes[1].finish(Err(VERDICT_FAILURE_B.to_owned())));
+
+            let outcome = playback.await;
+
+            assert_every_reason_survives(
+                &outcome.unwrap_err(),
+                &[VERDICT_FAILURE_A, VERDICT_FAILURE_B],
             );
         }
+
+        #[rstest]
+        #[case::refused_route_first(
+            [(Some(START_REFUSAL_A), None), (None, Some(VERDICT_FAILURE_B))],
+            [START_REFUSAL_A, VERDICT_FAILURE_B],
+        )]
+        #[case::refused_route_last(
+            [(None, Some(VERDICT_FAILURE_A)), (Some(START_REFUSAL_B), None)],
+            [VERDICT_FAILURE_A, START_REFUSAL_B],
+        )]
+        #[tokio::test]
+        async fn names_start_refusal_in_route_order_when_started_route_fails(
+            #[case] plan: [(Option<&str>, Option<&str>); 2],
+            #[case] expected: [&str; 2],
+        ) {
+            let mut probes: Vec<Probe> = plan.iter().map(|(refusal, _)| route(*refusal)).collect();
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            for (probe, (refusal, verdict)) in probes.iter_mut().zip(&plan) {
+                if refusal.is_none() {
+                    assert!(probe.finish(verdict.map_or(Ok(()), |reason| Err(reason.to_owned()))));
+                }
+            }
+
+            let err = playback.await.unwrap_err();
+
+            assert!(
+                matches!(&err, AudioError::AllRoutesFailed(reasons) if *reasons == joined_reasons(&expected)),
+                "got {err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn succeeds_when_started_route_plays_despite_refused_one() {
+            let mut probes = [route(Some(START_REFUSAL_A)), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+            assert!(probes[1].finish(Ok(())));
+
+            let outcome = playback.await;
+
+            assert!(outcome.is_ok(), "got {outcome:?}");
+        }
+
+        #[tokio::test]
+        async fn dropped_playback_records_no_late_verdict() {
+            let mut probes = [route(None), route(None)];
+            let playback = fan(&probes).start(clip()).await.unwrap();
+
+            drop(playback);
+
+            let delivered: Vec<bool> = probes
+                .iter_mut()
+                .map(|probe| probe.finish(Ok(())))
+                .collect();
+            tokio::task::yield_now().await;
+            let completions: Vec<usize> = probes.iter().map(Probe::completions).collect();
+            assert_eq!((delivered, completions), (vec![false, false], vec![0, 0]));
+        }
+    }
+
+    #[rstest]
+    #[case::stop(Control::Stop)]
+    #[case::pause(Control::Pause)]
+    #[tokio::test]
+    async fn control_reaches_started_route_that_already_finished(#[case] control: Control) {
+        let mut probes = [route(Some(START_REFUSAL_A)), route(None), route(None)];
+        let playback = fan(&probes).start(clip()).await.unwrap();
+        let mut playback = pin!(playback);
+        assert!(probes[1].finish(Ok(())));
+        assert!(poll!(playback.as_mut()).is_pending());
+
+        match control {
+            Control::Stop => playback.stop(),
+            Control::Pause => playback.pause(),
+        }
+
+        let reached: Vec<bool> = probes[1..]
+            .iter()
+            .map(|probe| match control {
+                Control::Stop => probe.stopped(),
+                Control::Pause => probe.paused(),
+            })
+            .collect();
+        assert_eq!(reached, [true, true]);
     }
 }

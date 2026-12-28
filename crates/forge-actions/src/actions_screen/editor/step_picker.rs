@@ -214,7 +214,6 @@ mod tests {
     use super::*;
 
     mod step_groups {
-        use rstest::rstest;
 
         use super::*;
 
@@ -260,28 +259,31 @@ mod tests {
             assert!(!forge_components::contains_folded(&item.desc, query));
         }
 
-        #[rstest]
-        #[case::twitch("twitch", "Twitch", forge_components::FORGE_DEFAULT.theme_brand)]
-        #[case::obs("obs", "OBS", forge_components::FORGE_DEFAULT.text_secondary)]
-        #[case::vtube("vtube", "VTube Studio", forge_components::FORGE_DEFAULT.accent_teal)]
-        #[case::discord("discord", "Discord", forge_components::FORGE_DEFAULT.info)]
-        #[case::midi("midi", "MIDI", forge_components::FORGE_DEFAULT.danger)]
         #[tokio::test]
-        async fn owned_group_carries_scope_styling(
-            #[case] scope: &str,
-            #[case] label: &str,
-            #[case] tint: gpui::Rgba,
-        ) {
+        async fn owned_groups_carry_scope_styling() {
             crate::test_support::install_language(forge_storage::Language::En);
             let (_, steps) = crate::test_support::every_registry_entry().await;
+            let palette = &forge_components::FORGE_DEFAULT;
+            let expected = vec![
+                ("twitch", "Twitch".to_owned(), palette.theme_brand),
+                ("obs", "OBS".to_owned(), palette.text_secondary),
+                ("vtube", "VTube Studio".to_owned(), palette.accent_teal),
+                ("discord", "Discord".to_owned(), palette.info),
+                ("midi", "MIDI".to_owned(), palette.danger),
+            ];
 
-            let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
+            let (groups, _) = build_step_groups(&steps, palette);
 
-            let found = groups
+            let found: Vec<(&str, String, gpui::Rgba)> = expected
                 .iter()
-                .find(|group| group.scope.name() == Some(scope))
-                .map(|group| (group.label.to_string(), group.dot_color));
-            assert_eq!(found, Some((label.to_owned(), tint)));
+                .filter_map(|(scope, _, _)| {
+                    groups
+                        .iter()
+                        .find(|group| group.scope.name() == Some(*scope))
+                        .map(|group| (*scope, group.label.to_string(), group.dot_color))
+                })
+                .collect();
+            assert_eq!(found, expected);
         }
 
         #[tokio::test]

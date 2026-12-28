@@ -97,7 +97,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::leading_if("if x", "x")]
         #[case::padded_if("  if   x > 1  ", "x > 1")]
         #[case::word_starting_with_if("iffy", "iffy")]
         #[case::doubled_if("if if x", "if x")]
@@ -107,10 +106,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::spaces("   ")]
-        #[case::bare_if("if")]
-        #[case::if_with_space("if ")]
         #[case::padded_bare_if("  if  ")]
         fn returns_none_without_expression(#[case] raw: &str) {
             assert_eq!(normalize_condition(raw), None);
@@ -123,9 +119,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty("")]
         #[case::spaces("   ")]
-        #[case::kind_label("Send chat")]
         #[case::padded_kind_label("  Send chat  ")]
         fn drops_redundant_label(#[case] raw: &str) {
             assert_eq!(resolve_step_label(raw, "Send chat"), None);

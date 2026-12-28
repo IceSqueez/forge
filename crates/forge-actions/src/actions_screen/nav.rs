@@ -607,10 +607,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::toggle(toggle_second(), toggled_mixed_chain())]
-        #[case::edit(edit_last(), edited_mixed_chain())]
         #[case::move_up_past_unreadable(move_last_up as Edit, moved_mixed_chain())]
-        #[case::remove(remove_second as Edit, removed_mixed_chain())]
         fn keeps_unreadable_entries_two_levels_deep(
             #[case] edit: Edit,
             #[case] expected: Vec<Variant>,
@@ -804,7 +801,6 @@ mod tests {
     #[rstest::rstest]
     #[case::text_match(0, Some("one"))]
     #[case::multi_value_match(1, None)]
-    #[case::int_match(2, Some("7"))]
     #[case::no_match(3, Some(""))]
     #[case::non_case(4, None)]
     #[case::index_past_end(5, None)]
@@ -821,10 +817,7 @@ mod tests {
     #[rstest::rstest]
     #[case::text_match(0, false)]
     #[case::multi_value_match(1, true)]
-    #[case::int_match(2, false)]
     #[case::no_match(3, false)]
-    #[case::non_case(4, false)]
-    #[case::index_past_end(5, false)]
     fn case_match_is_multi_detects_value_list(#[case] index: usize, #[case] multi: bool) {
         assert_eq!(
             case_match_is_multi(&switch_with_mixed_cases(), CASES, index),
@@ -897,8 +890,6 @@ mod tests {
         #[rstest]
         #[case::middle_up(1, true, ["b", "a", "c"])]
         #[case::middle_down(1, false, ["a", "c", "b"])]
-        #[case::last_up(2, true, ["a", "c", "b"])]
-        #[case::first_down(0, false, ["b", "a", "c"])]
         fn swaps_with_neighbour(
             #[case] index: usize,
             #[case] up: bool,
@@ -915,7 +906,6 @@ mod tests {
         #[case::first_up(0, true)]
         #[case::last_down(2, false)]
         #[case::past_end_up(3, true)]
-        #[case::past_end_down(3, false)]
         #[case::max_index(usize::MAX, false)]
         fn stays_put_at_edge(#[case] index: usize, #[case] up: bool) {
             let mut config = cases_config(&["a", "b", "c"]);

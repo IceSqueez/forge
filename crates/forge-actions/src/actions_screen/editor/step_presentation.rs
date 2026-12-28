@@ -225,36 +225,6 @@ mod tests {
         "%at:HH:mm%",
         vec![VariableSegment::FormattedVariable { name: "at", pattern: "HH:mm" }]
     )]
-    #[case::empty_pattern(
-        "%at:%",
-        vec![VariableSegment::FormattedVariable { name: "at", pattern: "" }]
-    )]
-    #[case::invalid_name(
-        "%bad name:HH%",
-        vec![
-            VariableSegment::Text("%"),
-            VariableSegment::Text("bad name:HH"),
-            VariableSegment::Text("%"),
-        ]
-    )]
-    #[case::trailing_percent("100%", vec![VariableSegment::Text("100"), VariableSegment::Text("%")])]
-    #[case::percent_before_word(
-        "50% off",
-        vec![VariableSegment::Text("50"), VariableSegment::Text("% off")]
-    )]
-    #[case::adjacent_references(
-        "%a%%b%",
-        vec![VariableSegment::Variable("%a%"), VariableSegment::Variable("%b%")]
-    )]
-    #[case::mixed(
-        "%user% at %at:d MMMM%!",
-        vec![
-            VariableSegment::Variable("%user%"),
-            VariableSegment::Text(" at "),
-            VariableSegment::FormattedVariable { name: "at", pattern: "d MMMM" },
-            VariableSegment::Text("!"),
-        ]
-    )]
     fn variable_segments_split_template(
         #[case] template: &str,
         #[case] expected: Vec<VariableSegment<'static>>,

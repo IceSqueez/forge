@@ -275,27 +275,45 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::optional(FormField::Optional {
-            key: "extra",
-            label: "Extra",
-            inner: Box::new(text("extra", "Extra")),
-        })]
-        #[case::text_area(FormField::TextArea { key: "extra", label: "Extra" })]
-        #[case::code(FormField::Code {
-            key: "extra",
-            label: "Extra",
-            language: CodeLanguage::Rhai,
-            kind: CodeKind::Script,
-        })]
-        #[case::sub_chain(FormField::SubChain { key: "extra", label: "Extra" })]
-        #[case::case_list(FormField::CaseList { key: "extra", label: "Extra" })]
-        fn omits_field_kept_off_card(#[case] field: FormField) {
+        #[test]
+        fn omits_every_field_kept_off_card() {
             let runner = Declared {
-                fields: vec![field, text(GREETING, "Greeting")],
+                fields: vec![
+                    FormField::Optional {
+                        key: "optional",
+                        label: "Optional",
+                        inner: Box::new(text("inner", "Inner")),
+                    },
+                    FormField::TextArea {
+                        key: "area",
+                        label: "Area",
+                    },
+                    FormField::Code {
+                        key: "code",
+                        label: "Code",
+                        language: CodeLanguage::Rhai,
+                        kind: CodeKind::Script,
+                    },
+                    FormField::SubChain {
+                        key: "chain",
+                        label: "Chain",
+                    },
+                    FormField::CaseList {
+                        key: "cases",
+                        label: "Cases",
+                    },
+                    text(GREETING, "Greeting"),
+                ],
                 ..Declared::default()
             };
-            let stored = config(&[("extra", string("filled")), (GREETING, string("hello"))]);
+            let stored = config(&[
+                ("optional", string("filled")),
+                ("area", string("filled")),
+                ("code", string("filled")),
+                ("chain", string("filled")),
+                ("cases", string("filled")),
+                (GREETING, string("hello")),
+            ]);
 
             assert_eq!(detail(&runner, &stored).as_deref(), Some("Greeting: hello"));
         }

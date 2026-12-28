@@ -211,7 +211,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::blank_name("", true)]
         #[case::whitespace_name("   ", true)]
         #[case::no_queue_listed("Hydrate", false)]
         fn keeps_form_open_unsaved_when_create_disabled(

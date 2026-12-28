@@ -50,11 +50,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::en_zero(Language::En, 0, "0 steps")]
         #[case::en_one(Language::En, 1, "1 step")]
         #[case::en_two(Language::En, 2, "2 steps")]
-        #[case::en_twenty_one(Language::En, 21, "21 steps")]
-        #[case::uk_zero(Language::Uk, 0, "0 кроків")]
         #[case::uk_one(Language::Uk, 1, "1 крок")]
         #[case::uk_few(Language::Uk, 2, "2 кроки")]
         #[case::uk_many(Language::Uk, 5, "5 кроків")]

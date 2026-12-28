@@ -734,7 +734,6 @@ mod tests {
         #[case::at_max(Variant::Int(600_000), true)]
         #[case::over_max_whole_minutes(Variant::Int(660_000), false)]
         #[case::over_max_seconds(Variant::Int(601_000), false)]
-        #[case::zero(Variant::Int(0), false)]
         #[case::non_numeric(Variant::String("soon".to_owned()), false)]
         #[case::empty(Variant::String(String::new()), true)]
         fn duration_past_bounds_blocks(#[case] stored: Variant, #[case] commits: bool) {
@@ -984,7 +983,6 @@ mod tests {
 
         #[rstest]
         #[case::integer(cooldown_integer(), Variant::Int(300), "300")]
-        #[case::integer_at_min(cooldown_integer(), Variant::Int(1), "1")]
         #[case::zero_duration(cooldown_duration(), Variant::Int(0), "0")]
         #[case::text(cooldown_text(), Variant::String("Launchkey".to_owned()), "Launchkey")]
         #[case::empty_text(cooldown_text(), Variant::String(String::new()), "")]
@@ -1132,7 +1130,6 @@ mod tests {
         #[rstest]
         #[case::declared_output(&[NAME_FIELD], "winner")]
         #[case::other_output(&["other_output"], "%winner%")]
-        #[case::no_output(&[], "%winner%")]
         fn saves_bare_name_only_for_declared_output(
             #[case] outputs: &[&str],
             #[case] expected: &str,

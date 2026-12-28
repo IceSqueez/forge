@@ -657,36 +657,45 @@ mod tests {
             assert!(stored.is_empty());
         }
 
-        #[rstest]
-        #[case::text(FormField::Text {
-            key: "field",
-            label: "Field",
-            placeholder: "",
-        })]
-        #[case::dynamic_select(FormField::DynamicSelect {
-            key: "field",
-            label: "Field",
-            options_key: "rewards",
-        })]
-        #[case::dependent_select(FormField::DependentSelect {
-            key: "field",
-            label: "Field",
-            options_prefix: "sources",
-            depends_on: "scene",
-        })]
-        #[case::optional_select(FormField::Optional {
-            key: "field",
-            label: "Field",
-            inner: Box::new(FormField::Select {
-                key: "field",
-                label: "Field",
-                options: SENDER_OPTIONS,
-            }),
-        })]
-        fn ignores_non_static_choice_field(#[case] field: FormField) {
+        #[test]
+        fn ignores_every_non_static_choice_field() {
+            let fields = [
+                FormField::Text {
+                    key: "text",
+                    label: "Field",
+                    placeholder: "",
+                },
+                FormField::DynamicSelect {
+                    key: "dynamic",
+                    label: "Field",
+                    options_key: "rewards",
+                },
+                FormField::DependentSelect {
+                    key: "dependent",
+                    label: "Field",
+                    options_prefix: "sources",
+                    depends_on: "scene",
+                },
+                FormField::Optional {
+                    key: "optional",
+                    label: "Field",
+                    inner: Box::new(FormField::Select {
+                        key: "field",
+                        label: "Field",
+                        options: SENDER_OPTIONS,
+                    }),
+                },
+            ];
+            let defaults = config(&[
+                ("text", "default"),
+                ("dynamic", "default"),
+                ("dependent", "default"),
+                ("optional", "default"),
+                ("field", "default"),
+            ]);
             let mut stored = SubActionConfig::new();
 
-            seed_absent_choices(&[field], &config(&[("field", "default")]), &mut stored);
+            seed_absent_choices(&fields, &defaults, &mut stored);
 
             assert!(stored.is_empty(), "{stored:?}");
         }

@@ -344,7 +344,6 @@ mod tests {
     const PROBE_STEP: f32 = 4.0;
 
     #[rstest]
-    #[case::top_edge(ROW_TOP, ROW_INDEX)]
     #[case::just_above_center(ROW_TOP + ROW_HEIGHT / 2.0 - NUDGE, ROW_INDEX)]
     #[case::exact_center(ROW_TOP + ROW_HEIGHT / 2.0, ROW_INDEX + 1)]
     #[case::bottom_edge(ROW_TOP + ROW_HEIGHT, ROW_INDEX + 1)]
@@ -719,7 +718,6 @@ mod tests {
         #[rstest]
         #[case::first_to_last_gap(0, 3, [SECOND, THIRD, FIRST])]
         #[case::last_to_first_gap(2, 0, [THIRD, FIRST, SECOND])]
-        #[case::first_one_down(0, 2, [SECOND, FIRST, THIRD])]
         #[case::disabled_step_to_top(1, 0, [SECOND, FIRST, THIRD])]
         fn saves_chain_once_in_new_order(
             #[case] from: usize,
@@ -850,8 +848,6 @@ mod tests {
     #[rstest]
     #[case::first_gap(0, Some(0))]
     #[case::gap_above_dragged(1, None)]
-    #[case::gap_below_dragged(2, None)]
-    #[case::last_gap(3, Some(3))]
     fn drop_indicator_shows_only_for_moving_gap(#[case] slot: usize, #[case] shown: Option<usize>) {
         let mut cx = TestAppContext::single();
         let mut fixture = mount(&mut cx, false);

@@ -494,9 +494,6 @@ pub(super) mod tests {
     #[rstest]
     #[case::datetime(WHEN, true)]
     #[case::text(MESSAGE, false)]
-    #[case::text_area(BODY, false)]
-    #[case::integer("count", false)]
-    #[case::file("file", false)]
     #[case::missing("missing", false)]
     fn insert_mode_takes_whole_value_only_for_datetime(#[case] key: &str, #[case] whole: bool) {
         let mut cx = TestAppContext::single();

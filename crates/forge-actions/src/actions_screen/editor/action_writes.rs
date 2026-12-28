@@ -591,21 +591,30 @@ pub(in crate::actions_screen) mod tests {
             assert_eq!((applied, action), (false, base));
         }
 
-        #[rstest]
-        #[case::create(ActionWrite::Create(action_running(BRAVO, Vec::new())))]
-        #[case::duplicate(ActionWrite::Duplicate {
-            new_id: ActionId::new(),
-            copy_suffix: String::new(),
-        })]
-        #[case::archive(ActionWrite::Archive { name: ALPHA.to_owned() })]
-        #[case::restore(ActionWrite::Restore)]
-        fn skips_repository_operation(#[case] write: ActionWrite) {
+        #[test]
+        fn skips_every_repository_operation() {
             let base = action_running(ALPHA, chain());
-            let mut action = base.clone();
+            let writes = [
+                ActionWrite::Create(action_running(BRAVO, Vec::new())),
+                ActionWrite::Duplicate {
+                    new_id: ActionId::new(),
+                    copy_suffix: String::new(),
+                },
+                ActionWrite::Archive {
+                    name: ALPHA.to_owned(),
+                },
+                ActionWrite::Restore,
+            ];
 
-            let applied = apply_action_edit(&mut action, &write);
+            let outcomes: Vec<(bool, Action)> = writes
+                .iter()
+                .map(|write| {
+                    let mut action = base.clone();
+                    (apply_action_edit(&mut action, write), action)
+                })
+                .collect();
 
-            assert_eq!((applied, action), (false, base));
+            assert_eq!(outcomes, vec![(false, base); 4]);
         }
     }
 

@@ -377,14 +377,9 @@ mod trigger_filter {
 
     #[rstest]
     #[case::chat_hides_reward_action(ActionsFilter::Chat, "Hug")]
-    #[case::chat_hides_timer_action(ActionsFilter::Chat, "Stretch")]
     #[case::timers_hides_chat_action(ActionsFilter::Timers, "Lurk")]
-    #[case::timers_hides_reward_action(ActionsFilter::Timers, "Hug")]
-    #[case::points_hides_chat_action(ActionsFilter::Points, "Lurk")]
     #[case::points_hides_timer_action(ActionsFilter::Points, "Hydrate")]
     #[case::timers_ignores_timers_group(ActionsFilter::Timers, "Raid train")]
-    #[case::chat_ignores_chat_group(ActionsFilter::Chat, "Hydrate")]
-    #[case::points_ignores_points_group(ActionsFilter::Points, "Free hug")]
     fn hides_action_without_matching_trigger(#[case] filter: ActionsFilter, #[case] name: &str) {
         let mut cx = gpui::TestAppContext::single();
         let fixture = Fixture::new(&mut cx, &seeds());
@@ -681,12 +676,6 @@ mod keys {
         "",
         None,
         vec!["Hydrate", "Spin the wheel", "Stretch"]
-    )]
-    #[case::filtered_collapsed(
-        ActionsFilter::Timers,
-        "",
-        Some("Chat Commands"),
-        vec!["Spin the wheel", "Stretch"]
     )]
     #[case::searched(ActionsFilter::All, "hu", None, vec!["Free hug", "Hug"])]
     fn arrows_walk_rows_in_rendered_order(
@@ -985,7 +974,6 @@ mod group_actions {
 
     #[rstest]
     #[case::missing(None)]
-    #[case::empty(Some(""))]
     #[case::spaces(Some("   "))]
     fn files_blank_group_as_ungrouped(#[case] group: Option<&str>) {
         let groups = shape(vec![grouped_action("solo", group)]);

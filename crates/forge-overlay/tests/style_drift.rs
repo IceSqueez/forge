@@ -115,33 +115,67 @@ mod guard {
         }
     }
 
-    #[rstest]
-    #[case::alert(ALERT_KIND, AlertMetrics { gap: ALERT.gap + 0.5, ..ALERT }.declarations())]
-    #[case::chat(
-        CHAT_KIND,
-        ChatMetrics { row_radius: CHAT.row_radius + 0.5, ..CHAT }.declarations()
-    )]
-    #[case::frame(FRAME_KIND, FrameMetrics { inset: FRAME.inset + 0.5, ..FRAME }.declarations())]
-    #[case::goal(
-        GOAL_KIND,
-        GoalMetrics { track_height: GOAL.track_height + 0.5, ..GOAL }.declarations()
-    )]
-    #[case::latest(
-        LATEST_KIND,
-        LatestMetrics { subline_margin: LATEST.subline_margin + 0.5, ..LATEST }.declarations()
-    )]
-    #[case::ticker(
-        TICKER_KIND,
-        TickerMetrics { mark_width: TICKER.mark_width + 0.5, ..TICKER }.declarations()
-    )]
-    fn detects_drifted_metric(#[case] kind_id: &str, #[case] drifted: Vec<String>) {
-        let style = stylesheet(kind_id);
+    #[test]
+    fn detects_drifted_metric() {
+        let cases: [(&str, Vec<String>); 6] = [
+            (
+                ALERT_KIND,
+                AlertMetrics {
+                    gap: ALERT.gap + 0.5,
+                    ..ALERT
+                }
+                .declarations(),
+            ),
+            (
+                CHAT_KIND,
+                ChatMetrics {
+                    row_radius: CHAT.row_radius + 0.5,
+                    ..CHAT
+                }
+                .declarations(),
+            ),
+            (
+                FRAME_KIND,
+                FrameMetrics {
+                    inset: FRAME.inset + 0.5,
+                    ..FRAME
+                }
+                .declarations(),
+            ),
+            (
+                GOAL_KIND,
+                GoalMetrics {
+                    track_height: GOAL.track_height + 0.5,
+                    ..GOAL
+                }
+                .declarations(),
+            ),
+            (
+                LATEST_KIND,
+                LatestMetrics {
+                    subline_margin: LATEST.subline_margin + 0.5,
+                    ..LATEST
+                }
+                .declarations(),
+            ),
+            (
+                TICKER_KIND,
+                TickerMetrics {
+                    mark_width: TICKER.mark_width + 0.5,
+                    ..TICKER
+                }
+                .declarations(),
+            ),
+        ];
+        for (kind_id, drifted) in cases {
+            let style = stylesheet(kind_id);
 
-        assert!(
-            drifted
-                .iter()
-                .any(|declaration| !style.contains(declaration.as_str()))
-        );
+            assert!(
+                drifted
+                    .iter()
+                    .any(|declaration| !style.contains(declaration.as_str()))
+            );
+        }
     }
 
     #[test]
@@ -182,104 +216,111 @@ mod icon_box {
 mod ink {
     use super::*;
 
-    #[rstest]
-    #[case::alert(ALERT_KIND, ".headline")]
-    #[case::chat(CHAT_KIND, ".message")]
-    #[case::frame(FRAME_KIND, ".headline")]
-    #[case::goal(GOAL_KIND, ".label")]
-    #[case::latest(LATEST_KIND, ".headline")]
-    #[case::ticker(TICKER_KIND, ".headline")]
-    fn main_text_uses_main_text_color(#[case] kind_id: &str, #[case] selector: &str) {
-        assert_painted_with(
-            kind_id,
-            selector,
-            "color",
-            MAIN_TEXT_COLOR_PROPERTY,
-            TEXT_COLOR_PROPERTY,
-        );
+    #[test]
+    fn main_text_uses_main_text_color() {
+        let cases: [(&str, &str); 6] = [
+            (ALERT_KIND, ".headline"),
+            (CHAT_KIND, ".message"),
+            (FRAME_KIND, ".headline"),
+            (GOAL_KIND, ".label"),
+            (LATEST_KIND, ".headline"),
+            (TICKER_KIND, ".headline"),
+        ];
+        for (kind_id, selector) in cases {
+            assert_painted_with(
+                kind_id,
+                selector,
+                "color",
+                MAIN_TEXT_COLOR_PROPERTY,
+                TEXT_COLOR_PROPERTY,
+            );
+        }
     }
 
-    #[rstest]
-    #[case::alert(ALERT_KIND, ".subline")]
-    #[case::chat(CHAT_KIND, ".badges")]
-    #[case::frame(FRAME_KIND, ".subline")]
-    #[case::goal(GOAL_KIND, ".figure")]
-    #[case::latest(LATEST_KIND, ".label")]
-    #[case::ticker(TICKER_KIND, ".subline")]
-    fn text_uses_text_color(#[case] kind_id: &str, #[case] selector: &str) {
-        assert_painted_with(
-            kind_id,
-            selector,
-            "color",
-            TEXT_COLOR_PROPERTY,
-            BORDER_COLOR_PROPERTY,
-        );
+    #[test]
+    fn text_uses_text_color() {
+        let cases: [(&str, &str); 6] = [
+            (ALERT_KIND, ".subline"),
+            (CHAT_KIND, ".badges"),
+            (FRAME_KIND, ".subline"),
+            (GOAL_KIND, ".figure"),
+            (LATEST_KIND, ".label"),
+            (TICKER_KIND, ".subline"),
+        ];
+        for (kind_id, selector) in cases {
+            assert_painted_with(
+                kind_id,
+                selector,
+                "color",
+                TEXT_COLOR_PROPERTY,
+                BORDER_COLOR_PROPERTY,
+            );
+        }
     }
 
-    #[rstest]
-    #[case::alert_stage(ALERT_KIND, "#stage", "border")]
-    #[case::alert_tinted_icon(ALERT_KIND, ".icon.tinted", "background-color")]
-    #[case::chat_event(CHAT_KIND, ".event", "background")]
-    #[case::chat_event_row(CHAT_KIND, ".row.event-row", "box-shadow")]
-    #[case::frame_stage(FRAME_KIND, "#stage", "border")]
-    #[case::frame_corner(FRAME_KIND, ".corner", "border")]
-    #[case::goal_stage(GOAL_KIND, "#stage", "border")]
-    #[case::goal_fill(GOAL_KIND, ".fill", "background")]
-    #[case::latest_stage(LATEST_KIND, "#stage", "border")]
-    #[case::latest_icon(LATEST_KIND, ".icon", "color")]
-    #[case::ticker_top(TICKER_KIND, "#stage", "border-top")]
-    #[case::ticker_bottom(TICKER_KIND, "#stage", "border-bottom")]
-    #[case::ticker_mark(TICKER_KIND, ".mark", "background")]
-    fn edges_use_border_color(
-        #[case] kind_id: &str,
-        #[case] selector: &str,
-        #[case] property: &str,
-    ) {
-        assert_painted_with(
-            kind_id,
-            selector,
-            property,
-            BORDER_COLOR_PROPERTY,
-            TEXT_COLOR_PROPERTY,
-        );
+    #[test]
+    fn edges_use_border_color() {
+        let cases: [(&str, &str, &str); 13] = [
+            (ALERT_KIND, "#stage", "border"),
+            (ALERT_KIND, ".icon.tinted", "background-color"),
+            (CHAT_KIND, ".event", "background"),
+            (CHAT_KIND, ".row.event-row", "box-shadow"),
+            (FRAME_KIND, "#stage", "border"),
+            (FRAME_KIND, ".corner", "border"),
+            (GOAL_KIND, "#stage", "border"),
+            (GOAL_KIND, ".fill", "background"),
+            (LATEST_KIND, "#stage", "border"),
+            (LATEST_KIND, ".icon", "color"),
+            (TICKER_KIND, "#stage", "border-top"),
+            (TICKER_KIND, "#stage", "border-bottom"),
+            (TICKER_KIND, ".mark", "background"),
+        ];
+        for (kind_id, selector, property) in cases {
+            assert_painted_with(
+                kind_id,
+                selector,
+                property,
+                BORDER_COLOR_PROPERTY,
+                TEXT_COLOR_PROPERTY,
+            );
+        }
     }
 
-    #[rstest]
-    fn root_color_matches_default(
-        #[values(
+    #[test]
+    fn root_color_matches_default() {
+        let reg = registry();
+        for kind_id in [
             ALERT_KIND,
             CARD_KIND,
             CHAT_KIND,
             FRAME_KIND,
             GOAL_KIND,
             LATEST_KIND,
-            TICKER_KIND
-        )]
-        kind_id: &str,
-        #[values(
-            (MAIN_TEXT_COLOR, MAIN_TEXT_COLOR_PROPERTY),
-            (TEXT_COLOR, TEXT_COLOR_PROPERTY),
-            (BORDER_COLOR, BORDER_COLOR_PROPERTY)
-        )]
-        pairing: (&str, &str),
-    ) {
-        let (key, property) = pairing;
-        let reg = registry();
-        let defaults = reg
-            .get(kind_id)
-            .unwrap_or_else(|| panic!("{kind_id} is registered"))
-            .default_config();
-        let stored = defaults
-            .get(key)
-            .and_then(Variant::as_str)
-            .unwrap_or_default();
-        let [red, green, blue] = PreviewAccent::from_stored(stored).channels();
-        let root = format!("\n{}", stylesheet(kind_id));
+            TICKER_KIND,
+        ] {
+            let defaults = reg
+                .get(kind_id)
+                .unwrap_or_else(|| panic!("{kind_id} is registered"))
+                .default_config();
+            let root = format!("\n{}", stylesheet(kind_id));
+            for (key, property) in [
+                (MAIN_TEXT_COLOR, MAIN_TEXT_COLOR_PROPERTY),
+                (TEXT_COLOR, TEXT_COLOR_PROPERTY),
+                (BORDER_COLOR, BORDER_COLOR_PROPERTY),
+            ] {
+                let stored = defaults
+                    .get(key)
+                    .and_then(Variant::as_str)
+                    .unwrap_or_default();
+                let [red, green, blue] = PreviewAccent::from_stored(stored).channels();
 
-        assert_eq!(
-            declaration_value(&root, ":root", property),
-            format!("#{red:02x}{green:02x}{blue:02x}")
-        );
+                assert_eq!(
+                    declaration_value(&root, ":root", property),
+                    format!("#{red:02x}{green:02x}{blue:02x}"),
+                    "{kind_id} {key}"
+                );
+            }
+        }
     }
 
     fn main_ink() -> String {
@@ -339,25 +380,37 @@ mod ink {
     }
 }
 
-#[rstest]
-#[case::alert(ALERT_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0])]
-#[case::card(CARD_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0])]
-#[case::chat(
-    CHAT_KIND,
-    &[
-        1.0, 3.0, 3.0, 4.0, 6.0, 6.0, 6.0, 6.0, 8.0, 10.0, 11.0, 11.0, 13.0, 13.0, 18.0, 18.0,
-        18.0, 18.0, 24.0,
-    ]
-)]
-#[case::frame(FRAME_KIND, &[-13.0, -13.0, 3.0, 8.0, 11.0, 13.0, 14.0, 16.0])]
-#[case::goal(GOAL_KIND, &[4.0, 8.0, 10.0, 12.0, 12.0, 14.0, 14.0, 18.0])]
-#[case::latest(
-    LATEST_KIND,
-    &[4.0, 10.0, 12.0, 13.0, 14.0, 14.0, 15.0, 20.0, 20.0, 26.0, 26.0]
-)]
-#[case::ticker(TICKER_KIND, &[3.0, 6.0, 10.0, 12.0, 13.0, 14.0, 19.0, 22.0, 26.0])]
-fn scaled_numbers_match_original(#[case] kind_id: &str, #[case] expected: &[f32]) {
-    assert_eq!(scaled_multiplicands(stylesheet(kind_id)), expected);
+#[test]
+fn scaled_numbers_match_original() {
+    let cases: [(&str, &[f32]); 7] = [
+        (ALERT_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0]),
+        (CARD_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0]),
+        (
+            CHAT_KIND,
+            &[
+                1.0, 3.0, 3.0, 4.0, 6.0, 6.0, 6.0, 6.0, 8.0, 10.0, 11.0, 11.0, 13.0, 13.0, 18.0,
+                18.0, 18.0, 18.0, 24.0,
+            ],
+        ),
+        (
+            FRAME_KIND,
+            &[-13.0, -13.0, 3.0, 8.0, 11.0, 13.0, 14.0, 16.0],
+        ),
+        (GOAL_KIND, &[4.0, 8.0, 10.0, 12.0, 12.0, 14.0, 14.0, 18.0]),
+        (
+            LATEST_KIND,
+            &[
+                4.0, 10.0, 12.0, 13.0, 14.0, 14.0, 15.0, 20.0, 20.0, 26.0, 26.0,
+            ],
+        ),
+        (
+            TICKER_KIND,
+            &[3.0, 6.0, 10.0, 12.0, 13.0, 14.0, 19.0, 22.0, 26.0],
+        ),
+    ];
+    for (kind_id, expected) in cases {
+        assert_eq!(scaled_multiplicands(stylesheet(kind_id)), expected);
+    }
 }
 
 mod text_fit {
@@ -389,24 +442,28 @@ mod text_fit {
         );
     }
 
-    #[rstest]
-    #[case::alert_body(ALERT_KIND, ".body")]
-    #[case::card_body(CARD_KIND, ".body")]
-    #[case::chat_author(CHAT_KIND, ".author")]
-    #[case::chat_message(CHAT_KIND, ".message")]
-    #[case::goal_label(GOAL_KIND, ".label")]
-    #[case::goal_figure(GOAL_KIND, ".figure")]
-    fn wrapping_selector_breaks_long_words(#[case] kind_id: &str, #[case] selector: &str) {
-        let block = rule_block(stylesheet(kind_id), selector);
+    #[test]
+    fn wrapping_selector_breaks_long_words() {
+        let cases: [(&str, &str); 6] = [
+            (ALERT_KIND, ".body"),
+            (CARD_KIND, ".body"),
+            (CHAT_KIND, ".author"),
+            (CHAT_KIND, ".message"),
+            (GOAL_KIND, ".label"),
+            (GOAL_KIND, ".figure"),
+        ];
+        for (kind_id, selector) in cases {
+            let block = rule_block(stylesheet(kind_id), selector);
 
-        assert_eq!(
-            (
-                block.contains("min-width: 0;"),
-                block.contains("overflow-wrap: anywhere;"),
-                block.contains("white-space: nowrap;")
-            ),
-            (true, true, false)
-        );
+            assert_eq!(
+                (
+                    block.contains("min-width: 0;"),
+                    block.contains("overflow-wrap: anywhere;"),
+                    block.contains("white-space: nowrap;")
+                ),
+                (true, true, false)
+            );
+        }
     }
 
     #[rstest]
@@ -452,13 +509,19 @@ fn body_uses_border_box() {
     }
 }
 
-#[rstest]
-#[case::alert(ALERT_KIND, false)]
-#[case::goal(GOAL_KIND, false)]
-#[case::latest(LATEST_KIND, false)]
-#[case::ticker(TICKER_KIND, false)]
-#[case::chat(CHAT_KIND, true)]
-#[case::frame(FRAME_KIND, true)]
-fn reads_position(#[case] kind_id: &str, #[case] reads: bool) {
-    assert_eq!(stylesheet(kind_id).contains("data-position"), reads);
+#[test]
+fn reads_position() {
+    let reading: BTreeSet<&str> = [
+        ALERT_KIND,
+        GOAL_KIND,
+        LATEST_KIND,
+        TICKER_KIND,
+        CHAT_KIND,
+        FRAME_KIND,
+    ]
+    .into_iter()
+    .filter(|kind_id| stylesheet(kind_id).contains("data-position"))
+    .collect();
+
+    assert_eq!(reading, BTreeSet::from([CHAT_KIND, FRAME_KIND]));
 }

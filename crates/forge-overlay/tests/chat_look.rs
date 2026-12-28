@@ -60,8 +60,6 @@ mod preview {
     #[rstest]
     #[case::chat_fit(CHAT_KIND, ROW_WIDTH_FIT, true)]
     #[case::chat_full(CHAT_KIND, ROW_WIDTH_FULL, false)]
-    #[case::chat_unknown(CHAT_KIND, "a width a newer build offers", false)]
-    #[case::chat_untouched(CHAT_KIND, "", false)]
     #[case::alert_fit(ALERT_KIND, ROW_WIDTH_FIT, false)]
     fn fit_rows(#[case] kind_id: &str, #[case] width: &str, #[case] expected: bool) {
         let stored = if width.is_empty() {

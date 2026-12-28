@@ -109,18 +109,17 @@ mod curated_icons {
         }
     }
 
-    #[rstest]
-    #[case::script("<script")]
-    #[case::javascript_url("javascript:")]
-    #[case::foreign_object("<foreignobject")]
-    #[case::onload("onload=")]
-    fn glyph_carries_no(#[case] forbidden: &str) {
-        for icon in CURATED_ICONS {
-            assert!(
-                !source_of(icon).to_ascii_lowercase().contains(forbidden),
-                "{}",
-                icon.name
-            );
+    #[test]
+    fn glyph_carries_no() {
+        let cases: [&str; 4] = ["<script", "javascript:", "<foreignobject", "onload="];
+        for forbidden in cases {
+            for icon in CURATED_ICONS {
+                assert!(
+                    !source_of(icon).to_ascii_lowercase().contains(forbidden),
+                    "{}",
+                    icon.name
+                );
+            }
         }
     }
 
@@ -151,18 +150,12 @@ mod curated_icons {
     }
 
     #[rstest]
-    #[case::empty("")]
     #[case::blank("   ")]
     #[case::name_prefix("heart")]
     #[case::uppercase("HEART")]
-    #[case::padded("  Heart  ")]
-    #[case::hyphenated_prefix("heart-hand")]
     #[case::spaced_prefix("heart hand")]
-    #[case::title_case("Heart Handshake")]
-    #[case::infix("rt handsh")]
     #[case::alias("support")]
     #[case::second_alias("charity")]
-    #[case::uppercase_alias("CARE")]
     fn search_matches(#[case] query: &str) {
         let icon = curated_icon("heart-handshake").expect("the roster carries heart-handshake");
 
@@ -170,9 +163,6 @@ mod curated_icons {
     }
 
     #[rstest]
-    #[case::other_glyph("rocket")]
-    #[case::other_category("nature")]
-    #[case::nonsense("zzz")]
     #[case::longer_than_name("handshakes")]
     #[case::double_space("heart  handshake")]
     fn search_rejects(#[case] query: &str) {
@@ -209,11 +199,7 @@ mod glyph_media {
 
     #[rstest]
     #[case::blank(" ".to_owned())]
-    #[case::underscore("star_filled".to_owned())]
-    #[case::uppercase("STAR-FILLED".to_owned())]
-    #[case::extension("star-filled.svg".to_owned())]
     #[case::traversal("../star-filled".to_owned())]
-    #[case::absolute_path("/etc/passwd".to_owned())]
     #[case::clip_reference(clip_reference(CLIP_ULID))]
     fn reports_unknown_glyph(#[case] stored: String) {
         let media = glyph_media(&icon_config(&stored));

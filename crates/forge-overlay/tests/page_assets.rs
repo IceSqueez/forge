@@ -7,7 +7,6 @@ use forge_overlay::config::POSITION_OPTIONS;
 use forge_overlay::{
     BEHAVIOR_FILE, OverlayKindDescriptor, RESERVED_DIRECTORY, RUNTIME_ASSET, STYLE_FILE,
 };
-use rstest::rstest;
 
 const ICON_BOX_MARKER: &str = "class=\"icon\"";
 
@@ -61,17 +60,21 @@ fn members_after(source: &str, marker: &str) -> Vec<String> {
         .collect()
 }
 
-#[rstest]
-#[case::shared_runtime(format!("../{RESERVED_DIRECTORY}/{RUNTIME_ASSET}"))]
-#[case::style_file(STYLE_FILE.to_owned())]
-#[case::behavior_file(BEHAVIOR_FILE.to_owned())]
-fn markup_references(#[case] needle: String) {
-    for descriptor in registry().all() {
-        assert!(
-            descriptor.page_assets().markup.contains(&needle),
-            "{}",
-            descriptor.id()
-        );
+#[test]
+fn markup_references() {
+    let cases: [String; 3] = [
+        format!("../{RESERVED_DIRECTORY}/{RUNTIME_ASSET}"),
+        STYLE_FILE.to_owned(),
+        BEHAVIOR_FILE.to_owned(),
+    ];
+    for needle in cases {
+        for descriptor in registry().all() {
+            assert!(
+                descriptor.page_assets().markup.contains(&needle),
+                "{}",
+                descriptor.id()
+            );
+        }
     }
 }
 
@@ -146,17 +149,17 @@ fn behavior_reads_only_declared_keys() {
     }
 }
 
-#[rstest]
-#[case::text_color("var(--text-color)")]
-#[case::border_color("var(--border-color)")]
-#[case::font("var(--font)")]
-fn style_reads_custom_property(#[case] property: &str) {
-    for descriptor in registry().all().filter(|d| d.has_visual_page()) {
-        assert!(
-            descriptor.page_assets().style.contains(property),
-            "{}",
-            descriptor.id()
-        );
+#[test]
+fn style_reads_custom_property() {
+    let cases: [&str; 3] = ["var(--text-color)", "var(--border-color)", "var(--font)"];
+    for property in cases {
+        for descriptor in registry().all().filter(|d| d.has_visual_page()) {
+            assert!(
+                descriptor.page_assets().style.contains(property),
+                "{}",
+                descriptor.id()
+            );
+        }
     }
 }
 
@@ -213,21 +216,25 @@ fn alert_icon_box_is_empty() {
     assert_eq!(rest[opened..closed].trim(), "");
 }
 
-#[rstest]
-#[case::inner_html("innerHTML")]
-#[case::outer_html("outerHTML")]
-#[case::insert_adjacent_html("insertAdjacentHTML")]
-#[case::document_write("document.write")]
-#[case::eval("eval(")]
-#[case::new_function("new Function")]
-#[case::contextual_fragment("createContextualFragment")]
-fn behavior_avoids_sink(#[case] sink: &str) {
-    for descriptor in registry().all() {
-        assert!(
-            !without_line_comments(descriptor.page_assets().behavior).contains(sink),
-            "{}",
-            descriptor.id()
-        );
+#[test]
+fn behavior_avoids_sink() {
+    let cases: [&str; 7] = [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "eval(",
+        "new Function",
+        "createContextualFragment",
+    ];
+    for sink in cases {
+        for descriptor in registry().all() {
+            assert!(
+                !without_line_comments(descriptor.page_assets().behavior).contains(sink),
+                "{}",
+                descriptor.id()
+            );
+        }
     }
 }
 

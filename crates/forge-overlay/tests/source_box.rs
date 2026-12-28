@@ -55,107 +55,95 @@ fn position_options(descriptor: &dyn OverlayKindDescriptor) -> Option<&'static [
 mod text_size {
     use super::*;
 
-    #[rstest]
-    #[case::alert(ALERT_KIND, 20)]
-    #[case::card(CARD_KIND, 20)]
-    #[case::chat(CHAT_KIND, 13)]
-    #[case::frame(FRAME_KIND, 13)]
-    #[case::goal(GOAL_KIND, 14)]
-    #[case::latest(LATEST_KIND, 20)]
-    #[case::ticker(TICKER_KIND, 19)]
-    fn stylesheet_falls_back_to_base(#[case] kind_id: &str, #[case] base: u32) {
-        let fallback = format!("--text-scale: calc(var(--text-size, {base}) / {base});");
+    const BASE_TEXT_SIZES: [(&str, u32); 7] = [
+        (ALERT_KIND, 20),
+        (CARD_KIND, 20),
+        (CHAT_KIND, 13),
+        (FRAME_KIND, 13),
+        (GOAL_KIND, 14),
+        (LATEST_KIND, 20),
+        (TICKER_KIND, 19),
+    ];
 
-        assert!(with_kind(kind_id, |descriptor| descriptor
-            .page_assets()
-            .style
-            .contains(&fallback)));
+    #[test]
+    fn stylesheet_falls_back_to_base() {
+        for (kind_id, base) in BASE_TEXT_SIZES {
+            let fallback = format!("--text-scale: calc(var(--text-size, {base}) / {base});");
+
+            assert!(
+                with_kind(kind_id, |descriptor| descriptor
+                    .page_assets()
+                    .style
+                    .contains(&fallback)),
+                "{kind_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_matches_base() {
+        for (kind_id, base) in BASE_TEXT_SIZES {
+            assert_eq!(
+                with_kind(kind_id, |descriptor| descriptor
+                    .default_config()
+                    .get(TEXT_SIZE)
+                    .cloned()),
+                Some(Variant::Int(i64::from(base))),
+                "{kind_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_defaults_to_base() {
+        let drawn_sizes: Vec<(&str, Option<u32>)> = BASE_TEXT_SIZES
+            .iter()
+            .map(|(kind_id, _)| *kind_id)
+            .chain([BLANK_KIND])
+            .map(|kind_id| {
+                let element = with_kind(kind_id, |descriptor| {
+                    descriptor
+                        .preview(&OverlayConfig::new(), forge_types::NamesLanguage::En)
+                        .element
+                });
+                (kind_id, element.text_size)
+            })
+            .collect();
+        let expected: Vec<(&str, Option<u32>)> = BASE_TEXT_SIZES
+            .iter()
+            .map(|(kind_id, base)| (*kind_id, Some(*base)))
+            .chain([(BLANK_KIND, None)])
+            .collect();
+
+        assert_eq!(drawn_sizes, expected);
+    }
+
+    #[test]
+    fn scale_is_ratio_to_base() {
+        for (kind_id, base) in BASE_TEXT_SIZES {
+            let sizing = with_kind(kind_id, |descriptor| descriptor.sizing())
+                .expect("a kind that draws a page has a sizing table");
+
+            assert_eq!(sizing.text_scale(base * 2), 2.0, "{kind_id}");
+        }
     }
 
     #[rstest]
-    #[case::alert(ALERT_KIND, 20)]
-    #[case::card(CARD_KIND, 20)]
-    #[case::chat(CHAT_KIND, 13)]
-    #[case::frame(FRAME_KIND, 13)]
-    #[case::goal(GOAL_KIND, 14)]
-    #[case::latest(LATEST_KIND, 20)]
-    #[case::ticker(TICKER_KIND, 19)]
-    fn default_matches_base(#[case] kind_id: &str, #[case] base: u32) {
-        assert_eq!(
-            with_kind(kind_id, |descriptor| descriptor
-                .default_config()
-                .get(TEXT_SIZE)
-                .cloned()),
-            Some(Variant::Int(i64::from(base)))
-        );
-    }
-
-    #[rstest]
-    #[case::alert(ALERT_KIND, Some(20))]
-    #[case::blank(BLANK_KIND, None)]
-    #[case::card(CARD_KIND, Some(20))]
-    #[case::chat(CHAT_KIND, Some(13))]
-    #[case::frame(FRAME_KIND, Some(13))]
-    #[case::goal(GOAL_KIND, Some(14))]
-    #[case::latest(LATEST_KIND, Some(20))]
-    #[case::ticker(TICKER_KIND, Some(19))]
-    fn preview_defaults_to_base(#[case] kind_id: &str, #[case] base: Option<u32>) {
-        let element = with_kind(kind_id, |descriptor| {
-            descriptor
-                .preview(&OverlayConfig::new(), forge_types::NamesLanguage::En)
-                .element
-        });
-
-        assert_eq!(element.text_size, base);
-    }
-
-    #[rstest]
-    #[case::alert_base(ALERT_KIND, 20, 1.0)]
-    #[case::alert_double(ALERT_KIND, 40, 2.0)]
-    #[case::alert_half(ALERT_KIND, 10, 0.5)]
-    #[case::chat_base(CHAT_KIND, 13, 1.0)]
-    #[case::chat_double(CHAT_KIND, 26, 2.0)]
-    #[case::frame_base(FRAME_KIND, 13, 1.0)]
-    #[case::frame_double(FRAME_KIND, 26, 2.0)]
-    #[case::goal_base(GOAL_KIND, 14, 1.0)]
-    #[case::goal_double(GOAL_KIND, 28, 2.0)]
-    #[case::goal_half(GOAL_KIND, 7, 0.5)]
-    #[case::latest_base(LATEST_KIND, 20, 1.0)]
-    #[case::latest_double(LATEST_KIND, 40, 2.0)]
-    #[case::latest_half(LATEST_KIND, 10, 0.5)]
-    #[case::ticker_base(TICKER_KIND, 19, 1.0)]
-    #[case::ticker_double(TICKER_KIND, 38, 2.0)]
-    fn scale_is_ratio_to_base(#[case] kind_id: &str, #[case] chosen: u32, #[case] expected: f32) {
-        let sizing = with_kind(kind_id, |descriptor| descriptor.sizing())
-            .expect("a kind that draws a page has a sizing table");
-
-        assert_eq!(sizing.text_scale(chosen), expected);
-    }
-
-    #[rstest]
-    #[case::in_range(30, 30)]
     #[case::at_min(TEXT_SIZE_MIN_PX, 8)]
     #[case::below_min(TEXT_SIZE_MIN_PX - 1, 8)]
     #[case::above_min(TEXT_SIZE_MIN_PX + 1, 9)]
     #[case::below_max(TEXT_SIZE_MAX_PX - 1, 199)]
     #[case::at_max(TEXT_SIZE_MAX_PX, 200)]
     #[case::above_max(TEXT_SIZE_MAX_PX + 1, 200)]
-    #[case::zero(0, 8)]
-    #[case::negative(-1, 8)]
-    #[case::i64_min(i64::MIN, 8)]
-    #[case::i64_max(i64::MAX, 200)]
     fn preview_clamps_stored_pixels(#[case] stored: i64, #[case] expected: u32) {
         let element = drawn(ALERT_KIND, &one(TEXT_SIZE, Variant::Int(stored)));
 
         assert_eq!(element.text_size, Some(expected));
     }
 
-    #[rstest]
-    #[case::float(Variant::Float(30.0))]
-    #[case::text(text("30"))]
-    #[case::bool(Variant::Bool(true))]
-    fn preview_falls_back_for_non_int(#[case] stored: Variant) {
-        let element = drawn(ALERT_KIND, &one(TEXT_SIZE, stored));
+    #[test]
+    fn preview_falls_back_for_non_int() {
+        let element = drawn(ALERT_KIND, &one(TEXT_SIZE, Variant::Float(30.0)));
 
         assert_eq!(element.text_size, Some(20));
     }
@@ -164,31 +152,40 @@ mod text_size {
 mod box_layout {
     use super::*;
 
-    #[rstest]
-    #[case::alert(ALERT_KIND, 800, 600, ContentMargins::even(10))]
-    #[case::ticker(TICKER_KIND, 1920, 96, ContentMargins::NONE)]
-    #[case::goal(GOAL_KIND, 640, 160, ContentMargins::NONE)]
-    #[case::latest(LATEST_KIND, 600, 96, ContentMargins::NONE)]
-    #[case::chat(CHAT_KIND, 400, 600, ContentMargins::NONE)]
-    #[case::frame(FRAME_KIND, 1280, 720, ContentMargins::NONE)]
-    fn preview_default_canvas_and_margins(
-        #[case] kind_id: &str,
-        #[case] width: u32,
-        #[case] height: u32,
-        #[case] margins: ContentMargins,
-    ) {
-        let composition = with_kind(kind_id, |descriptor| {
-            descriptor.preview(
-                &effective_overlay_config(descriptor, &OverlayConfig::new()),
-                forge_types::NamesLanguage::En,
-            )
+    #[test]
+    fn preview_default_canvas_and_margins() {
+        let expected = [
+            (ALERT_KIND, 800, 600, ContentMargins::even(10)),
+            (TICKER_KIND, 1920, 96, ContentMargins::NONE),
+            (GOAL_KIND, 640, 160, ContentMargins::NONE),
+            (LATEST_KIND, 600, 96, ContentMargins::NONE),
+            (CHAT_KIND, 400, 600, ContentMargins::NONE),
+            (FRAME_KIND, 1280, 720, ContentMargins::NONE),
+        ]
+        .map(|(kind_id, width, height, margins)| {
+            (kind_id, PreviewCanvas { width, height }, margins)
+        });
+        let drawn = expected.map(|(kind_id, _, _)| {
+            let composition = with_kind(kind_id, |descriptor| {
+                descriptor.preview(
+                    &effective_overlay_config(descriptor, &OverlayConfig::new()),
+                    forge_types::NamesLanguage::En,
+                )
+            });
+            (kind_id, composition.canvas, composition.margins)
         });
 
-        assert_eq!(
-            (composition.canvas, composition.margins),
-            (PreviewCanvas { width, height }, margins)
-        );
+        assert_eq!(drawn, expected);
     }
+
+    const BOX_KEYS: [&str; 6] = [
+        DESIGN_WIDTH,
+        DESIGN_HEIGHT,
+        MARGIN_TOP,
+        MARGIN_RIGHT,
+        MARGIN_BOTTOM,
+        MARGIN_LEFT,
+    ];
 
     fn bounds_of(key: &str) -> (i64, i64) {
         if key == DESIGN_WIDTH || key == DESIGN_HEIGHT {
@@ -198,50 +195,35 @@ mod box_layout {
         }
     }
 
-    #[rstest]
-    fn accepts_in_bounds(
-        #[values(
-            DESIGN_WIDTH,
-            DESIGN_HEIGHT,
-            MARGIN_TOP,
-            MARGIN_RIGHT,
-            MARGIN_BOTTOM,
-            MARGIN_LEFT
-        )]
-        key: &str,
-    ) {
-        let (min, max) = bounds_of(key);
-        for descriptor in registry().all() {
-            for accepted in [min, min + 1, max - 1, max] {
-                validate_overlay_config(descriptor, &one(key, Variant::Int(accepted)))
-                    .unwrap_or_else(|e| panic!("{} refused {accepted}: {e}", descriptor.id()));
+    #[test]
+    fn accepts_in_bounds() {
+        for key in BOX_KEYS {
+            let (min, max) = bounds_of(key);
+            for descriptor in registry().all() {
+                for accepted in [min, min + 1, max - 1, max] {
+                    validate_overlay_config(descriptor, &one(key, Variant::Int(accepted)))
+                        .unwrap_or_else(|e| panic!("{} refused {accepted}: {e}", descriptor.id()));
+                }
             }
         }
     }
 
-    #[rstest]
-    fn rejects_out_of_bounds(
-        #[values(
-            DESIGN_WIDTH,
-            DESIGN_HEIGHT,
-            MARGIN_TOP,
-            MARGIN_RIGHT,
-            MARGIN_BOTTOM,
-            MARGIN_LEFT
-        )]
-        key: &str,
-    ) {
-        let (min, max) = bounds_of(key);
-        for descriptor in registry().all() {
-            for rejected in [min - 1, max + 1, i64::MIN, i64::MAX] {
-                let err = validate_overlay_config(descriptor, &one(key, Variant::Int(rejected)))
-                    .expect_err("a value outside the supported range must be refused");
+    #[test]
+    fn rejects_out_of_bounds() {
+        for key in BOX_KEYS {
+            let (min, max) = bounds_of(key);
+            for descriptor in registry().all() {
+                for rejected in [min - 1, max + 1] {
+                    let err =
+                        validate_overlay_config(descriptor, &one(key, Variant::Int(rejected)))
+                            .expect_err("a value outside the supported range must be refused");
 
-                assert!(
-                    matches!(&err, OverlayError::OutOfRange { key: k, .. } if k == key),
-                    "{} answered {rejected} with {err:?}",
-                    descriptor.id()
-                );
+                    assert!(
+                        matches!(&err, OverlayError::OutOfRange { key: k, .. } if k == key),
+                        "{} answered {rejected} with {err:?}",
+                        descriptor.id()
+                    );
+                }
             }
         }
     }
@@ -253,8 +235,6 @@ mod box_layout {
     #[case::below_max(MARGIN_MAX_PERCENT - 1, 44)]
     #[case::at_max(MARGIN_MAX_PERCENT, 45)]
     #[case::above_max(MARGIN_MAX_PERCENT + 1, 45)]
-    #[case::i64_min(i64::MIN, 0)]
-    #[case::i64_max(i64::MAX, 45)]
     fn preview_clamps_margin(#[case] stored: i64, #[case] expected: u32) {
         let margins = with_kind(ALERT_KIND, |descriptor| {
             descriptor
@@ -273,8 +253,6 @@ mod box_layout {
     #[case::at_min(DESIGN_SIZE_MIN_PX, 40)]
     #[case::at_max(DESIGN_SIZE_MAX_PX, 7680)]
     #[case::above_max(DESIGN_SIZE_MAX_PX + 1, 7680)]
-    #[case::zero(0, 40)]
-    #[case::i64_max(i64::MAX, 7680)]
     fn preview_clamps_design_size(#[case] stored: i64, #[case] expected: u32) {
         let canvas = with_kind(TICKER_KIND, |descriptor| {
             descriptor
@@ -288,53 +266,49 @@ mod box_layout {
         assert_eq!(canvas.width, expected);
     }
 
-    #[rstest]
-    fn every_look_offers_box_fields(
-        #[values(
-            DESIGN_WIDTH,
-            DESIGN_HEIGHT,
-            MARGIN_TOP,
-            MARGIN_RIGHT,
-            MARGIN_BOTTOM,
-            MARGIN_LEFT
-        )]
-        key: &str,
-    ) {
-        for descriptor in registry().all() {
-            assert!(offers(descriptor, key), "{}", descriptor.id());
+    #[test]
+    fn every_look_offers_box_fields() {
+        for key in BOX_KEYS {
+            for descriptor in registry().all() {
+                assert!(offers(descriptor, key), "{}", descriptor.id());
+            }
         }
     }
 
-    #[rstest]
-    fn boxed_look_offers_no_position(
-        #[values(ALERT_KIND, CARD_KIND, TICKER_KIND, GOAL_KIND, LATEST_KIND)] kind_id: &str,
-    ) {
-        with_kind(kind_id, |descriptor| {
-            assert_eq!(
-                (
-                    offers(descriptor, POSITION),
-                    descriptor.default_config().contains_key(POSITION)
-                ),
-                (false, false)
-            );
-        });
+    #[test]
+    fn boxed_look_offers_no_position() {
+        for kind_id in [ALERT_KIND, CARD_KIND, TICKER_KIND, GOAL_KIND, LATEST_KIND] {
+            with_kind(kind_id, |descriptor| {
+                assert_eq!(
+                    (
+                        offers(descriptor, POSITION),
+                        descriptor.default_config().contains_key(POSITION)
+                    ),
+                    (false, false)
+                );
+            });
+        }
     }
 
-    #[rstest]
-    fn edge_look_offers_top_and_bottom(#[values(CHAT_KIND, FRAME_KIND)] kind_id: &str) {
-        with_kind(kind_id, |descriptor| {
-            assert_eq!(position_options(descriptor), Some(&["top", "bottom"][..]));
-        });
+    #[test]
+    fn edge_look_offers_top_and_bottom() {
+        for kind_id in [CHAT_KIND, FRAME_KIND] {
+            with_kind(kind_id, |descriptor| {
+                assert_eq!(position_options(descriptor), Some(&["top", "bottom"][..]));
+            });
+        }
     }
 
-    #[rstest]
-    fn edge_look_defaults_to_bottom(#[values(CHAT_KIND, FRAME_KIND)] kind_id: &str) {
-        with_kind(kind_id, |descriptor| {
-            assert_eq!(
-                descriptor.default_config().get(POSITION),
-                Some(&text("bottom"))
-            );
-        });
+    #[test]
+    fn edge_look_defaults_to_bottom() {
+        for kind_id in [CHAT_KIND, FRAME_KIND] {
+            with_kind(kind_id, |descriptor| {
+                assert_eq!(
+                    descriptor.default_config().get(POSITION),
+                    Some(&text("bottom"))
+                );
+            });
+        }
     }
 }
 

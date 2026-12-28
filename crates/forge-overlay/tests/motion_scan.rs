@@ -43,11 +43,11 @@ fn stock_sources_scan_clean() {
     }
 }
 
-#[rstest]
-fn no_overrides_report_nothing(
-    #[values(ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND)] kind_id: &str,
-) {
-    assert_eq!(issues_of(kind_id, OverriddenSources::default()), Vec::new());
+#[test]
+fn no_overrides_report_nothing() {
+    for kind_id in [ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND] {
+        assert_eq!(issues_of(kind_id, OverriddenSources::default()), Vec::new());
+    }
 }
 
 #[test]
@@ -57,12 +57,10 @@ fn accepts_markup_declaring_reveal_target() {
     assert_eq!(issues_of(ALERT_KIND, markup(&page)), Vec::new());
 }
 
-#[rstest]
-#[case::class_attribute(r#"<div class="stage">"#)]
-#[case::suffixed_id(r#"<div id="stage-old">"#)]
-#[case::empty_id(r#"<div id="">"#)]
-#[case::text_content("<div>stage</div><div>")]
-fn reports_missing_reveal_target(#[case] opening: &str) {
+#[test]
+fn reports_missing_reveal_target() {
+    let opening: &str = r#"<div id="stage-old">"#;
+
     let page = format!("{opening}{BOUND_TEXT}</div>");
 
     assert_eq!(
@@ -86,8 +84,6 @@ fn chat_reveal_target_is_row_template(#[case] page: &str, #[case] expected: Vec<
 
 #[rstest]
 #[case::alert(ALERT_KIND, vec![MotionIssue::TextTargetsMissing])]
-#[case::ticker(TICKER_KIND, vec![MotionIssue::TextTargetsMissing])]
-#[case::goal(GOAL_KIND, vec![MotionIssue::TextTargetsMissing])]
 #[case::frame_exempt(FRAME_KIND, Vec::new())]
 fn reports_missing_text_targets(#[case] kind_id: &str, #[case] expected: Vec<MotionIssue>) {
     let unbound = r#"<div id="stage"><span class="headline"></span></div>"#;

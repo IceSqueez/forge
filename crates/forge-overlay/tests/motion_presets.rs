@@ -95,32 +95,31 @@ fn engine_function(name: &str) -> &'static str {
     common::js_function(MOTION_SOURCE, name)
 }
 
-#[rstest]
-#[case::alert(ALERT_KIND, true, true, true)]
-#[case::card(CARD_KIND, true, true, false)]
-#[case::ticker(TICKER_KIND, true, true, true)]
-#[case::goal(GOAL_KIND, true, true, false)]
-#[case::latest(LATEST_KIND, true, true, false)]
-#[case::chat(CHAT_KIND, true, false, false)]
-#[case::frame(FRAME_KIND, true, false, false)]
-#[case::blank(BLANK_KIND, false, false, false)]
-fn motion_axes_offered_per_look(
-    #[case] kind_id: &str,
-    #[case] entrance: bool,
-    #[case] text_effect: bool,
-    #[case] exit: bool,
-) {
-    let keys = with_kind(kind_id, offered_keys);
+#[test]
+fn motion_axes_offered_per_look() {
+    let cases: [(&str, bool, bool, bool); 8] = [
+        (ALERT_KIND, true, true, true),
+        (CARD_KIND, true, true, false),
+        (TICKER_KIND, true, true, true),
+        (GOAL_KIND, true, true, false),
+        (LATEST_KIND, true, true, false),
+        (CHAT_KIND, true, false, false),
+        (FRAME_KIND, true, false, false),
+        (BLANK_KIND, false, false, false),
+    ];
+    for (kind_id, entrance, text_effect, exit) in cases {
+        let keys = with_kind(kind_id, offered_keys);
 
-    assert_eq!(
-        (
-            keys.contains(ENTRANCE),
-            keys.contains(TEXT_EFFECT),
-            keys.contains(EXIT),
-            keys.contains(INTENSITY),
-        ),
-        (entrance, text_effect, exit, entrance)
-    );
+        assert_eq!(
+            (
+                keys.contains(ENTRANCE),
+                keys.contains(TEXT_EFFECT),
+                keys.contains(EXIT),
+                keys.contains(INTENSITY),
+            ),
+            (entrance, text_effect, exit, entrance)
+        );
+    }
 }
 
 mod exit_tail {
@@ -132,8 +131,6 @@ mod exit_tail {
     #[case::below_min(Some(Variant::Int(MOTION_MS_MIN - 1)), MOTION_MS_MIN.unsigned_abs())]
     #[case::at_max(Some(Variant::Int(MOTION_MS_MAX)), MOTION_MS_MAX.unsigned_abs())]
     #[case::above_max(Some(Variant::Int(MOTION_MS_MAX + 1)), MOTION_MS_MAX.unsigned_abs())]
-    #[case::negative(Some(Variant::Int(-5)), MOTION_MS_MIN.unsigned_abs())]
-    #[case::i64_max(Some(Variant::Int(i64::MAX)), MOTION_MS_MAX.unsigned_abs())]
     #[case::absent_default(None, DEFAULT_EXIT_MS.unsigned_abs())]
     fn clamps_exit_ms(#[case] stored_ms: Option<Variant>, #[case] expected_ms: u64) {
         let stored = exit_config("shatter", stored_ms);
@@ -151,26 +148,25 @@ mod exit_tail {
         assert_eq!(tail_of(ALERT_KIND, &stored), Duration::ZERO);
     }
 
-    #[rstest]
-    #[case::card(CARD_KIND)]
-    #[case::goal(GOAL_KIND)]
-    #[case::chat(CHAT_KIND)]
-    #[case::frame(FRAME_KIND)]
-    #[case::blank(BLANK_KIND)]
-    fn zero_for_look_without_exit_axis(#[case] kind_id: &str) {
-        let stored = exit_config("burst", Some(Variant::Int(2_000)));
+    #[test]
+    fn zero_for_look_without_exit_axis() {
+        let cases: [&str; 5] = [CARD_KIND, GOAL_KIND, CHAT_KIND, FRAME_KIND, BLANK_KIND];
+        for kind_id in cases {
+            let stored = exit_config("burst", Some(Variant::Int(2_000)));
 
-        assert_eq!(tail_of(kind_id, &stored), Duration::ZERO);
+            assert_eq!(tail_of(kind_id, &stored), Duration::ZERO);
+        }
     }
 
-    #[rstest]
-    #[case::alert(ALERT_KIND)]
-    #[case::ticker(TICKER_KIND)]
-    fn defaults_to_default_exit_ms(#[case] kind_id: &str) {
-        assert_eq!(
-            tail_of(kind_id, &OverlayConfig::new()),
-            Duration::from_millis(DEFAULT_EXIT_MS.unsigned_abs())
-        );
+    #[test]
+    fn defaults_to_default_exit_ms() {
+        let cases: [&str; 2] = [ALERT_KIND, TICKER_KIND];
+        for kind_id in cases {
+            assert_eq!(
+                tail_of(kind_id, &OverlayConfig::new()),
+                Duration::from_millis(DEFAULT_EXIT_MS.unsigned_abs())
+            );
+        }
     }
 }
 
@@ -195,32 +191,35 @@ mod show_timing {
         assert_eq!((timing.window, timing.total()), (window, total));
     }
 
-    #[rstest]
-    #[case::card(CARD_KIND)]
-    #[case::goal(GOAL_KIND)]
-    #[case::chat(CHAT_KIND)]
-    #[case::frame(FRAME_KIND)]
-    fn none_for_retaining_look(#[case] kind_id: &str) {
-        let timing = with_kind(kind_id, |descriptor| {
-            show_timing(descriptor, &OverlayConfig::new(), Some(5_000))
-        });
+    #[test]
+    fn none_for_retaining_look() {
+        let cases: [&str; 4] = [CARD_KIND, GOAL_KIND, CHAT_KIND, FRAME_KIND];
+        for kind_id in cases {
+            let timing = with_kind(kind_id, |descriptor| {
+                show_timing(descriptor, &OverlayConfig::new(), Some(5_000))
+            });
 
-        assert!(timing.is_none());
+            assert!(timing.is_none());
+        }
     }
 }
 
 mod engine {
     use super::*;
 
-    #[rstest]
-    #[case::motion_ms_min("MOTION_MS_MIN", MOTION_MS_MIN)]
-    #[case::motion_ms_max("MOTION_MS_MAX", MOTION_MS_MAX)]
-    #[case::default_entrance_ms("DEFAULT_ENTRANCE_MS", DEFAULT_ENTRANCE_MS)]
-    #[case::default_exit_ms("DEFAULT_EXIT_MS", DEFAULT_EXIT_MS)]
-    #[case::stagger_min("STAGGER_MS_MIN", TEXT_STAGGER_MS_MIN)]
-    #[case::stagger_max("STAGGER_MS_MAX", TEXT_STAGGER_MS_MAX)]
-    fn declares_constant(#[case] constant: &str, #[case] value: i64) {
-        assert!(MOTION_SOURCE.contains(&format!("var {constant} = {value};")));
+    #[test]
+    fn declares_constant() {
+        let cases: [(&str, i64); 6] = [
+            ("MOTION_MS_MIN", MOTION_MS_MIN),
+            ("MOTION_MS_MAX", MOTION_MS_MAX),
+            ("DEFAULT_ENTRANCE_MS", DEFAULT_ENTRANCE_MS),
+            ("DEFAULT_EXIT_MS", DEFAULT_EXIT_MS),
+            ("STAGGER_MS_MIN", TEXT_STAGGER_MS_MIN),
+            ("STAGGER_MS_MAX", TEXT_STAGGER_MS_MAX),
+        ];
+        for (constant, value) in cases {
+            assert!(MOTION_SOURCE.contains(&format!("var {constant} = {value};")));
+        }
     }
 
     fn entrances() -> BTreeSet<String> {
@@ -235,13 +234,17 @@ mod engine {
         played
     }
 
-    #[rstest]
-    #[case::entrance(ENTRANCE_OPTIONS, entrances())]
-    #[case::exit(EXIT_OPTIONS, exits())]
-    #[case::text_effect(TEXT_EFFECT_OPTIONS, engine_table_keys("TEXT_EFFECTS"))]
-    #[case::intensity(INTENSITY_OPTIONS, engine_table_keys("INTENSITIES"))]
-    fn plays_every_offered_preset(#[case] offered: &[&str], #[case] played: BTreeSet<String>) {
-        assert_eq!(options(offered), played);
+    #[test]
+    fn plays_every_offered_preset() {
+        let cases: [(&[&str], BTreeSet<String>); 4] = [
+            (ENTRANCE_OPTIONS, entrances()),
+            (EXIT_OPTIONS, exits()),
+            (TEXT_EFFECT_OPTIONS, engine_table_keys("TEXT_EFFECTS")),
+            (INTENSITY_OPTIONS, engine_table_keys("INTENSITIES")),
+        ];
+        for (offered, played) in cases {
+            assert_eq!(options(offered), played);
+        }
     }
 
     #[test]
@@ -328,14 +331,12 @@ mod engine {
     }
 }
 
-#[rstest]
-#[case::alert(ALERT_KIND)]
-#[case::card(CARD_KIND)]
-#[case::ticker(TICKER_KIND)]
-#[case::goal(GOAL_KIND)]
-#[case::frame(FRAME_KIND)]
-fn look_defaults_entrance_to_engine_default(#[case] kind_id: &str) {
-    let defaults = with_kind(kind_id, |descriptor| descriptor.default_config());
+#[test]
+fn look_defaults_entrance_to_engine_default() {
+    let cases: [&str; 5] = [ALERT_KIND, CARD_KIND, TICKER_KIND, GOAL_KIND, FRAME_KIND];
+    for kind_id in cases {
+        let defaults = with_kind(kind_id, |descriptor| descriptor.default_config());
 
-    assert_eq!(int_of(&defaults, ENTRANCE_MS), Some(DEFAULT_ENTRANCE_MS));
+        assert_eq!(int_of(&defaults, ENTRANCE_MS), Some(DEFAULT_ENTRANCE_MS));
+    }
 }

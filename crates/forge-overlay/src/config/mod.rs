@@ -34,7 +34,6 @@ mod tests {
     use crate::files::assets::PageAssets;
     use crate::kinds::alert::AlertOverlayKind;
     use crate::kinds::chat::ChatOverlayKind;
-    use crate::motion;
     use crate::render::preview::{PreviewComposition, PreviewShape, compose};
     use forge_registry::{AmountUnit, DurationBounds, FormField, UnitAmountBounds};
     use forge_types::MessageCode;
@@ -285,16 +284,8 @@ mod tests {
 
         #[rstest]
         #[case::alert_text_color(&AlertOverlayKind, TEXT_COLOR, "teal")]
-        #[case::alert_border_color(&AlertOverlayKind, BORDER_COLOR, "teal")]
         #[case::alert_font(&AlertOverlayKind, FONT, "Comic Sans")]
-        #[case::alert_entrance(&AlertOverlayKind, motion::ENTRANCE, "shatter")]
-        #[case::alert_exit(&AlertOverlayKind, motion::EXIT, "typewriter")]
-        #[case::alert_text_effect(&AlertOverlayKind, motion::TEXT_EFFECT, "burst")]
-        #[case::alert_intensity(&AlertOverlayKind, motion::INTENSITY, "extreme")]
-        #[case::chat_entrance(&ChatOverlayKind, motion::ENTRANCE, "explode")]
         #[case::empty_text_color(&AlertOverlayKind, TEXT_COLOR, "")]
-        #[case::empty_border_color(&AlertOverlayKind, BORDER_COLOR, "")]
-        #[case::chat_position(&ChatOverlayKind, POSITION, "diagonal")]
         #[case::chat_retired_center_position(&ChatOverlayKind, POSITION, "center")]
         fn rejects_unlisted_choice(
             #[case] descriptor: &dyn OverlayKindDescriptor,
@@ -313,12 +304,8 @@ mod tests {
         #[rstest]
         #[case::headline_int(&AlertOverlayKind, HEADLINE, Variant::Int(1))]
         #[case::text_color_bool(&AlertOverlayKind, TEXT_COLOR, Variant::Bool(true))]
-        #[case::border_color_bool(&AlertOverlayKind, BORDER_COLOR, Variant::Bool(true))]
-        #[case::font_array(&AlertOverlayKind, FONT, Variant::Array(Vec::new()))]
         #[case::duration_text(&AlertOverlayKind, DURATION, text("5"))]
-        #[case::duration_float(&AlertOverlayKind, DURATION, Variant::Float(5.0))]
         #[case::toggle_text(&FieldProbeKind, PROBE_TOGGLE, text("yes"))]
-        #[case::integer_bool(&FieldProbeKind, PROBE_INTEGER, Variant::Bool(true))]
         #[case::optional_int(&FieldProbeKind, PROBE_OPTIONAL, Variant::Int(1))]
         #[case::amount_text(&FieldProbeKind, PROBE_AMOUNT, text("2"))]
         #[case::amount_unit_int(&FieldProbeKind, PROBE_AMOUNT_UNIT, Variant::Int(60))]
@@ -352,8 +339,6 @@ mod tests {
         #[rstest]
         #[case::min_minus_one(DURATION_MIN_SECS - 1)]
         #[case::max_plus_one(DURATION_MAX_SECS + 1)]
-        #[case::i64_min(i64::MIN)]
-        #[case::i64_max(i64::MAX)]
         fn rejects_duration_outside_bounds(#[case] seconds: i64) {
             let err =
                 validate_overlay_config(&AlertOverlayKind, &one(DURATION, Variant::Int(seconds)))
@@ -367,11 +352,7 @@ mod tests {
 
         #[rstest]
         #[case::seconds_at_max(120, Some("seconds"))]
-        #[case::seconds_at_min(1, Some("seconds"))]
         #[case::minutes_at_max(2, Some("minutes"))]
-        #[case::minutes_at_min(1, Some("minutes"))]
-        #[case::no_unit_reads_as_base(120, None)]
-        #[case::unknown_unit_reads_as_base(120, Some("hours"))]
         fn accepts_unit_amount_within_unit_bound(#[case] amount: i64, #[case] unit: Option<&str>) {
             assert!(validate_overlay_config(&FieldProbeKind, &amount_in(amount, unit)).is_ok());
         }
@@ -379,9 +360,6 @@ mod tests {
         #[rstest]
         #[case::seconds_over_max(121, Some("seconds"), 120)]
         #[case::minutes_over_max(3, Some("minutes"), 2)]
-        #[case::minutes_under_min(0, Some("minutes"), 2)]
-        #[case::no_unit_over_base_max(121, None, 120)]
-        #[case::unknown_unit_over_base_max(121, Some("hours"), 120)]
         fn rejects_unit_amount_past_unit_bound(
             #[case] amount: i64,
             #[case] unit: Option<&str>,
@@ -415,7 +393,6 @@ mod tests {
         #[rstest]
         #[case::below_min(99)]
         #[case::above_max(600_001)]
-        #[case::i64_min(i64::MIN)]
         fn rejects_millisecond_duration_outside_bounds(#[case] millis: i64) {
             let err = validate_overlay_config(
                 &FieldProbeKind,

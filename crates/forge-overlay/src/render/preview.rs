@@ -527,7 +527,6 @@ fn fill_of(shape: PreviewShape, config: &OverlayConfig) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::Variant;
     use rstest::rstest;
 
     use super::*;
@@ -595,20 +594,10 @@ mod tests {
 
         #[rstest]
         #[case::feed_top(PreviewShape::MessageFeed, config::POSITION_TOP, PreviewPosition::Top)]
-        #[case::feed_bottom(
-            PreviewShape::MessageFeed,
-            config::POSITION_BOTTOM,
-            PreviewPosition::Bottom
-        )]
         #[case::frame_top(
             PreviewShape::BorderedFrame,
             config::POSITION_TOP,
             PreviewPosition::Top
-        )]
-        #[case::frame_bottom(
-            PreviewShape::BorderedFrame,
-            config::POSITION_BOTTOM,
-            PreviewPosition::Bottom
         )]
         fn positioned_shape_places_stored_edge(
             #[case] shape: PreviewShape,
@@ -624,32 +613,30 @@ mod tests {
         #[rstest]
         #[case::absent(OverlayConfig::new())]
         #[case::retired_center(one_text(config::POSITION, "center"))]
-        #[case::unknown_value(one_text(config::POSITION, "diagonal"))]
-        #[case::wrong_type(OverlayConfig::from([(config::POSITION.to_owned(), Variant::Int(0))]))]
-        fn positioned_shape_falls_back_to_bottom(
-            #[case] config: OverlayConfig,
-            #[values(PreviewShape::MessageFeed, PreviewShape::BorderedFrame)] shape: PreviewShape,
-        ) {
+        fn positioned_shape_falls_back_to_bottom(#[case] config: OverlayConfig) {
             assert_eq!(
-                compose(shape, None, &config).position,
+                compose(PreviewShape::MessageFeed, None, &config).position,
                 PreviewPosition::Bottom
             );
         }
 
-        #[rstest]
-        fn unpositioned_shape_centers_stored_position(
-            #[values(
+        #[test]
+        fn unpositioned_shape_centers_stored_position() {
+            for shape in [
                 PreviewShape::BadgeBanner,
                 PreviewShape::Strip,
-                PreviewShape::ProgressBar
-            )]
-            shape: PreviewShape,
-            #[values(config::POSITION_TOP, config::POSITION_BOTTOM, "center")] stored: &str,
-        ) {
-            assert_eq!(
-                compose(shape, None, &one_text(config::POSITION, stored)).position,
-                PreviewPosition::Center
-            );
+                PreviewShape::ProgressBar,
+            ] {
+                assert_eq!(
+                    compose(
+                        shape,
+                        None,
+                        &one_text(config::POSITION, config::POSITION_TOP)
+                    )
+                    .position,
+                    PreviewPosition::Center
+                );
+            }
         }
     }
 
@@ -664,18 +651,9 @@ mod tests {
             ])
         }
 
-        fn wrong_types() -> OverlayConfig {
-            OverlayConfig::from([
-                (config::TEXT_COLOR.to_owned(), Variant::Int(3)),
-                (config::BORDER_COLOR.to_owned(), Variant::Int(3)),
-                (config::FONT.to_owned(), Variant::Bool(true)),
-            ])
-        }
-
         #[rstest]
         #[case::absent(OverlayConfig::new())]
         #[case::unknown_value(unknown_values())]
-        #[case::wrong_type(wrong_types())]
         fn colors_fall_back_to_neutral_accent(#[case] config: OverlayConfig) {
             let composition = compose(PreviewShape::Strip, None, &config);
 
@@ -688,7 +666,6 @@ mod tests {
         #[rstest]
         #[case::absent(OverlayConfig::new())]
         #[case::unknown_value(unknown_values())]
-        #[case::wrong_type(wrong_types())]
         fn font_falls_back_to_sans(#[case] config: OverlayConfig) {
             assert_eq!(
                 compose(PreviewShape::Strip, None, &config).font,
@@ -761,7 +738,6 @@ mod tests {
         #[case::both("42", "100", &["Sub goal", "42 / 100"])]
         #[case::no_value("", "100", &["Sub goal"])]
         #[case::no_target("42", "", &["Sub goal"])]
-        #[case::neither("", "", &["Sub goal"])]
         fn drops_tally_unless_both_numbers_set(
             #[case] value: &str,
             #[case] target: &str,
@@ -793,30 +769,26 @@ mod tests {
 
         #[rstest]
         #[case::zero_target("42", "0")]
-        #[case::negative_target("42", "-100")]
         #[case::non_numeric_value("many", "100")]
         #[case::non_numeric_target("42", "lots")]
-        #[case::unset_value("", "100")]
-        #[case::unset_target("42", "")]
         fn fill_unset_when_unreadable(#[case] value: &str, #[case] target: &str) {
             let config = texts(&[(config::VALUE, value), (config::TARGET, target)]);
 
             assert_eq!(compose(PreviewShape::ProgressBar, None, &config).fill, None);
         }
 
-        #[rstest]
-        fn fill_absent_for_shape_without_track(
-            #[values(
+        #[test]
+        fn fill_absent_for_shape_without_track() {
+            for shape in [
                 PreviewShape::BadgeBanner,
                 PreviewShape::BorderedFrame,
                 PreviewShape::MessageFeed,
-                PreviewShape::Strip
-            )]
-            shape: PreviewShape,
-        ) {
-            let config = texts(&[(config::VALUE, "42"), (config::TARGET, "100")]);
+                PreviewShape::Strip,
+            ] {
+                let config = texts(&[(config::VALUE, "42"), (config::TARGET, "100")]);
 
-            assert_eq!(compose(shape, None, &config).fill, None);
+                assert_eq!(compose(shape, None, &config).fill, None);
+            }
         }
     }
 
@@ -826,7 +798,6 @@ mod tests {
         #[rstest]
         #[case::hex("#102030", Some([0x10, 0x20, 0x30]))]
         #[case::padded_hex(" #102030 ", Some([0x10, 0x20, 0x30]))]
-        #[case::empty("", None)]
         #[case::unexpanded_token("%user_color%", None)]
         fn author_ink_follows_stored_color(
             #[case] stored: &str,

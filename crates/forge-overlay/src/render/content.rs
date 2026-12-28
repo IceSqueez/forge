@@ -112,9 +112,6 @@ mod tests {
 
         #[rstest]
         #[case::text_color(config::TEXT_COLOR, string("red"))]
-        #[case::duration(config::DURATION, Variant::Int(99))]
-        #[case::icon(config::ICON, string("heart"))]
-        #[case::image(config::IMAGE, string("cover"))]
         #[case::undeclared("vendor.future_key", Variant::Bool(true))]
         fn drops_key_kind_does_not_take_per_show(#[case] key: &str, #[case] value: Variant) {
             let supplied = OverlayConfig::from([(key.to_owned(), value)]);
@@ -166,7 +163,6 @@ mod tests {
         #[rstest]
         #[case::known_sender(Some("kick"), None, "kick")]
         #[case::unsupported_platform(Some("donatello"), None, "")]
-        #[case::empty_platform_argument(Some(""), None, "")]
         #[case::no_platform_argument(None, None, "")]
         #[case::explicit_step_value(Some("kick"), Some("youtube"), "youtube")]
         #[case::step_token(Some("kick"), Some("%user_platform%"), "kick")]

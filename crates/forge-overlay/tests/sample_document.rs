@@ -11,7 +11,6 @@ use forge_overlay::config::{
     SUBLINE, TARGET, USER_ID, VALUE,
 };
 use forge_overlay::{OverlayInstance, sample_document};
-use rstest::rstest;
 use serde_json::Value;
 
 fn raw_sample(kind_id: &str, credential: Option<&str>) -> String {
@@ -75,9 +74,9 @@ fn carries_tagged_variant(value: &Value) -> bool {
     }
 }
 
-#[rstest]
-fn envelope_fields(
-    #[values(
+#[test]
+fn envelope_fields() {
+    for kind_id in [
         ALERT_KIND,
         BLANK_KIND,
         CARD_KIND,
@@ -85,44 +84,45 @@ fn envelope_fields(
         FRAME_KIND,
         GOAL_KIND,
         LATEST_KIND,
-        TICKER_KIND
-    )]
-    kind_id: &str,
-) {
-    let document = sample(kind_id);
-    let mut keys: Vec<&str> = document
-        .as_object()
-        .expect("the sample document is an object")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    keys.sort_unstable();
+        TICKER_KIND,
+    ] {
+        let document = sample(kind_id);
+        let mut keys: Vec<&str> = document
+            .as_object()
+            .expect("the sample document is an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
 
-    assert_eq!(
-        keys,
-        [
-            "content",
-            "documentVersion",
-            "generatorVersion",
-            "kindId",
-            "overlayId",
-        ]
-    );
+        assert_eq!(
+            keys,
+            [
+                "content",
+                "documentVersion",
+                "generatorVersion",
+                "kindId",
+                "overlayId",
+            ]
+        );
+    }
 }
 
-#[rstest]
-fn envelope_names_overlay_and_kind(#[values(ALERT_KIND, CHAT_KIND, GOAL_KIND)] kind_id: &str) {
-    let document = sample(kind_id);
+#[test]
+fn envelope_names_overlay_and_kind() {
+    for kind_id in [ALERT_KIND, CHAT_KIND, GOAL_KIND] {
+        let document = sample(kind_id);
 
-    assert_eq!(
-        (document["overlayId"].as_str(), document["kindId"].as_str()),
-        (Some(IDENTITY), Some(kind_id))
-    );
+        assert_eq!(
+            (document["overlayId"].as_str(), document["kindId"].as_str()),
+            (Some(IDENTITY), Some(kind_id))
+        );
+    }
 }
 
-#[rstest]
-fn omits_credential(
-    #[values(
+#[test]
+fn omits_credential() {
+    for kind_id in [
         ALERT_KIND,
         BLANK_KIND,
         CARD_KIND,
@@ -130,20 +130,20 @@ fn omits_credential(
         FRAME_KIND,
         GOAL_KIND,
         LATEST_KIND,
-        TICKER_KIND
-    )]
-    kind_id: &str,
-) {
-    let raw = raw_sample(kind_id, Some(PAGE_CREDENTIAL));
-    let document: Value = serde_json::from_str(&raw).expect("the sample document is valid JSON");
+        TICKER_KIND,
+    ] {
+        let raw = raw_sample(kind_id, Some(PAGE_CREDENTIAL));
+        let document: Value =
+            serde_json::from_str(&raw).expect("the sample document is valid JSON");
 
-    assert_eq!(
-        (
-            raw.contains(PAGE_CREDENTIAL),
-            mentions(&document, "credential")
-        ),
-        (false, false)
-    );
+        assert_eq!(
+            (
+                raw.contains(PAGE_CREDENTIAL),
+                mentions(&document, "credential")
+            ),
+            (false, false)
+        );
+    }
 }
 
 #[test]
@@ -157,9 +157,9 @@ fn visual_kind_samples_content() {
     }
 }
 
-#[rstest]
-fn content_values_are_plain_scalars(
-    #[values(
+#[test]
+fn content_values_are_plain_scalars() {
+    for kind_id in [
         ALERT_KIND,
         BLANK_KIND,
         CARD_KIND,
@@ -167,68 +167,71 @@ fn content_values_are_plain_scalars(
         FRAME_KIND,
         GOAL_KIND,
         LATEST_KIND,
-        TICKER_KIND
-    )]
-    kind_id: &str,
-) {
-    let document = sample(kind_id);
+        TICKER_KIND,
+    ] {
+        let document = sample(kind_id);
 
-    assert!(!carries_tagged_variant(&document["content"]));
-    for (key, value) in content_of(&document) {
-        assert!(
-            value.is_string() || value.is_number() || value.is_boolean(),
-            "{key} as {value}"
-        );
+        assert!(!carries_tagged_variant(&document["content"]));
+        for (key, value) in content_of(&document) {
+            assert!(
+                value.is_string() || value.is_number() || value.is_boolean(),
+                "{key} as {value}"
+            );
+        }
     }
 }
 
-#[rstest]
-#[case::alert(
-    ALERT_KIND,
-    &[
-        (HEADLINE, "Thanks for the sub!"),
-        (SUBLINE, "61 months subscribed"),
-    ]
-)]
-#[case::blank(BLANK_KIND, &[])]
-#[case::card(
-    CARD_KIND,
-    &[
-        (HEADLINE, "Welcome to the stream"),
-        (SUBLINE, "Say hi in chat"),
-    ]
-)]
-#[case::chat(
-    CHAT_KIND,
-    &[
-        (AUTHOR, "~testuser"),
-        (AUTHOR_COLOR, "#89dceb"),
-        (AVATAR, ""),
-        (BADGES, ""),
-        (EVENT, ""),
-        (MESSAGE, "hey, great stream!"),
-        (MESSAGE_ID, "messageid_sample"),
-        (PLATFORM, ""),
-        (USER_ID, "sample-user-1"),
-    ]
-)]
-#[case::frame(FRAME_KIND, &[(HEADLINE, ""), (SUBLINE, "LIVE")])]
-#[case::goal(GOAL_KIND, &[(LABEL, ""), (TARGET, "100"), (VALUE, "0")])]
-#[case::latest(
-    LATEST_KIND,
-    &[
-        (HEADLINE, "PixelPal"),
-        (LABEL, "Last donation"),
-        (SUBLINE, "\u{20b4}100"),
-    ]
-)]
-#[case::ticker(
-    TICKER_KIND,
-    &[
-        (HEADLINE, "Latest cheer: 5001 bits"),
-        (SUBLINE, "\"hey, great stream!\""),
-    ]
-)]
-fn content_per_kind(#[case] kind_id: &str, #[case] pairs: &[(&str, &str)]) {
-    assert_eq!(content_text(kind_id), expected_content(pairs));
+#[test]
+fn content_per_kind() {
+    let cases: [(&str, &[(&str, &str)]); 8] = [
+        (
+            ALERT_KIND,
+            &[
+                (HEADLINE, "Thanks for the sub!"),
+                (SUBLINE, "61 months subscribed"),
+            ],
+        ),
+        (BLANK_KIND, &[]),
+        (
+            CARD_KIND,
+            &[
+                (HEADLINE, "Welcome to the stream"),
+                (SUBLINE, "Say hi in chat"),
+            ],
+        ),
+        (
+            CHAT_KIND,
+            &[
+                (AUTHOR, "~testuser"),
+                (AUTHOR_COLOR, "#89dceb"),
+                (AVATAR, ""),
+                (BADGES, ""),
+                (EVENT, ""),
+                (MESSAGE, "hey, great stream!"),
+                (MESSAGE_ID, "messageid_sample"),
+                (PLATFORM, ""),
+                (USER_ID, "sample-user-1"),
+            ],
+        ),
+        (FRAME_KIND, &[(HEADLINE, ""), (SUBLINE, "LIVE")]),
+        (GOAL_KIND, &[(LABEL, ""), (TARGET, "100"), (VALUE, "0")]),
+        (
+            LATEST_KIND,
+            &[
+                (HEADLINE, "PixelPal"),
+                (LABEL, "Last donation"),
+                (SUBLINE, "\u{20b4}100"),
+            ],
+        ),
+        (
+            TICKER_KIND,
+            &[
+                (HEADLINE, "Latest cheer: 5001 bits"),
+                (SUBLINE, "\"hey, great stream!\""),
+            ],
+        ),
+    ];
+    for (kind_id, pairs) in cases {
+        assert_eq!(content_text(kind_id), expected_content(pairs));
+    }
 }

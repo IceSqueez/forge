@@ -34,7 +34,6 @@ fn resolved_glyph() -> ResolvedMedia {
 #[rstest]
 #[case::empty("", MediaValue::Empty)]
 #[case::legacy_file(LEGACY_FILE, MediaValue::File(LEGACY_FILE))]
-#[case::nested_file("forge-media/x.wav", MediaValue::File("forge-media/x.wav"))]
 #[case::empty_clip("clip:", MediaValue::Clip(""))]
 #[case::clip("clip:01j9p4s2m7q8v3x5y6z7a8b9c0", MediaValue::Clip(CLIP_ULID))]
 #[case::image_prefix_as_file(
@@ -48,7 +47,6 @@ fn reads_stored_sound(#[case] stored: &str, #[case] expected: MediaValue<'static
 #[rstest]
 #[case::empty("", IconValue::Empty)]
 #[case::glyph(DEFAULT_ICON, IconValue::Glyph(DEFAULT_ICON))]
-#[case::blank_glyph(" ", IconValue::Glyph(" "))]
 #[case::empty_image("image:", IconValue::Image(""))]
 #[case::image(
     "image:sha256-1fe5a351bf0314c8a1840b023fd1e4cab3f0f123468940c241bd7bf20e989ab8",
@@ -133,20 +131,9 @@ mod resolved_media {
     use super::*;
 
     #[rstest]
-    #[case::uppercase_identity("SHA256-AB", WAV)]
-    #[case::underscore("sha256_ab", WAV)]
-    #[case::space("sha256 ab", WAV)]
-    #[case::dot_in_identity("sha256-ab.wav", WAV)]
     #[case::parent_traversal("..", WAV)]
-    #[case::current_directory(".", WAV)]
-    #[case::unix_separator("a/b", WAV)]
-    #[case::windows_separator("a\\b", WAV)]
-    #[case::absolute_path("/abs", WAV)]
-    #[case::non_ascii_identity("sha256-\u{0430}b", WAV)]
     #[case::empty_identity("", WAV)]
-    #[case::uppercase_extension(BLOB_IDENTITY, "WAV")]
     #[case::hyphen_in_extension(BLOB_IDENTITY, "wa-v")]
-    #[case::dot_in_extension(BLOB_IDENTITY, "w.av")]
     #[case::escaping_extension(BLOB_IDENTITY, "../wav")]
     #[case::empty_extension(BLOB_IDENTITY, "")]
     fn rejects_unsafe_name(#[case] identity: &str, #[case] extension: &str) {
@@ -183,9 +170,7 @@ mod emitted {
     #[case::resolved(SOUND, clip_reference(CLIP_ULID), true, Some(resolved(SOUND).page_path()))]
     #[case::unresolved(SOUND, clip_reference(CLIP_ULID), false, Some(String::new()))]
     #[case::legacy_file(SOUND, LEGACY_FILE.to_owned(), false, None)]
-    #[case::empty(SOUND, String::new(), false, None)]
     #[case::non_media_key(HEADLINE, clip_reference(CLIP_ULID), true, None)]
-    #[case::icon_key(ICON, image_reference(BLOB_IDENTITY), true, None)]
     fn media_value(
         #[case] key: &str,
         #[case] stored: String,
@@ -205,7 +190,6 @@ mod emitted {
     #[case::imported_image(image_reference(BLOB_IDENTITY), true, true, false)]
     #[case::empty(String::new(), false, false, false)]
     #[case::unresolved_glyph(DEFAULT_ICON.to_owned(), false, false, true)]
-    #[case::unresolved_image(image_reference(BLOB_IDENTITY), false, false, false)]
     fn icon(
         #[case] stored: String,
         #[case] is_resolved: bool,

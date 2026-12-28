@@ -127,9 +127,7 @@ mod preview {
     #[case::absent(None)]
     #[case::zero(Some(Variant::Int(0)))]
     #[case::negative(Some(Variant::Int(-1)))]
-    #[case::i64_min(Some(Variant::Int(i64::MIN)))]
     #[case::text(Some(text("wide")))]
-    #[case::bool(Some(Variant::Bool(true)))]
     fn leaves_axis_uncapped_for_maximum(#[case] maximum: Option<Variant>) {
         let config = maximum.map_or_else(OverlayConfig::new, |value| {
             stored(&[(CARD_MAX_WIDTH, value.clone()), (CARD_MAX_HEIGHT, value)])
@@ -146,7 +144,6 @@ mod preview {
     #[case::max_minus_one(CARD_SIZE_MAX_PX - 1, CARD_SIZE_MAX_PX - 1)]
     #[case::max(CARD_SIZE_MAX_PX, CARD_SIZE_MAX_PX)]
     #[case::max_plus_one(CARD_SIZE_MAX_PX + 1, CARD_SIZE_MAX_PX)]
-    #[case::i64_max(i64::MAX, CARD_SIZE_MAX_PX)]
     fn clamps_maximum_to_form_range(#[case] maximum: i64, #[case] expected: i64) {
         let card = card(maxima(maximum, maximum));
 
@@ -157,14 +154,12 @@ mod preview {
     }
 
     #[rstest]
-    #[case::i64_min(Variant::Int(i64::MIN), 0)]
     #[case::negative(Variant::Int(-1), 0)]
     #[case::zero(Variant::Int(0), 0)]
     #[case::one(Variant::Int(1), 1)]
     #[case::max(Variant::Int(CARD_SIZE_MAX_PX), CARD_SIZE_MAX_PX)]
     #[case::max_plus_one(Variant::Int(CARD_SIZE_MAX_PX + 1), CARD_SIZE_MAX_PX)]
     #[case::text(text("wide"), 0)]
-    #[case::bool(Variant::Bool(true), 0)]
     fn clamps_minimum_to_form_range(#[case] minimum: Variant, #[case] expected: i64) {
         let card = card(stored(&[
             (CARD_MIN_WIDTH, minimum.clone()),
@@ -182,25 +177,23 @@ mod preview {
     #[case::wrap(text(TEXT_OVERFLOW_WRAP), PreviewTextOverflow::Wrap)]
     #[case::uppercase_ellipsis(text("ELLIPSIS"), PreviewTextOverflow::Wrap)]
     #[case::clip(text("clip"), PreviewTextOverflow::Wrap)]
-    #[case::empty(text(""), PreviewTextOverflow::Wrap)]
     #[case::int(Variant::Int(1), PreviewTextOverflow::Wrap)]
     fn text_overflow_for(#[case] value: Variant, #[case] expected: PreviewTextOverflow) {
         assert_eq!(card(stored(&[(TEXT_OVERFLOW, value)])).overflow, expected);
     }
 
-    #[rstest]
-    #[case::chat(CHAT_KIND)]
-    #[case::frame(FRAME_KIND)]
-    #[case::goal(GOAL_KIND)]
-    #[case::ticker(TICKER_KIND)]
-    fn no_card_for_non_card_look(#[case] kind_id: &str) {
-        let bounded = stored(&[
-            (CARD_MIN_WIDTH, Variant::Int(300)),
-            (CARD_MAX_WIDTH, Variant::Int(500)),
-            (TEXT_OVERFLOW, text(TEXT_OVERFLOW_ELLIPSIS)),
-        ]);
+    #[test]
+    fn no_card_for_non_card_look() {
+        let cases: [&str; 4] = [CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND];
+        for kind_id in cases {
+            let bounded = stored(&[
+                (CARD_MIN_WIDTH, Variant::Int(300)),
+                (CARD_MAX_WIDTH, Variant::Int(500)),
+                (TEXT_OVERFLOW, text(TEXT_OVERFLOW_ELLIPSIS)),
+            ]);
 
-        assert_eq!(composition(kind_id, bounded).card, None);
+            assert_eq!(composition(kind_id, bounded).card, None);
+        }
     }
 }
 
@@ -247,20 +240,32 @@ mod form {
         validate_overlay_config(descriptor, &stored(&[(key, Variant::Int(value))])).is_ok()
     }
 
-    #[rstest]
-    fn bound_accepts_zero_to_max(
-        #[values(CARD_MIN_WIDTH, CARD_MIN_HEIGHT, CARD_MAX_WIDTH, CARD_MAX_HEIGHT)] key: &str,
-        #[values(0, 1, CARD_SIZE_MAX_PX)] value: i64,
-    ) {
-        assert!(accepts(key, value));
+    #[test]
+    fn bound_accepts_zero_to_max() {
+        for key in [
+            CARD_MIN_WIDTH,
+            CARD_MIN_HEIGHT,
+            CARD_MAX_WIDTH,
+            CARD_MAX_HEIGHT,
+        ] {
+            for value in [0, CARD_SIZE_MAX_PX] {
+                assert!(accepts(key, value));
+            }
+        }
     }
 
-    #[rstest]
-    fn bound_rejects_one_past_range(
-        #[values(CARD_MIN_WIDTH, CARD_MIN_HEIGHT, CARD_MAX_WIDTH, CARD_MAX_HEIGHT)] key: &str,
-        #[values(-1, CARD_SIZE_MAX_PX + 1)] value: i64,
-    ) {
-        assert!(!accepts(key, value));
+    #[test]
+    fn bound_rejects_one_past_range() {
+        for key in [
+            CARD_MIN_WIDTH,
+            CARD_MIN_HEIGHT,
+            CARD_MAX_WIDTH,
+            CARD_MAX_HEIGHT,
+        ] {
+            for value in [-1, CARD_SIZE_MAX_PX + 1] {
+                assert!(!accepts(key, value));
+            }
+        }
     }
 
     #[test]

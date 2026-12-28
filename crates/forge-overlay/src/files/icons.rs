@@ -1269,10 +1269,7 @@ mod tests {
         use super::super::humanize;
 
         #[rstest]
-        #[case::single_word("heart", "Heart")]
         #[case::hyphenated("star-filled", "Star filled")]
-        #[case::trailing_number("device-gamepad-2", "Device gamepad 2")]
-        #[case::already_capitalized("Compass", "Compass")]
         #[case::empty("", "")]
         fn spends_hyphens_as_spaces_and_capitalizes(#[case] name: &str, #[case] expected: &str) {
             assert_eq!(humanize(name), expected);

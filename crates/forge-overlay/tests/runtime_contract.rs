@@ -60,18 +60,22 @@ fn maps_every_offered_accent() {
     );
 }
 
-#[rstest]
-#[case::mauve(ACCENT_MAUVE, ACCENT_MAUVE_HEX)]
-#[case::sky(ACCENT_SKY, ACCENT_SKY_HEX)]
-#[case::green(ACCENT_GREEN, ACCENT_GREEN_HEX)]
-#[case::peach(ACCENT_PEACH, ACCENT_PEACH_HEX)]
-#[case::yellow(ACCENT_YELLOW, ACCENT_YELLOW_HEX)]
-#[case::red(ACCENT_RED, ACCENT_RED_HEX)]
-fn accent_hex_matches_form(#[case] name: &str, #[case] hex: &str) {
-    assert!(
-        common::js_block(RUNTIME_SOURCE, "var ACCENT_HEX = {")
-            .contains(&format!("{name}: \"{hex}\""))
-    );
+#[test]
+fn accent_hex_matches_form() {
+    let cases: [(&str, &str); 6] = [
+        (ACCENT_MAUVE, ACCENT_MAUVE_HEX),
+        (ACCENT_SKY, ACCENT_SKY_HEX),
+        (ACCENT_GREEN, ACCENT_GREEN_HEX),
+        (ACCENT_PEACH, ACCENT_PEACH_HEX),
+        (ACCENT_YELLOW, ACCENT_YELLOW_HEX),
+        (ACCENT_RED, ACCENT_RED_HEX),
+    ];
+    for (name, hex) in cases {
+        assert!(
+            common::js_block(RUNTIME_SOURCE, "var ACCENT_HEX = {")
+                .contains(&format!("{name}: \"{hex}\""))
+        );
+    }
 }
 
 #[test]
@@ -89,19 +93,21 @@ fn publishes_every_helper_pages_call() {
     }
 }
 
-#[rstest]
-#[case::param(format!("var PREVIEW_PARAM = \"{PREVIEW_PARAM}\";"))]
-#[case::value(format!("var PREVIEW_VALUE = \"{PREVIEW_VALUE}\";"))]
-#[case::connection_field(format!(
-    "var PREVIEW_CONNECTION_FIELD = \"{PREVIEW_CONNECTION_FIELD}\";"
-))]
-#[case::sample_file(format!("var SAMPLE_FILE = \"./{SAMPLE_FILE}\";"))]
-#[case::motion_asset(format!("var MOTION_ASSET = \"{MOTION_ASSET}\";"))]
-#[case::text_size_property(format!("var TEXT_SIZE_PROPERTY = \"{TEXT_SIZE_PROPERTY}\";"))]
-#[case::pixel_unit("var PIXEL_UNIT = \"px\";".to_owned())]
-#[case::no_unit("var NO_UNIT = \"\";".to_owned())]
-fn declares_constant(#[case] declaration: String) {
-    assert!(RUNTIME_SOURCE.contains(&declaration));
+#[test]
+fn declares_constant() {
+    let cases: [String; 8] = [
+        format!("var PREVIEW_PARAM = \"{PREVIEW_PARAM}\";"),
+        format!("var PREVIEW_VALUE = \"{PREVIEW_VALUE}\";"),
+        format!("var PREVIEW_CONNECTION_FIELD = \"{PREVIEW_CONNECTION_FIELD}\";"),
+        format!("var SAMPLE_FILE = \"./{SAMPLE_FILE}\";"),
+        format!("var MOTION_ASSET = \"{MOTION_ASSET}\";"),
+        format!("var TEXT_SIZE_PROPERTY = \"{TEXT_SIZE_PROPERTY}\";"),
+        "var PIXEL_UNIT = \"px\";".to_owned(),
+        "var NO_UNIT = \"\";".to_owned(),
+    ];
+    for declaration in cases {
+        assert!(RUNTIME_SOURCE.contains(&declaration));
+    }
 }
 
 #[test]
@@ -172,25 +178,33 @@ fn no_look_calls_sound() {
     }
 }
 
-#[rstest]
-#[case::top(MARGIN_TOP, MARGIN_TOP_PROPERTY, true)]
-#[case::right(MARGIN_RIGHT, MARGIN_RIGHT_PROPERTY, false)]
-#[case::bottom(MARGIN_BOTTOM, MARGIN_BOTTOM_PROPERTY, true)]
-#[case::left(MARGIN_LEFT, MARGIN_LEFT_PROPERTY, false)]
-fn maps_margin_side(#[case] key: &str, #[case] property: &str, #[case] vertical: bool) {
-    assert!(RUNTIME_SOURCE.contains(&format!(
-        "{{ key: \"{key}\", property: \"{property}\", vertical: {vertical} }}"
-    )));
+#[test]
+fn maps_margin_side() {
+    let cases: [(&str, &str, bool); 4] = [
+        (MARGIN_TOP, MARGIN_TOP_PROPERTY, true),
+        (MARGIN_RIGHT, MARGIN_RIGHT_PROPERTY, false),
+        (MARGIN_BOTTOM, MARGIN_BOTTOM_PROPERTY, true),
+        (MARGIN_LEFT, MARGIN_LEFT_PROPERTY, false),
+    ];
+    for (key, property, vertical) in cases {
+        assert!(RUNTIME_SOURCE.contains(&format!(
+            "{{ key: \"{key}\", property: \"{property}\", vertical: {vertical} }}"
+        )));
+    }
 }
 
-#[rstest]
-#[case::content("CONTENT_FRAME", forge_overlay::CONTENT_FRAME)]
-#[case::reload("RELOAD_FRAME", forge_overlay::RELOAD_FRAME)]
-#[case::clear("CLEAR_FRAME", forge_overlay::CLEAR_FRAME)]
-#[case::remove("REMOVE_FRAME", forge_overlay::REMOVE_FRAME)]
-#[case::avatar("AVATAR_FRAME", forge_overlay::AVATAR_FRAME)]
-fn declares_frame_name(#[case] variable: &str, #[case] pushed: &str) {
-    assert!(RUNTIME_SOURCE.contains(&format!("var {variable} = \"{pushed}\";")));
+#[test]
+fn declares_frame_name() {
+    let cases: [(&str, &str); 5] = [
+        ("CONTENT_FRAME", forge_overlay::CONTENT_FRAME),
+        ("RELOAD_FRAME", forge_overlay::RELOAD_FRAME),
+        ("CLEAR_FRAME", forge_overlay::CLEAR_FRAME),
+        ("REMOVE_FRAME", forge_overlay::REMOVE_FRAME),
+        ("AVATAR_FRAME", forge_overlay::AVATAR_FRAME),
+    ];
+    for (variable, pushed) in cases {
+        assert!(RUNTIME_SOURCE.contains(&format!("var {variable} = \"{pushed}\";")));
+    }
 }
 
 #[test]

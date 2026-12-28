@@ -65,50 +65,60 @@ mod tests {
     mod content_fields {
         use super::*;
 
-        #[rstest]
-        #[case::alert(
-            "overlay.alert",
-            vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
-        )]
-        #[case::blank("overlay.blank", vec![SPEECH, SHOW_SOUND])]
-        #[case::card(
-            "overlay.card",
-            vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
-        )]
-        #[case::chat(
-            "overlay.chat",
-            vec![
-                AUTHOR,
-                AUTHOR_COLOR,
-                BADGES,
-                MESSAGE,
-                PLATFORM,
-                MESSAGE_ID,
-                USER_ID,
-                EVENT,
-                AVATAR,
-                SPEECH,
-                SHOW_SOUND,
-            ]
-        )]
-        #[case::frame("overlay.frame", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
-        #[case::goal("overlay.goal", vec![LABEL, VALUE, TARGET, SPEECH, SHOW_SOUND])]
-        #[case::latest(
-            "overlay.latest",
-            vec![LABEL, HEADLINE, SUBLINE, PLACEHOLDER, SHOW_SOUND]
-        )]
-        #[case::ticker("overlay.ticker", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
-        fn lists_send_fields_in_order(#[case] kind_id: &str, #[case] expected: Vec<&str>) {
-            let mut kinds = OverlayKindRegistry::new();
-            register_builtin_kinds(&mut kinds).unwrap();
-            let descriptor = kinds.get(kind_id).unwrap();
+        #[test]
+        fn lists_send_fields_in_order() {
+            let cases: [(&str, Vec<&str>); 8] = [
+                (
+                    "overlay.alert",
+                    vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND],
+                ),
+                ("overlay.blank", vec![SPEECH, SHOW_SOUND]),
+                (
+                    "overlay.card",
+                    vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND],
+                ),
+                (
+                    "overlay.chat",
+                    vec![
+                        AUTHOR,
+                        AUTHOR_COLOR,
+                        BADGES,
+                        MESSAGE,
+                        PLATFORM,
+                        MESSAGE_ID,
+                        USER_ID,
+                        EVENT,
+                        AVATAR,
+                        SPEECH,
+                        SHOW_SOUND,
+                    ],
+                ),
+                ("overlay.frame", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND]),
+                (
+                    "overlay.goal",
+                    vec![LABEL, VALUE, TARGET, SPEECH, SHOW_SOUND],
+                ),
+                (
+                    "overlay.latest",
+                    vec![LABEL, HEADLINE, SUBLINE, PLACEHOLDER, SHOW_SOUND],
+                ),
+                (
+                    "overlay.ticker",
+                    vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND],
+                ),
+            ];
+            for (kind_id, expected) in cases {
+                let mut kinds = OverlayKindRegistry::new();
+                register_builtin_kinds(&mut kinds).unwrap();
+                let descriptor = kinds.get(kind_id).unwrap();
 
-            let offered: Vec<String> = content_fields(descriptor)
-                .iter()
-                .map(|field| field.key().to_owned())
-                .collect();
+                let offered: Vec<String> = content_fields(descriptor)
+                    .iter()
+                    .map(|field| field.key().to_owned())
+                    .collect();
 
-            assert_eq!(offered, expected);
+                assert_eq!(offered, expected);
+            }
         }
     }
 

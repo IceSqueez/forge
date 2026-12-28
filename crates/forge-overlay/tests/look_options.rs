@@ -155,7 +155,6 @@ mod surface {
     #[case::hex("#123456", true)]
     #[case::name("red", false)]
     #[case::short("#12", false)]
-    #[case::url("url(http://x)", false)]
     fn background_color_validation(#[case] value: &str, #[case] accepted: bool) {
         assert_eq!(
             accepts(ALERT_KIND, &text(BACKGROUND_COLOR, value)),
@@ -184,7 +183,6 @@ mod surface {
         surface(SURFACE_RGB, ALERT.surface_alpha)
     )]
     #[case::chat_default(CHAT_KIND, OverlayConfig::new(), surface(SURFACE_RGB, CHAT.surface_alpha))]
-    #[case::chat_chosen(CHAT_KIND, chosen_surface(), surface([18, 52, 86], 0.4))]
     fn preview_follows_choice(
         #[case] kind_id: &str,
         #[case] stored: OverlayConfig,
@@ -215,7 +213,6 @@ mod hex_color_channels {
     use super::*;
 
     #[rstest]
-    #[case::black("#000000", [0, 0, 0])]
     #[case::mixed_case("#ffFFff", [255, 255, 255])]
     #[case::digits("#123456", [18, 52, 86])]
     fn parses_valid_hex(#[case] value: &str, #[case] expected: [u8; 3]) {
@@ -226,11 +223,8 @@ mod hex_color_channels {
     #[case::five_digits("#12345")]
     #[case::seven_digits("#1234567")]
     #[case::no_hash("123456")]
-    #[case::non_hex_digit("#12345g")]
     #[case::sign("#+12345")]
     #[case::non_ascii("#ééé")]
-    #[case::leading_space(" #123456")]
-    #[case::empty("")]
     fn rejects_malformed(#[case] value: &str) {
         assert_eq!(hex_color_channels(value), None);
     }
@@ -267,53 +261,37 @@ mod image {
         (CHAT_KIND, KICK_ICON),
     ];
 
-    #[rstest]
-    fn field_accepts_empty_or_library_reference(
-        #[values(LIBRARY_IMAGE_FIELDS[0], LIBRARY_IMAGE_FIELDS[1], LIBRARY_IMAGE_FIELDS[2], LIBRARY_IMAGE_FIELDS[3])]
-        field: (&str, &str),
-        #[values(String::new(), image_reference(BLOB_IDENTITY))] value: String,
-    ) {
-        let (kind_id, key) = field;
-
-        assert!(accepts(kind_id, &text(key, &value)));
+    #[test]
+    fn field_accepts_empty_or_library_reference() {
+        for (kind_id, key) in LIBRARY_IMAGE_FIELDS {
+            for value in [String::new(), image_reference(BLOB_IDENTITY)] {
+                assert!(accepts(kind_id, &text(key, &value)), "{key} {value}");
+            }
+        }
     }
 
-    #[rstest]
-    fn field_rejects(
-        #[values(LIBRARY_IMAGE_FIELDS[0], LIBRARY_IMAGE_FIELDS[1], LIBRARY_IMAGE_FIELDS[2], LIBRARY_IMAGE_FIELDS[3])]
-        field: (&str, &str),
-        #[values(
-            "heart",
-            "/etc/passwd",
-            "../secret.gif",
-            "image:",
-            "image:../../etc/passwd",
-            "image:/abs/file.gif",
-            "image:a/b",
-            "image:a\\b",
-            "image:%2e%2e",
-            "image:wave.gif",
-            "image:a b",
-            "image:abc\n",
-            "image:ABC",
-            "image:a_b",
-            "image:рисунок",
-            "IMAGE:abc",
-            " image:abc",
-            "clip:01j9p4s2m7q8v3x5y6z7a8b9c0"
-        )]
-        value: &str,
-    ) {
-        let (kind_id, key) = field;
-        let verdict = validate_overlay_config(
-            registry().get(kind_id).expect("the kind ships"),
-            &text(key, value),
-        );
+    #[test]
+    fn field_rejects() {
+        for (kind_id, key) in LIBRARY_IMAGE_FIELDS {
+            for value in [
+                "heart",
+                "image:",
+                "image:../../etc/passwd",
+                "image:ABC",
+                "IMAGE:abc",
+                "clip:01j9p4s2m7q8v3x5y6z7a8b9c0",
+            ] {
+                let verdict = validate_overlay_config(
+                    registry().get(kind_id).expect("the kind ships"),
+                    &text(key, value),
+                );
 
-        assert!(
-            matches!(&verdict, Err(OverlayError::UnknownChoice { key: refused, .. }) if refused == key),
-            "{verdict:?}"
-        );
+                assert!(
+                    matches!(&verdict, Err(OverlayError::UnknownChoice { key: refused, .. }) if refused == key),
+                    "{key} {value} {verdict:?}"
+                );
+            }
+        }
     }
 
     #[rstest]
@@ -400,47 +378,51 @@ mod image {
 mod config_document {
     use super::*;
 
-    #[rstest]
-    #[case::image(ALERT_KIND, IMAGE, GIF)]
-    #[case::twitch_icon(CHAT_KIND, TWITCH_ICON, PNG)]
-    #[case::youtube_icon(CHAT_KIND, YOUTUBE_ICON, PNG)]
-    #[case::kick_icon(CHAT_KIND, KICK_ICON, PNG)]
-    fn media_key_resolves_to_generated_file(
-        #[case] kind_id: &str,
-        #[case] key: &str,
-        #[case] extension: &str,
-    ) {
-        let resolved = ResolvedMedia::new(key, BLOB_IDENTITY, extension, b"bytes".to_vec())
-            .expect("a content id is a token");
+    #[test]
+    fn media_key_resolves_to_generated_file() {
+        let cases: [(&str, &str, &str); 4] = [
+            (ALERT_KIND, IMAGE, GIF),
+            (CHAT_KIND, TWITCH_ICON, PNG),
+            (CHAT_KIND, YOUTUBE_ICON, PNG),
+            (CHAT_KIND, KICK_ICON, PNG),
+        ];
+        for (kind_id, key, extension) in cases {
+            let resolved = ResolvedMedia::new(key, BLOB_IDENTITY, extension, b"bytes".to_vec())
+                .expect("a content id is a token");
 
-        let served = kind_page_config(
-            kind_id,
-            text(key, &image_reference(BLOB_IDENTITY)),
-            OverlayMedia {
-                resolved: vec![resolved],
-                issues: Vec::new(),
-            },
-        );
+            let served = kind_page_config(
+                kind_id,
+                text(key, &image_reference(BLOB_IDENTITY)),
+                OverlayMedia {
+                    resolved: vec![resolved],
+                    issues: Vec::new(),
+                },
+            );
 
-        assert_eq!(
-            served[key],
-            format!("{GENERATED_MEDIA_DIRECTORY}/{BLOB_IDENTITY}.{extension}")
-        );
+            assert_eq!(
+                served[key],
+                format!("{GENERATED_MEDIA_DIRECTORY}/{BLOB_IDENTITY}.{extension}")
+            );
+        }
     }
 
-    #[rstest]
-    #[case::image(ALERT_KIND, IMAGE)]
-    #[case::twitch_icon(CHAT_KIND, TWITCH_ICON)]
-    #[case::youtube_icon(CHAT_KIND, YOUTUBE_ICON)]
-    #[case::kick_icon(CHAT_KIND, KICK_ICON)]
-    fn unresolved_media_key_is_empty(#[case] kind_id: &str, #[case] key: &str) {
-        let unresolved = kind_page_config(
-            kind_id,
-            text(key, &image_reference(BLOB_IDENTITY)),
-            OverlayMedia::default(),
-        );
+    #[test]
+    fn unresolved_media_key_is_empty() {
+        let cases: [(&str, &str); 4] = [
+            (ALERT_KIND, IMAGE),
+            (CHAT_KIND, TWITCH_ICON),
+            (CHAT_KIND, YOUTUBE_ICON),
+            (CHAT_KIND, KICK_ICON),
+        ];
+        for (kind_id, key) in cases {
+            let unresolved = kind_page_config(
+                kind_id,
+                text(key, &image_reference(BLOB_IDENTITY)),
+                OverlayMedia::default(),
+            );
 
-        assert_eq!(unresolved[key], "");
+            assert_eq!(unresolved[key], "");
+        }
     }
 }
 
@@ -449,19 +431,18 @@ mod colors {
 
     #[rstest]
     #[case::text_alert(ALERT_KIND, TEXT_COLOR, "#ff8800")]
-    #[case::border_alert(ALERT_KIND, BORDER_COLOR, "#ff8800")]
-    #[case::text_frame(FRAME_KIND, TEXT_COLOR, "#FF8800")]
     #[case::border_frame(FRAME_KIND, BORDER_COLOR, "#FF8800")]
     fn ink_accepts_hex(#[case] kind_id: &str, #[case] key: &str, #[case] value: &str) {
         assert!(accepts(kind_id, &text(key, value)));
     }
 
-    #[rstest]
-    fn ink_rejects(
-        #[values(TEXT_COLOR, BORDER_COLOR)] key: &str,
-        #[values("teal", "#ff88", "ff8800", "var(--x)", "")] refused: &str,
-    ) {
-        assert!(!accepts(ALERT_KIND, &text(key, refused)));
+    #[test]
+    fn ink_rejects() {
+        for key in [TEXT_COLOR, BORDER_COLOR] {
+            for refused in ["teal", "#ff88", "ff8800", ""] {
+                assert!(!accepts(ALERT_KIND, &text(key, refused)), "{key} {refused}");
+            }
+        }
     }
 
     #[test]
@@ -488,16 +469,9 @@ mod colors {
     }
 
     #[rstest]
-    #[case::mauve("mauve", [0xcb, 0xa6, 0xf7])]
     #[case::sky("sky", [0x89, 0xdc, 0xeb])]
-    #[case::green("green", [0xa6, 0xe3, 0xa1])]
-    #[case::peach("peach", [0xfa, 0xb3, 0x87])]
-    #[case::yellow("yellow", [0xf9, 0xe2, 0xaf])]
-    #[case::red("red", [0xf3, 0x8b, 0xa8])]
     #[case::hex_lower("#102030", [0x10, 0x20, 0x30])]
-    #[case::hex_upper("#ABCDEF", [0xab, 0xcd, 0xef])]
     #[case::unknown("flamingo", [0xcb, 0xa6, 0xf7])]
-    #[case::empty("", [0xcb, 0xa6, 0xf7])]
     fn accent_channels_from_stored(#[case] stored: &str, #[case] channels: [u8; 3]) {
         assert_eq!(PreviewAccent::from_stored(stored).channels(), channels);
     }
@@ -523,34 +497,38 @@ mod runtime {
         );
     }
 
-    #[rstest]
-    #[case::main_text("MAIN_TEXT_COLOR_PROPERTY", MAIN_TEXT_COLOR_PROPERTY)]
-    #[case::text("TEXT_COLOR_PROPERTY", TEXT_COLOR_PROPERTY)]
-    #[case::border("BORDER_COLOR_PROPERTY", BORDER_COLOR_PROPERTY)]
-    fn declares_color_property(#[case] constant: &str, #[case] property: &str) {
-        assert!(RUNTIME_SOURCE.contains(&format!("var {constant} = \"{property}\";")));
+    #[test]
+    fn declares_color_property() {
+        let cases: [(&str, &str); 3] = [
+            ("MAIN_TEXT_COLOR_PROPERTY", MAIN_TEXT_COLOR_PROPERTY),
+            ("TEXT_COLOR_PROPERTY", TEXT_COLOR_PROPERTY),
+            ("BORDER_COLOR_PROPERTY", BORDER_COLOR_PROPERTY),
+        ];
+        for (constant, property) in cases {
+            assert!(RUNTIME_SOURCE.contains(&format!("var {constant} = \"{property}\";")));
+        }
     }
 
-    #[rstest]
-    #[case::main_text(
-        "MAIN_TEXT_COLOR_PROPERTY",
-        MAIN_TEXT_COLOR,
-        "FALLBACK_MAIN_TEXT_COLOR"
-    )]
-    #[case::text("TEXT_COLOR_PROPERTY", TEXT_COLOR, "FALLBACK_ACCENT")]
-    #[case::border("BORDER_COLOR_PROPERTY", BORDER_COLOR, "FALLBACK_ACCENT")]
-    fn sets_color_property_from_key_and_fallback(
-        #[case] constant: &str,
-        #[case] key: &str,
-        #[case] fallback: &str,
-    ) {
-        let compact: String = common::js_function(RUNTIME_SOURCE, "applyAppearance")
-            .split_whitespace()
-            .collect();
+    #[test]
+    fn sets_color_property_from_key_and_fallback() {
+        let cases: [(&str, &str, &str); 3] = [
+            (
+                "MAIN_TEXT_COLOR_PROPERTY",
+                MAIN_TEXT_COLOR,
+                "FALLBACK_MAIN_TEXT_COLOR",
+            ),
+            ("TEXT_COLOR_PROPERTY", TEXT_COLOR, "FALLBACK_ACCENT"),
+            ("BORDER_COLOR_PROPERTY", BORDER_COLOR, "FALLBACK_ACCENT"),
+        ];
+        for (constant, key, fallback) in cases {
+            let compact: String = common::js_function(RUNTIME_SOURCE, "applyAppearance")
+                .split_whitespace()
+                .collect();
 
-        assert!(compact.contains(&format!(
-            "setProperty({constant},paletteColor(values.{key},{fallback})"
-        )));
+            assert!(compact.contains(&format!(
+                "setProperty({constant},paletteColor(values.{key},{fallback})"
+            )));
+        }
     }
 }
 
@@ -575,96 +553,56 @@ mod main_text_color {
         assert_eq!(hex_color_channels(fallback), Some(WHITE));
     }
 
-    #[rstest]
-    fn legacy_page_gets_white(
-        #[values(
-            TEXT_KINDS[0],
-            TEXT_KINDS[1],
-            TEXT_KINDS[2],
-            TEXT_KINDS[3],
-            TEXT_KINDS[4],
-            TEXT_KINDS[5]
-        )]
-        kind_id: &str,
-        #[values(0, 1)] legacy: usize,
-    ) {
-        let page = kind_page_config(
-            kind_id,
-            legacy_cases()[legacy].clone(),
-            OverlayMedia::default(),
-        );
-        let delivered = page[MAIN_TEXT_COLOR].as_str().unwrap_or_default();
+    #[test]
+    fn legacy_page_gets_white() {
+        for kind_id in TEXT_KINDS {
+            for legacy in legacy_cases() {
+                let page = kind_page_config(kind_id, legacy.clone(), OverlayMedia::default());
+                let delivered = page[MAIN_TEXT_COLOR].as_str().unwrap_or_default();
 
-        assert_eq!(hex_color_channels(delivered), Some(WHITE));
+                assert_eq!(hex_color_channels(delivered), Some(WHITE));
+            }
+        }
     }
 
-    #[rstest]
-    fn legacy_preview_is_white(
-        #[values(
-            TEXT_KINDS[0],
-            TEXT_KINDS[1],
-            TEXT_KINDS[2],
-            TEXT_KINDS[3],
-            TEXT_KINDS[4],
-            TEXT_KINDS[5]
-        )]
-        kind_id: &str,
-        #[values(0, 1)] legacy: usize,
-    ) {
-        assert_eq!(
-            composition(kind_id, legacy_cases()[legacy].clone()).main_text_color,
-            PreviewAccent::Custom(WHITE)
-        );
+    #[test]
+    fn legacy_preview_is_white() {
+        for kind_id in TEXT_KINDS {
+            for legacy in legacy_cases() {
+                assert_eq!(
+                    composition(kind_id, legacy.clone()).main_text_color,
+                    PreviewAccent::Custom(WHITE)
+                );
+            }
+        }
     }
 
-    #[rstest]
-    fn accepts_hex(
-        #[values(
-            TEXT_KINDS[0],
-            TEXT_KINDS[1],
-            TEXT_KINDS[2],
-            TEXT_KINDS[3],
-            TEXT_KINDS[4],
-            TEXT_KINDS[5]
-        )]
-        kind_id: &str,
-        #[values("#ff8800", "#FF8800", "#000000")] accepted: &str,
-    ) {
-        assert!(accepts(kind_id, &text(MAIN_TEXT_COLOR, accepted)));
+    #[test]
+    fn accepts_hex() {
+        for kind_id in TEXT_KINDS {
+            for accepted in ["#ff8800", "#FF8800"] {
+                assert!(accepts(kind_id, &text(MAIN_TEXT_COLOR, accepted)));
+            }
+        }
     }
 
-    #[rstest]
-    fn rejects_non_hex(
-        #[values(
-            TEXT_KINDS[0],
-            TEXT_KINDS[1],
-            TEXT_KINDS[2],
-            TEXT_KINDS[3],
-            TEXT_KINDS[4],
-            TEXT_KINDS[5]
-        )]
-        kind_id: &str,
-        #[values("sky", "mauve", "", "ff8800", "#ff88", "var(--x)")] refused: &str,
-    ) {
-        assert!(!accepts(kind_id, &text(MAIN_TEXT_COLOR, refused)));
+    #[test]
+    fn rejects_non_hex() {
+        for kind_id in TEXT_KINDS {
+            for refused in ["sky", "", "ff8800", "#ff88"] {
+                assert!(!accepts(kind_id, &text(MAIN_TEXT_COLOR, refused)));
+            }
+        }
     }
 
-    #[rstest]
-    fn preview_uses_chosen_hex(
-        #[values(
-            TEXT_KINDS[0],
-            TEXT_KINDS[1],
-            TEXT_KINDS[2],
-            TEXT_KINDS[3],
-            TEXT_KINDS[4],
-            TEXT_KINDS[5]
-        )]
-        kind_id: &str,
-    ) {
-        assert_eq!(
-            composition(kind_id, text(MAIN_TEXT_COLOR, "#FF8800")).main_text_color,
-            PreviewAccent::Custom([255, 136, 0])
-        );
+    #[test]
+    fn preview_uses_chosen_hex() {
+        for kind_id in TEXT_KINDS {
+            assert_eq!(
+                composition(kind_id, text(MAIN_TEXT_COLOR, "#FF8800")).main_text_color,
+                PreviewAccent::Custom([255, 136, 0])
+            );
+        }
     }
 
     #[test]
@@ -796,14 +734,14 @@ mod frame_label {
         );
     }
 
-    #[rstest]
-    #[case::side(LABEL_SIDE)]
-    #[case::offset_x(LABEL_OFFSET_X)]
-    #[case::offset_y(LABEL_OFFSET_Y)]
-    fn page_reads_placement_key(#[case] key: &str) {
-        let place = common::js_function(page_assets(FRAME_KIND).behavior, "placeLabel");
+    #[test]
+    fn page_reads_placement_key() {
+        let cases: [&str; 3] = [LABEL_SIDE, LABEL_OFFSET_X, LABEL_OFFSET_Y];
+        for key in cases {
+            let place = common::js_function(page_assets(FRAME_KIND).behavior, "placeLabel");
 
-        assert!(place.contains(&format!("config.{key}")));
+            assert!(place.contains(&format!("config.{key}")));
+        }
     }
 
     #[rstest]

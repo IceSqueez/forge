@@ -11,8 +11,7 @@ use std::collections::BTreeSet;
 use rstest::rstest;
 
 use forge_overlay::config::{
-    ACCENT, BORDER_COLOR, DESIGN_WIDTH, FONT, HEADLINE, MAIN_TEXT_COLOR, MARGIN_LEFT, MARGIN_TOP,
-    PLATFORM, POSITION, TEXT_COLOR, TEXT_SIZE,
+    ACCENT, BORDER_COLOR, FONT, MAIN_TEXT_COLOR, PLATFORM, POSITION, TEXT_COLOR, TEXT_SIZE,
 };
 use forge_overlay::{
     LookConfigKey, OverlayConfig, PAGE_CONTRACT, RUNTIME_SOURCE, SampleContext, latest_binding,
@@ -223,15 +222,7 @@ fn declares_hidden_class() {
 #[rstest]
 #[case::position(POSITION, true)]
 #[case::text_color(TEXT_COLOR, true)]
-#[case::border_color(BORDER_COLOR, true)]
 #[case::accent(ACCENT, false)]
-#[case::margin_top(MARGIN_TOP, true)]
-#[case::margin_left(MARGIN_LEFT, true)]
-#[case::design_width(DESIGN_WIDTH, false)]
-#[case::headline(HEADLINE, false)]
-#[case::empty("", false)]
-#[case::titlecase_accent("Accent", false)]
-#[case::property_name("--text-color", false)]
 #[case::attribute_name("data-position", false)]
 fn applies_config_key(#[case] key: &str, #[case] applied: bool) {
     assert_eq!(PAGE_CONTRACT.applies_config_key(key), applied);

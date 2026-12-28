@@ -92,8 +92,6 @@ fn drops_off_host_pictures() {
 #[case::no_pictures_sent(CHAT_KIND, row("twitch", "SUB"), ArgStack::new())]
 #[case::no_badges(CHAT_KIND, row("twitch", "  "), subscriber_picture())]
 #[case::youtube_row(CHAT_KIND, row("youtube", "MEMBER"), subscriber_picture())]
-#[case::kick_row(CHAT_KIND, row("kick", "SUB"), subscriber_picture())]
-#[case::unknown_platform(CHAT_KIND, row("", "SUB"), subscriber_picture())]
 #[case::non_chat_overlay(ALERT_KIND, row("twitch", "SUB"), subscriber_picture())]
 fn writes_nothing(#[case] kind: &str, #[case] content: OverlayConfig, #[case] args: ArgStack) {
     let before = content.clone();

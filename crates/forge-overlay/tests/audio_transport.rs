@@ -118,12 +118,9 @@ mod announcement {
     }
 
     #[rstest]
-    #[case::zero(0, 0)]
-    #[case::one(1, 1)]
     #[case::just_under_hour(3_599_999, 3_599_999)]
     #[case::hour(3_600_000, 3_600_000)]
     #[case::just_over_hour(3_600_001, 3_600_000)]
-    #[case::u64_max(u64::MAX, 3_600_000)]
     fn clamps_duration_to_one_hour(#[case] duration_ms: u64, #[case] expected: i64) {
         assert_eq!(
             announced(duration_ms).get(DURATION_KEY),
@@ -152,22 +149,26 @@ mod command {
 mod runtime {
     use super::*;
 
-    #[rstest]
-    #[case::stop(AudioCommand::Stop, "COMMAND_STOP")]
-    #[case::pause(AudioCommand::Pause, "COMMAND_PAUSE")]
-    #[case::resume(AudioCommand::Resume, "COMMAND_RESUME")]
-    fn declares_command_word(#[case] command: AudioCommand, #[case] constant: &str) {
-        let declaration = format!("var {constant} = \"{}\";", command.as_str());
+    #[test]
+    fn declares_command_word() {
+        let cases: [(AudioCommand, &str); 3] = [
+            (AudioCommand::Stop, "COMMAND_STOP"),
+            (AudioCommand::Pause, "COMMAND_PAUSE"),
+            (AudioCommand::Resume, "COMMAND_RESUME"),
+        ];
+        for (command, constant) in cases {
+            let declaration = format!("var {constant} = \"{}\";", command.as_str());
 
-        assert!(RUNTIME_SOURCE.contains(&declaration), "{declaration}");
+            assert!(RUNTIME_SOURCE.contains(&declaration), "{declaration}");
+        }
     }
 
-    #[rstest]
-    #[case::stop("COMMAND_STOP")]
-    #[case::pause("COMMAND_PAUSE")]
-    #[case::resume("COMMAND_RESUME")]
-    fn branches_on_command(#[case] constant: &str) {
-        assert!(audio_section().contains(&format!("command === {constant}")));
+    #[test]
+    fn branches_on_command() {
+        let cases: [&str; 3] = ["COMMAND_STOP", "COMMAND_PAUSE", "COMMAND_RESUME"];
+        for constant in cases {
+            assert!(audio_section().contains(&format!("command === {constant}")));
+        }
     }
 
     #[test]

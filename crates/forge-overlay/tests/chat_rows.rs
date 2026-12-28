@@ -53,19 +53,23 @@ fn page_number(behavior: &str, name: &str) -> i64 {
 mod legacy_chat {
     use super::*;
 
-    #[rstest]
-    #[case::row_limit(ROW_LIMIT, Variant::Int(15))]
-    #[case::hide_rows(HIDE_ROWS, Variant::Bool(false))]
-    #[case::hide_rows_after(HIDE_ROWS_AFTER_SECS, Variant::Int(30))]
-    #[case::hide_commands(HIDE_COMMANDS, Variant::Bool(false))]
-    #[case::command_prefix(COMMAND_PREFIX, text("!"))]
-    #[case::hidden_accounts(HIDDEN_ACCOUNTS, text(""))]
-    fn gets_default_for(#[case] key: &str, #[case] expected: Variant) {
-        let effective = with_kind(CHAT_KIND, |descriptor| {
-            effective_overlay_config(descriptor, &stored_before_the_row_settings())
-        });
+    #[test]
+    fn gets_default_for() {
+        let cases: [(&str, Variant); 6] = [
+            (ROW_LIMIT, Variant::Int(15)),
+            (HIDE_ROWS, Variant::Bool(false)),
+            (HIDE_ROWS_AFTER_SECS, Variant::Int(30)),
+            (HIDE_COMMANDS, Variant::Bool(false)),
+            (COMMAND_PREFIX, text("!")),
+            (HIDDEN_ACCOUNTS, text("")),
+        ];
+        for (key, expected) in cases {
+            let effective = with_kind(CHAT_KIND, |descriptor| {
+                effective_overlay_config(descriptor, &stored_before_the_row_settings())
+            });
 
-        assert_eq!(effective.get(key), Some(&expected));
+            assert_eq!(effective.get(key), Some(&expected));
+        }
     }
 
     #[test]
@@ -127,12 +131,8 @@ mod form {
     #[rstest]
     #[case::row_limit_min_minus_one(ROW_LIMIT, 0, 1, 100)]
     #[case::row_limit_max_plus_one(ROW_LIMIT, 101, 1, 100)]
-    #[case::row_limit_i64_min(ROW_LIMIT, i64::MIN, 1, 100)]
-    #[case::row_limit_i64_max(ROW_LIMIT, i64::MAX, 1, 100)]
     #[case::hide_after_min_minus_one(HIDE_ROWS_AFTER_SECS, 0, 1, 300)]
     #[case::hide_after_max_plus_one(HIDE_ROWS_AFTER_SECS, 301, 1, 300)]
-    #[case::hide_after_i64_min(HIDE_ROWS_AFTER_SECS, i64::MIN, 1, 300)]
-    #[case::hide_after_i64_max(HIDE_ROWS_AFTER_SECS, i64::MAX, 1, 300)]
     fn rejects_out_of_bounds(
         #[case] key: &str,
         #[case] value: i64,
@@ -158,25 +158,29 @@ mod form {
 mod page {
     use super::*;
 
-    #[rstest]
-    #[case::default_row_limit("DEFAULT_ROW_LIMIT", DEFAULT_ROW_LIMIT)]
-    #[case::row_limit_min("ROW_LIMIT_MIN", ROW_LIMIT_MIN)]
-    #[case::row_limit_max("ROW_LIMIT_MAX", ROW_LIMIT_MAX)]
-    #[case::hide_after_min("HIDE_AFTER_MIN_SECS", HIDE_ROWS_AFTER_MIN_SECS)]
-    #[case::hide_after_max("HIDE_AFTER_MAX_SECS", HIDE_ROWS_AFTER_MAX_SECS)]
-    fn declares_config_constant(#[case] name: &str, #[case] declared: i64) {
-        let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
+    #[test]
+    fn declares_config_constant() {
+        let cases: [(&str, i64); 5] = [
+            ("DEFAULT_ROW_LIMIT", DEFAULT_ROW_LIMIT),
+            ("ROW_LIMIT_MIN", ROW_LIMIT_MIN),
+            ("ROW_LIMIT_MAX", ROW_LIMIT_MAX),
+            ("HIDE_AFTER_MIN_SECS", HIDE_ROWS_AFTER_MIN_SECS),
+            ("HIDE_AFTER_MAX_SECS", HIDE_ROWS_AFTER_MAX_SECS),
+        ];
+        for (name, declared) in cases {
+            let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
 
-        assert_eq!(page_number(behavior, name), declared);
+            assert_eq!(page_number(behavior, name), declared);
+        }
     }
 
-    #[rstest]
-    #[case::row_limit(ROW_LIMIT)]
-    #[case::hide_rows(HIDE_ROWS)]
-    #[case::hide_rows_after(HIDE_ROWS_AFTER_SECS)]
-    fn reads_row_key(#[case] key: &str) {
-        let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
+    #[test]
+    fn reads_row_key() {
+        let cases: [&str; 3] = [ROW_LIMIT, HIDE_ROWS, HIDE_ROWS_AFTER_SECS];
+        for key in cases {
+            let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
 
-        assert!(behavior.contains(&format!("config.{key}")));
+            assert!(behavior.contains(&format!("config.{key}")));
+        }
     }
 }

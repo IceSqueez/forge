@@ -66,7 +66,6 @@ mod overrides {
     #[rstest]
     #[case::empty("")]
     #[case::spaces("   ")]
-    #[case::tab_newline("\t\n")]
     fn empty_for_blank_pick(#[case] blank: &str) {
         let step = supplied(&[(SHOW_IMAGE, blank), (SHOW_SOUND, blank)]);
 

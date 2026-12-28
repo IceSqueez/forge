@@ -14,7 +14,6 @@ use forge_overlay::{
 };
 use forge_registry::FormField;
 use forge_types::NamesLanguage;
-use rstest::rstest;
 
 const SHOW_ENDING_KEYS: [&str; 3] = [DURATION, EXIT, EXIT_MS];
 
@@ -82,15 +81,25 @@ fn form_matches_alert_without_show_ending_fields() {
 mod opening_content {
     use super::*;
 
-    #[rstest]
-    #[case::card(CARD_KIND, &[(HEADLINE, "Be right back"), (SUBLINE, "Grabbing tea")])]
-    #[case::frame(FRAME_KIND, &[(HEADLINE, "Nova"), (SUBLINE, "On air")])]
-    #[case::goal(GOAL_KIND, &[(LABEL, "Bits goal"), (VALUE, "7"), (TARGET, "50")])]
-    fn returns_saved_panel_content(#[case] kind_id: &str, #[case] saved: &[(&str, &str)]) {
-        let content = opening_of(kind_id, &texts(saved));
+    #[test]
+    fn returns_saved_panel_content() {
+        let cases: [(&str, &[(&str, &str)]); 3] = [
+            (
+                CARD_KIND,
+                &[(HEADLINE, "Be right back"), (SUBLINE, "Grabbing tea")],
+            ),
+            (FRAME_KIND, &[(HEADLINE, "Nova"), (SUBLINE, "On air")]),
+            (
+                GOAL_KIND,
+                &[(LABEL, "Bits goal"), (VALUE, "7"), (TARGET, "50")],
+            ),
+        ];
+        for (kind_id, saved) in cases {
+            let content = opening_of(kind_id, &texts(saved));
 
-        for (key, value) in saved {
-            assert_eq!(content.get(*key), Some(&text(value)), "{key}");
+            for (key, value) in saved {
+                assert_eq!(content.get(*key), Some(&text(value)), "{key}");
+            }
         }
     }
 
@@ -271,20 +280,28 @@ fn style_removes_hidden_part_from_layout() {
 mod behavior {
     use super::*;
 
-    #[rstest]
-    fn declares_called_helper(
-        #[values(ALERT_KIND, CARD_KIND)] kind_id: &str,
-        #[values("placeIcon", "paintSurface", "sizeCard", "placeImage", "playImage")] helper: &str,
-    ) {
-        assert!(behavior(kind_id).contains(&format!("function {helper}(")));
+    #[test]
+    fn declares_called_helper() {
+        for kind_id in [ALERT_KIND, CARD_KIND] {
+            for helper in [
+                "placeIcon",
+                "paintSurface",
+                "sizeCard",
+                "placeImage",
+                "playImage",
+            ] {
+                assert!(behavior(kind_id).contains(&format!("function {helper}(")));
+            }
+        }
     }
 
-    #[rstest]
-    fn declares_read_constant(
-        #[values(ALERT_KIND, CARD_KIND)] kind_id: &str,
-        #[values("STAGE_SELECTOR", "SHOW_IMAGE_KEY")] constant: &str,
-    ) {
-        assert!(behavior(kind_id).contains(&format!("var {constant} =")));
+    #[test]
+    fn declares_read_constant() {
+        for kind_id in [ALERT_KIND, CARD_KIND] {
+            for constant in ["STAGE_SELECTOR", "SHOW_IMAGE_KEY"] {
+                assert!(behavior(kind_id).contains(&format!("var {constant} =")));
+            }
+        }
     }
 
     #[test]

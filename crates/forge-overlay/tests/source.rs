@@ -42,21 +42,21 @@ fn access(
     }
 }
 
-#[rstest]
-#[case::markup(MARKUP_FILE)]
-#[case::style(STYLE_FILE)]
-#[case::behavior(BEHAVIOR_FILE)]
-fn round_trips_bytes(#[case] name: &str) {
-    let home = TempDir::new().unwrap();
-    let root = unborn_root(&home);
+#[test]
+fn round_trips_bytes() {
+    let cases: [&str; 3] = [MARKUP_FILE, STYLE_FILE, BEHAVIOR_FILE];
+    for name in cases {
+        let home = TempDir::new().unwrap();
+        let root = unborn_root(&home);
 
-    write_overlay_source(&root, IDENTITY, name, PAGE_BODY)
-        .expect("a page file lands in a root that does not exist yet");
+        write_overlay_source(&root, IDENTITY, name, PAGE_BODY)
+            .expect("a page file lands in a root that does not exist yet");
 
-    assert_eq!(
-        read_overlay_source(&root, IDENTITY, name).unwrap(),
-        Some(PAGE_BODY.to_owned())
-    );
+        assert_eq!(
+            read_overlay_source(&root, IDENTITY, name).unwrap(),
+            Some(PAGE_BODY.to_owned())
+        );
+    }
 }
 
 #[test]

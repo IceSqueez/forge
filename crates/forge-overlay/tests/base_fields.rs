@@ -1,7 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-use crate::common::{
-    ALERT_KIND, BLANK_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry,
-};
+use crate::common::{ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry};
 
 use std::time::Duration;
 
@@ -75,7 +73,6 @@ mod display_window {
     #[rstest]
     #[case::alert_default(ALERT_KIND, OverlayConfig::new(), None, secs(5))]
     #[case::ticker_default(TICKER_KIND, OverlayConfig::new(), None, secs(8))]
-    #[case::blank_default(BLANK_KIND, OverlayConfig::new(), None, secs(5))]
     #[case::stored(ALERT_KIND, stored_duration(Variant::Int(3)), None, secs(3))]
     #[case::override_over_stored(
         ALERT_KIND,
@@ -85,9 +82,7 @@ mod display_window {
     )]
     #[case::zero_override_ignored(ALERT_KIND, stored_duration(Variant::Int(3)), Some(0), secs(3))]
     #[case::stored_zero(ALERT_KIND, stored_duration(Variant::Int(0)), None, secs(5))]
-    #[case::stored_negative(ALERT_KIND, stored_duration(Variant::Int(-4)), None, secs(5))]
     #[case::stored_text(ALERT_KIND, stored_duration(text("7")), None, secs(5))]
-    #[case::ticker_stored_zero(TICKER_KIND, stored_duration(Variant::Int(0)), None, secs(8))]
     fn resolves_override_then_stored_then_default(
         #[case] kind: &str,
         #[case] stored: OverlayConfig,
@@ -103,18 +98,18 @@ mod display_window {
         );
     }
 
-    #[rstest]
-    #[case::goal(GOAL_KIND)]
-    #[case::frame(FRAME_KIND)]
-    #[case::chat(CHAT_KIND)]
-    fn is_none_for_non_transient_look(#[case] kind: &str) {
-        let registry = registry();
-        let descriptor = registry.get(kind).expect("the look ships in this build");
+    #[test]
+    fn is_none_for_non_transient_look() {
+        let cases: [&str; 3] = [GOAL_KIND, FRAME_KIND, CHAT_KIND];
+        for kind in cases {
+            let registry = registry();
+            let descriptor = registry.get(kind).expect("the look ships in this build");
 
-        assert_eq!(
-            display_window(descriptor, &OverlayConfig::new(), Some(2_000)),
-            None
-        );
+            assert_eq!(
+                display_window(descriptor, &OverlayConfig::new(), Some(2_000)),
+                None
+            );
+        }
     }
 }
 

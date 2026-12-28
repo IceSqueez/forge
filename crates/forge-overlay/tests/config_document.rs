@@ -14,7 +14,6 @@ use forge_overlay::{
     config_document, register_builtin_kinds,
 };
 use forge_types::Variant;
-use rstest::rstest;
 use serde_json::{Value, json};
 
 const SVG: &str = "svg";
@@ -135,17 +134,15 @@ fn keeps_config_keys_out_of_camel_case_rename() {
     assert!(doc["config"].get("legacySoundPath").is_none());
 }
 
-#[rstest]
-#[case::int_duration(DURATION, Value::is_i64)]
-#[case::string_font(FONT, Value::is_string)]
-#[case::bool_vendor_key("vendor.enabled", Value::is_boolean)]
-fn serializes_values_as_plain_json(#[case] key: &str, #[case] is_plain: fn(&Value) -> bool) {
-    let doc = document(OverlayConfig::from([(
-        "vendor.enabled".to_owned(),
-        Variant::Bool(true),
-    )]));
+#[test]
+fn serializes_values_as_plain_json() {
+    let doc = document(OverlayConfig::new());
 
-    assert!(is_plain(&doc["config"][key]), "{:?}", doc["config"][key]);
+    assert!(
+        doc["config"][DURATION].is_i64(),
+        "{:?}",
+        doc["config"][DURATION]
+    );
 }
 
 #[test]

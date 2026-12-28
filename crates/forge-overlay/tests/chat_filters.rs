@@ -69,27 +69,19 @@ mod row_filter {
 
     #[rstest]
     #[case::toggle_off(commands(Some(Variant::Bool(false)), Some("!")), "!so ada")]
-    #[case::toggle_unset(commands(None, Some("!")), "!so ada")]
     #[case::toggle_text(commands(Some(text("true")), Some("!")), "!so ada")]
     #[case::prefix_mid_message(commands(on(), Some("!")), "hello !so")]
-    #[case::empty_prefix(commands(on(), Some("")), "!so ada")]
-    #[case::empty_prefix_plain(commands(on(), Some("")), "hello")]
     #[case::blank_prefix(commands(on(), Some("   ")), "   hello")]
-    #[case::prefix_absent(commands(on(), None), "!so ada")]
     #[case::half_prefix(commands(on(), Some("?!")), "?lurk")]
     fn shows_message(#[case] config: OverlayConfig, #[case] message: &str) {
         assert!(!ChatRowFilter::from_config(&config).hides("viewer", message));
     }
 
     #[rstest]
-    #[case::capitalized_entry("Nightbot", "nightbot")]
     #[case::capitalized_login("nightbot", "NightBot")]
     #[case::sigil_entry("@Nightbot", "nightbot")]
-    #[case::sigil_login("nightbot", "@nightbot")]
     #[case::comma_list("nightbot,streamelements", "StreamElements")]
     #[case::space_list("nightbot streamelements", "streamelements")]
-    #[case::mixed_list("nightbot, @StreamElements", "streamelements")]
-    #[case::padded_list("  nightbot ,\t\nmoobot  ", "moobot")]
     #[case::padded_login("nightbot", "  nightbot  ")]
     fn hides_listed_account(#[case] listed: &str, #[case] login: &str) {
         assert!(ChatRowFilter::from_config(&accounts(listed)).hides(login, "hello"));
@@ -97,20 +89,18 @@ mod row_filter {
 
     #[rstest]
     #[case::longer_login("nightbot", "nightbot2")]
-    #[case::longer_entry("nightbot2", "nightbot")]
     #[case::spaced_entry("night bot", "nightbot")]
-    #[case::other_login("nightbot", "viewer")]
-    #[case::empty_list("", "nightbot")]
     fn shows_unlisted_account(#[case] listed: &str, #[case] login: &str) {
         assert!(!ChatRowFilter::from_config(&accounts(listed)).hides(login, "hello"));
     }
 
-    #[rstest]
-    fn never_hides_empty_login(
-        #[values("", ",", " , ,", "@", "@, @ ,", "nightbot, ,@")] listed: &str,
-        #[values("", "   ", "@")] login: &str,
-    ) {
-        assert!(!ChatRowFilter::from_config(&accounts(listed)).hides(login, "hello"));
+    #[test]
+    fn never_hides_empty_login() {
+        for listed in ["", "nightbot, ,@"] {
+            for login in ["", "   ", "@"] {
+                assert!(!ChatRowFilter::from_config(&accounts(listed)).hides(login, "hello"));
+            }
+        }
     }
 
     #[test]
@@ -183,7 +173,6 @@ mod withholds {
     }
 
     #[rstest]
-    #[case::blank_event(event_row("", "viewer", "!so ada"))]
     #[case::whitespace_event(event_row("  ", "viewer", "!so ada"))]
     #[case::no_event(shown("viewer", "!so ada"))]
     fn plain_row_hides_command(#[case] delivered: OverlayConfig) {

@@ -38,8 +38,6 @@ mod tests {
     use super::*;
 
     mod tts_error {
-        use rstest::rstest;
-
         use super::*;
 
         fn variant(error: &TtsError) -> &'static str {
@@ -52,16 +50,29 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::no_catalog(AvSpeechError::NoCatalog, "EngineUnavailable")]
-        #[case::timeout(AvSpeechError::Timeout, "Timeout")]
-        #[case::no_audio(AvSpeechError::NoAudio, "SynthesisFailed")]
-        #[case::invalid_voice(
-            AvSpeechError::InvalidVoice(forge_speech_types::VoiceId("missing".into())),
-            "InvalidVoice"
-        )]
-        fn maps_failure_to_matching_variant(#[case] error: AvSpeechError, #[case] expected: &str) {
-            assert_eq!(variant(&TtsError::from(error)), expected);
+        #[test]
+        fn maps_every_failure_to_matching_variant() {
+            let failures = [
+                AvSpeechError::NoCatalog,
+                AvSpeechError::Timeout,
+                AvSpeechError::NoAudio,
+                AvSpeechError::InvalidVoice(forge_speech_types::VoiceId("missing".into())),
+            ];
+
+            let mapped: Vec<&str> = failures
+                .into_iter()
+                .map(|error| variant(&TtsError::from(error)))
+                .collect();
+
+            assert_eq!(
+                mapped,
+                [
+                    "EngineUnavailable",
+                    "Timeout",
+                    "SynthesisFailed",
+                    "InvalidVoice"
+                ]
+            );
         }
 
         #[test]

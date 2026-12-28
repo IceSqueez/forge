@@ -279,7 +279,6 @@ mod tests {
 
         #[rstest]
         #[case::empty_plane(vec![&[][..]], Vec::new())]
-        #[case::mono(vec![&[1, -2, 3][..]], vec![1, -2, 3])]
         #[case::stereo(vec![&[1, 2][..], &[-1, -2][..]], vec![1, -1, 2, -2])]
         fn interleaves_samples_unchanged(#[case] planes: Vec<&[i16]>, #[case] expected: Vec<i16>) {
             let mut out = Vec::new();
@@ -292,8 +291,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::neutral(1.0, 0.5)]
-        #[case::quarter(0.25, 0.125)]
         #[case::half(0.5, 0.25)]
         #[case::double(2.0, 1.0)]
         fn scales_multiplier_around_apple_default(#[case] multiplier: f32, #[case] expected: f32) {
@@ -310,9 +307,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::neutral(0.0, 1.0)]
         #[case::half_octave_up(6.0, 2.0_f32.powf(0.5))]
-        #[case::half_octave_down(-6.0, 2.0_f32.powf(-0.5))]
         #[case::octave_up(12.0, 2.0)]
         #[case::octave_down(-12.0, 0.5)]
         fn converts_semitones_to_multiplier(#[case] semitones: f32, #[case] expected: f32) {

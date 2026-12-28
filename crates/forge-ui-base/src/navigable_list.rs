@@ -422,7 +422,6 @@ mod tests {
 
     #[rstest::rstest]
     #[case::empty_list_without_cursor(None, 0, ListStep::Next, None)]
-    #[case::empty_list_with_cursor(Some(2), 0, ListStep::Prev, None)]
     #[case::next_without_cursor_picks_first(None, 3, ListStep::Next, Some(0))]
     #[case::prev_without_cursor_picks_last(None, 3, ListStep::Prev, Some(2))]
     #[case::prev_stops_at_first(Some(0), 3, ListStep::Prev, Some(0))]

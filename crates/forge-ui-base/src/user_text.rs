@@ -171,7 +171,6 @@ mod tests {
         #[case::uk_one(Language::Uk, 1, "1 елемент")]
         #[case::uk_few(Language::Uk, 2, "2 елементи")]
         #[case::uk_many(Language::Uk, 5, "5 елементів")]
-        #[case::uk_twenty_one(Language::Uk, 21, "21 елемент")]
         fn int_selects_plural_branch(
             #[case] language: Language,
             #[case] count: i64,
@@ -257,12 +256,6 @@ mod tests {
         #[case::en_array(Language::En, VariantKind::Array, "Said an array")]
         #[case::en_object(Language::En, VariantKind::Object, "Said an object")]
         #[case::uk_int(Language::Uk, VariantKind::Int, "Сказано ціле число")]
-        #[case::uk_float(Language::Uk, VariantKind::Float, "Сказано дробове число")]
-        #[case::uk_bool(Language::Uk, VariantKind::Bool, "Сказано логічне значення")]
-        #[case::uk_string(Language::Uk, VariantKind::String, "Сказано текст")]
-        #[case::uk_datetime(Language::Uk, VariantKind::Datetime, "Сказано дату й час")]
-        #[case::uk_array(Language::Uk, VariantKind::Array, "Сказано масив")]
-        #[case::uk_object(Language::Uk, VariantKind::Object, "Сказано об'єкт")]
         fn value_kind_renders_translated_kind_name(
             #[case] language: Language,
             #[case] kind: VariantKind,

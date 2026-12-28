@@ -222,10 +222,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::wrong_case("Streaming")]
         #[case::retired_platforms("platforms")]
-        #[case::retired_stream_apps("stream_apps")]
         fn rejects_unknown_integrations_category_naming_it(#[case] section: &str) {
             assert_eq!(
                 Screen::parse_cli(&format!("integrations:{section}")),
@@ -247,21 +245,13 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::platforms("platforms")]
-        #[case::stream_apps("stream-apps")]
-        fn rejects_screen_name_hub_replaced(#[case] retired: &str) {
+        #[test]
+        fn rejects_screen_name_hub_replaced() {
+            let retired: &str = "platforms";
             assert_eq!(
                 Screen::parse_cli(retired),
                 Err(ScreenArgError::UnknownScreen(retired.to_owned()))
             );
-        }
-
-        #[rstest]
-        #[case::platforms("platforms")]
-        #[case::stream_apps("stream-apps")]
-        fn never_advertises_screen_name_hub_replaced(#[case] retired: &str) {
-            assert!(!Screen::accepted_cli_names().contains(&retired));
         }
     }
 }

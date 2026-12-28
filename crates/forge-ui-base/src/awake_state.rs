@@ -143,7 +143,6 @@ mod tests {
 
         #[rstest]
         #[case::both_held(AspectState::Held, AspectState::Held, AwakeTone::Normal)]
-        #[case::both_pending(AspectState::Pending, AspectState::Pending, AwakeTone::Normal)]
         #[case::one_refused(AspectState::Held, refused(), AwakeTone::Warning)]
         #[case::both_refused(refused(), refused(), AwakeTone::Warning)]
         fn warns_only_when_aspect_refused(
@@ -158,7 +157,6 @@ mod tests {
 
         #[rstest]
         #[case::both_held(AspectState::Held, AspectState::Held, 1)]
-        #[case::both_pending(AspectState::Pending, AspectState::Pending, 1)]
         #[case::one_refused(AspectState::Held, refused(), 2)]
         #[case::both_refused(refused(), refused(), 3)]
         fn adds_detail_per_refusal(

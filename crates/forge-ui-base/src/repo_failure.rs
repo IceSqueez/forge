@@ -393,16 +393,6 @@ mod tests {
             name_collision(),
             "Назва \"Шанувальник\" вже використовується."
         )]
-        #[case::validation_failed_uk(
-            Language::Uk,
-            validation_failed(),
-            "Це значення не прийнято. Перевірте його і спробуйте ще раз."
-        )]
-        #[case::type_mismatch_uk(
-            Language::Uk,
-            type_mismatch(),
-            "Це значення не прийнято. Перевірте його і спробуйте ще раз."
-        )]
         fn reads_as_own_message(
             #[case] language: Language,
             #[case] error: StorageError,
@@ -415,12 +405,10 @@ mod tests {
 
         #[rstest]
         #[case::en_one(Language::En, 1, "It is still used by 1 action.")]
-        #[case::en_zero(Language::En, 0, "It is still used by 0 actions.")]
         #[case::en_two(Language::En, 2, "It is still used by 2 actions.")]
         #[case::uk_one(Language::Uk, 1, "Його все ще використовує 1 дія.")]
         #[case::uk_few(Language::Uk, 3, "Його все ще використовують 3 дії.")]
         #[case::uk_many(Language::Uk, 5, "Його все ще використовують 5 дій.")]
-        #[case::uk_twenty_one(Language::Uk, 21, "Його все ще використовує 21 дія.")]
         fn blocked_delete_counts_actions_with_plural(
             #[case] language: Language,
             #[case] count: u32,

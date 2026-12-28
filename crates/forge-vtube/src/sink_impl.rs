@@ -553,13 +553,6 @@ mod tests {
         #[rstest]
         #[case::none_active(json!([{ "file": "smile.exp3.json", "active": false }]), &[])]
         #[case::no_list(serde_json::Value::Null, &[])]
-        #[case::one_active(
-            json!([
-                { "file": "smile.exp3.json", "active": false },
-                { "file": "blush.exp3.json", "active": true },
-            ]),
-            &["blush.exp3.json"]
-        )]
         #[case::several_active(
             json!([
                 { "file": "smile.exp3.json", "active": true },

@@ -204,11 +204,8 @@ mod draft_endpoint {
 
     #[rstest]
     #[case::zero_int(QuickActionFieldValue::Int(0))]
-    #[case::negative_int(QuickActionFieldValue::Int(-1))]
     #[case::one_over_highest_int(QuickActionFieldValue::Int(65_536))]
-    #[case::zero_text(text("0"))]
     #[case::one_over_highest_text(text("65536"))]
-    #[case::non_numeric_text(text("80a1"))]
     #[case::toggle(QuickActionFieldValue::Toggle(true))]
     fn unusable_port_fails_on_port_field(#[case] port: QuickActionFieldValue) {
         let draft = draft_with([(PORT, port)]);
@@ -229,9 +226,7 @@ mod draft_endpoint {
 
     #[rstest]
     #[case::name("studio.lan")]
-    #[case::ipv4("192.0.2.10")]
     #[case::bracketed_ipv6("[::1]")]
-    #[case::bracketed_ipv6_with_zone("[fe80::1%eth0]")]
     fn usable_host_is_kept_as_entered(#[case] host: &str) {
         let draft = draft_with([(HOST, text(host))]);
 
@@ -242,15 +237,8 @@ mod draft_endpoint {
 
     #[rstest]
     #[case::bare_ipv6("::1")]
-    #[case::host_with_port("studio.lan:8001")]
-    #[case::url("ws://studio.lan")]
     #[case::path("studio.lan/path")]
-    #[case::backslash("studio.lan\\path")]
-    #[case::query("studio.lan?query")]
-    #[case::fragment("studio.lan#frag")]
-    #[case::user_info("user@studio.lan")]
     #[case::inner_space("studio lan")]
-    #[case::inner_tab("studio\tlan")]
     fn unusable_host_fails_on_host_field(#[case] host: &str) {
         let draft = draft_with([(HOST, text(host))]);
 

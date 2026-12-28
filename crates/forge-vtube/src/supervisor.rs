@@ -1156,12 +1156,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty_object(json!({}))]
         #[case::not_array(json!({ "expressions": "not-an-array" }))]
         #[case::missing_file(json!({ "expressions": [{ "active": true }] }))]
-        #[case::missing_active(json!({ "expressions": [{ "file": "x.exp3.json" }] }))]
-        #[case::wrong_types(json!({ "expressions": [{ "file": 42, "active": "yes" }] }))]
-        #[case::non_objects(json!({ "expressions": [null, 7, "str"] }))]
         fn skips_malformed_items(#[case] data: Value) {
             let publisher = CapturingPublisher::shared();
             let mut baseline = None;

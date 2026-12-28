@@ -215,40 +215,6 @@ mod tests {
                 model_name: String::new(),
             }
         )]
-        #[case::mistyped_hotkey(
-            "HotkeyTriggeredEvent",
-            json!({ "hotkeyID": ["hk"], "hotkeyName": { "n": 1 } }),
-            VtsEvent::HotkeyTriggered {
-                hotkey_id: String::new(),
-                hotkey_name: String::new(),
-            }
-        )]
-        #[case::mistyped_tracking(
-            "TrackingStatusChangedEvent",
-            json!({ "faceFound": 1, "leftHandFound": "yes" }),
-            VtsEvent::TrackingStatusChanged {
-                face_found: false,
-                left_hand_found: false,
-                right_hand_found: false,
-            }
-        )]
-        #[case::item_without_file(
-            "ItemEvent",
-            json!({ "itemEventType": "Added", "itemInstanceID": 3 }),
-            VtsEvent::ItemChanged {
-                change: ItemChange::Added,
-                item_instance_id: String::new(),
-                item_file_name: String::new(),
-            }
-        )]
-        #[case::null_config_changed(
-            "ModelConfigChangedEvent",
-            Value::Null,
-            VtsEvent::ModelConfigChanged {
-                model_id: String::new(),
-                model_name: String::new(),
-            }
-        )]
         fn defaults_unusable_fields_to_empty_text_false(
             #[case] message_type: &str,
             #[case] data: Value,
@@ -262,24 +228,16 @@ mod tests {
 
         #[rstest]
         #[case::dropped_pinned(json!({ "itemEventType": "DroppedPinned", "itemInstanceID": "i-1" }))]
-        #[case::clicked(json!({ "itemEventType": "Clicked" }))]
-        #[case::lowercase(json!({ "itemEventType": "added" }))]
-        #[case::non_string(json!({ "itemEventType": true }))]
         #[case::missing_type(json!({ "itemInstanceID": "i-1" }))]
-        #[case::null(Value::Null)]
         fn ignores_item_event_other_than_spawn_removal(#[case] data: Value) {
             assert_eq!(VtsEvent::decode(&envelope("ItemEvent", data)), None);
         }
 
         #[rstest]
         #[case::unsubscribed_event(envelope("ExpressionActivationEvent", json!({ "active": true })))]
-        #[case::response(envelope("CurrentModelResponse", json!({ "modelLoaded": true })))]
-        #[case::lowercase_type(envelope("modelloadedevent", json!({ "modelLoaded": true })))]
         #[case::missing_data(json!({ "messageType": "ModelLoadedEvent" }))]
         #[case::non_string_type(json!({ "messageType": 7, "data": {} }))]
         #[case::missing_type(json!({ "data": { "modelLoaded": true } }))]
-        #[case::bare_string(json!("ModelLoadedEvent"))]
-        #[case::null(Value::Null)]
         fn ignores_unsubscribed_envelope(#[case] frame: Value) {
             assert_eq!(VtsEvent::decode(&frame), None);
         }

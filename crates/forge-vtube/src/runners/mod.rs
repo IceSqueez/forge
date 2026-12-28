@@ -532,56 +532,69 @@ mod tests {
     mod default_config {
         use super::*;
 
-        #[rstest]
-        #[case::expression_set(
+        #[test]
+        fn matches_stored_format_for_every_runner() {
+            let reg = registry();
+            let actual: BTreeMap<String, serde_json::Value> = reg
+                .all()
+                .map(|runner| {
+                    (
+                        runner.id().to_owned(),
+                        serde_json::to_value(runner.default_config()).unwrap(),
+                    )
+                })
+                .collect();
+            let expected: BTreeMap<String, serde_json::Value> = [
+                (
             "vtube.expression.set",
             r#"{"active":{"type":"bool","value":true},"expression_file":{"type":"string","value":""}}"#
-        )]
-        #[case::hotkey_trigger(
+        ),
+                (
             "vtube.hotkey.trigger",
             r#"{"hotkey_id":{"type":"string","value":""}}"#
-        )]
-        #[case::item_load(
+        ),
+                (
             "vtube.item.load",
             r#"{"file_name":{"type":"string","value":""},"unload_on_disconnect":{"type":"bool","value":true}}"#
-        )]
-        #[case::item_move(
+        ),
+                (
             "vtube.item.move",
             r#"{"fade_mode":{"type":"string","value":"linear"},"item_instance_id":{"type":"string","value":""}}"#
-        )]
-        #[case::item_pin(
+        ),
+                (
             "vtube.item.pin",
             r#"{"angle_relative_to":{"type":"string","value":"RelativeToModel"},"item_instance_id":{"type":"string","value":""},"pin":{"type":"bool","value":true},"size_relative_to":{"type":"string","value":"RelativeToWorld"},"vertex_pin_type":{"type":"string","value":"Center"}}"#
-        )]
-        #[case::item_throw("vtube.item.throw", r#"{"file_name":{"type":"string","value":""}}"#)]
-        #[case::item_unload_all("vtube.item.unload_all", r#"{}"#)]
-        #[case::lookup_current_model("vtube.lookup.current_model", r#"{}"#)]
-        #[case::lookup_expressions("vtube.lookup.expressions", r#"{}"#)]
-        #[case::lookup_hotkeys("vtube.lookup.hotkeys", r#"{}"#)]
-        #[case::lookup_items("vtube.lookup.items", r#"{}"#)]
-        #[case::lookup_parameters("vtube.lookup.parameters", r#"{}"#)]
-        #[case::model_load("vtube.model.load", r#"{"model_id":{"type":"string","value":""}}"#)]
-        #[case::model_move("vtube.model.move", r#"{}"#)]
-        #[case::model_set_physics(
+        ),
+                ("vtube.item.throw", r#"{"file_name":{"type":"string","value":""}}"#),
+                ("vtube.item.unload_all", r#"{}"#),
+                ("vtube.lookup.current_model", r#"{}"#),
+                ("vtube.lookup.expressions", r#"{}"#),
+                ("vtube.lookup.hotkeys", r#"{}"#),
+                ("vtube.lookup.items", r#"{}"#),
+                ("vtube.lookup.parameters", r#"{}"#),
+                ("vtube.model.load", r#"{"model_id":{"type":"string","value":""}}"#),
+                ("vtube.model.move", r#"{}"#),
+                (
             "vtube.model.set_physics",
             r#"{"enabled":{"type":"bool","value":true}}"#
-        )]
-        #[case::model_tint(
+        ),
+                (
             "vtube.model.tint",
             r#"{"color_a":{"type":"int","value":255},"color_b":{"type":"int","value":255},"color_g":{"type":"int","value":255},"color_r":{"type":"int","value":255}}"#
-        )]
-        #[case::param_set(
+        ),
+                (
             "vtube.param.set",
             r#"{"hold_secs":{"type":"float","value":0.0},"param_id":{"type":"string","value":""},"value":{"type":"float","value":0.0}}"#
-        )]
-        #[case::expressions_reset("vtube.expressions.reset", r#"{}"#)]
-        fn matches_stored_format(#[case] kind_id: &str, #[case] stored: &str) {
-            let reg = registry();
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
-            assert_eq!(
-                serde_json::to_value(reg.get(kind_id).unwrap().default_config()).unwrap(),
-                expected
-            );
+        ),
+                ("vtube.expressions.reset", r#"{}"#),
+            ]
+            .into_iter()
+            .map(|(kind_id, stored): (&str, &str)| {
+                (kind_id.to_owned(), serde_json::from_str(stored).unwrap())
+            })
+            .collect();
+
+            assert_eq!(actual, expected);
         }
 
         #[test]

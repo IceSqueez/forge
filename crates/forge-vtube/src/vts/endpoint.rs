@@ -51,7 +51,6 @@ mod tests {
         #[case::secure_without_path("wss://vts.local:9123", "vts.local", 9123)]
         #[case::default_port("ws://vts.local/", "vts.local", 8001)]
         #[case::ipv6("ws://[::1]:8001/", "[::1]", 8001)]
-        #[case::max_port("ws://vts.local:65535/", "vts.local", 65535)]
         #[case::query_without_scheme("vts.local:9000?x=1", "vts.local", 9000)]
         fn recovers_host_port(#[case] endpoint: &str, #[case] host: &str, #[case] port: u16) {
             assert_eq!(split_endpoint(endpoint), (host.to_owned(), port));

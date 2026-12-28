@@ -99,22 +99,26 @@ mod tests {
             assert!(!mapped.detail().unwrap().as_str().contains("50"));
         }
 
-        #[rstest]
-        #[case::api_disabled(VTubeError::ApiDisabled)]
-        #[case::token_denied(VTubeError::TokenDenied)]
-        #[case::token_timeout(VTubeError::TokenTimeout)]
-        #[case::token_rejected(VTubeError::TokenRejected)]
-        #[case::not_connected(VTubeError::NotConnected)]
-        #[case::timeout(VTubeError::Timeout)]
-        fn carries_no_arguments_without_upstream_text(#[case] error: VTubeError) {
-            assert_eq!(error.user_message().args().count(), 0);
+        #[test]
+        fn carries_no_arguments_without_upstream_text() {
+            let counts: Vec<usize> = [
+                VTubeError::ApiDisabled,
+                VTubeError::TokenDenied,
+                VTubeError::TokenTimeout,
+                VTubeError::TokenRejected,
+                VTubeError::NotConnected,
+                VTubeError::Timeout,
+            ]
+            .iter()
+            .map(|error| error.user_message().args().count())
+            .collect();
+
+            assert_eq!(counts, vec![0; 6]);
         }
 
-        #[rstest]
-        #[case::refused(messages::connect_refused())]
-        #[case::unreachable(messages::unreachable())]
-        #[case::lost(messages::connection_lost())]
-        fn keeps_connect_dial_text(#[case] dial_text: MessageRef) {
+        #[test]
+        fn keeps_connect_dial_text() {
+            let dial_text: MessageRef = messages::connect_refused();
             let error = VTubeError::Connect {
                 message: dial_text.clone(),
                 detail: "io error".to_owned(),

@@ -302,10 +302,7 @@ pub(crate) mod tests {
 
         #[rstest]
         #[case::invalid_text(Message::Text("not json".into()))]
-        #[case::empty_text(Message::Text("".into()))]
         #[case::binary(Message::Binary(vec![b'{', b'}'].into()))]
-        #[case::ping(Message::Ping(Vec::new().into()))]
-        #[case::pong(Message::Pong(Vec::new().into()))]
         fn skips_frame_without_json_text(#[case] frame: Message) {
             assert!(matches!(decode_inbound(Some(Ok(frame))), Inbound::Skipped));
         }

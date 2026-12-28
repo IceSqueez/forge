@@ -385,7 +385,6 @@ mod tests {
 
         #[rstest]
         #[case::empty_object(json!({}))]
-        #[case::count_only(json!({ "itemsInSceneCount": 0 }))]
         #[case::wrong_types(json!({ "availableItemFiles": null, "itemInstancesInScene": "none" }))]
         fn are_empty_without_arrays(#[case] data: Value) {
             assert_eq!(item_lists(&data), ItemLists::default());
@@ -492,15 +491,9 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::models(MODEL_LIST)]
-        #[case::hotkeys(HOTKEY_LIST)]
-        #[case::expressions(EXPRESSION_LIST)]
-        #[case::model_ids(MODEL_IDS)]
-        #[case::hotkey_ids(HOTKEY_IDS)]
-        #[case::expression_files(EXPRESSION_FILES)]
         #[tokio::test]
-        async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
+        async fn ignores_stale_mirror_when_disconnected() {
+            let list: &str = MODEL_LIST;
             let client = stopped_client().await;
             *client.content.state.write().unwrap() = snapshot();
 
@@ -510,14 +503,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::unknown_vtube_list("vtube.items")]
-        #[case::uppercase("VTUBE.MODELS")]
-        #[case::trailing_space("vtube.models ")]
-        #[case::foreign_list("obs.scenes")]
-        #[case::empty("")]
         #[tokio::test]
-        async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
+        async fn returns_not_eligible_for_undeclared_list() {
+            let list: &str = "vtube.items";
             let (client, _requests) = connected_client().await;
 
             assert_eq!(

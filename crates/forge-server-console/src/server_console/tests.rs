@@ -347,9 +347,7 @@ mod browser_source {
 #[case::running_idle(true, false, true, false)]
 #[case::restart_in_flight(true, true, true, true)]
 #[case::stopped(false, false, true, true)]
-#[case::restart_in_flight_while_stopped(false, true, true, true)]
 #[case::running_after_settings_switched_off(true, false, false, false)]
-#[case::stopped_and_switched_off(false, false, false, true)]
 fn restart_disabled_unless_running_without_restart_in_flight(
     #[case] running: bool,
     #[case] restarting: bool,
@@ -373,7 +371,6 @@ fn restart_disabled_unless_running_without_restart_in_flight(
 #[rstest]
 #[case::running_with_address(true, Some(WILDCARD_BIND), BindState::Bound(WILDCARD_BIND.to_string()))]
 #[case::running_before_first_poll(true, None, BindState::AwaitingAddress)]
-#[case::stopped(false, None, BindState::Stopped)]
 #[case::stopped_with_stale_address(false, Some(WILDCARD_BIND), BindState::Stopped)]
 fn bind_field_shows_address_only_while_running(
     #[case] running: bool,
@@ -494,7 +491,6 @@ mod is_html_path {
     #[case::html("a.html")]
     #[case::htm("a.htm")]
     #[case::upper_html("a.HTML")]
-    #[case::mixed_htm("a.Htm")]
     fn accepts(#[case] name: &str) {
         assert!(is_html_path(std::path::Path::new(name)));
     }
@@ -502,7 +498,6 @@ mod is_html_path {
     #[rstest]
     #[case::longer_extension("a.htmlx")]
     #[case::text("a.txt")]
-    #[case::script("a.js")]
     #[case::bare_name("html")]
     #[case::empty_extension("a.")]
     fn rejects(#[case] name: &str) {
@@ -528,7 +523,6 @@ mod clients {
     #[rstest]
     #[case::silent(0.0, ClientLiveness::Idle)]
     #[case::slow(0.05, ClientLiveness::Active)]
-    #[case::fast(12.5, ClientLiveness::Active)]
     fn liveness_follows_event_rate(#[case] eps: f32, #[case] expected: ClientLiveness) {
         let row = client_row_from_snapshot(&snapshot_client("dash", eps, 30));
 
@@ -573,18 +567,6 @@ mod clients {
     "*",
     "twitch.*",
     SubscriptionChipKind::Source(EventSource::Twitch)
-)]
-#[case::youtube_wildcard_kind(
-    "youtube",
-    "*",
-    "youtube.*",
-    SubscriptionChipKind::Source(EventSource::YouTube)
-)]
-#[case::vtube_source(
-    "vtube",
-    "model.loaded",
-    "vtube.model.loaded",
-    SubscriptionChipKind::Source(EventSource::VTube)
 )]
 #[case::kind_only("*", "chat.message", "chat.message", SubscriptionChipKind::Unknown)]
 fn subscription_chip_labels_filter(

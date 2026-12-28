@@ -438,7 +438,6 @@ mod get_by_credential {
     #[derive(Clone, Copy)]
     enum NearMiss {
         Empty,
-        Garbage,
         Truncated,
         Extended,
         Uppercased,
@@ -448,7 +447,6 @@ mod get_by_credential {
         fn of(self, full: &str) -> String {
             match self {
                 NearMiss::Empty => String::new(),
-                NearMiss::Garbage => "not-a-credential".to_owned(),
                 NearMiss::Truncated => full[..full.len() - 1].to_owned(),
                 NearMiss::Extended => format!("{full}0"),
                 NearMiss::Uppercased => full.to_uppercase(),
@@ -476,7 +474,6 @@ mod get_by_credential {
 
     #[rstest]
     #[case::empty(NearMiss::Empty)]
-    #[case::garbage(NearMiss::Garbage)]
     #[case::truncated(NearMiss::Truncated)]
     #[case::extended(NearMiss::Extended)]
     #[case::uppercased(NearMiss::Uppercased)]

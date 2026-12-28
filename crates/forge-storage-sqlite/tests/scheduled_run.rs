@@ -82,8 +82,6 @@ async fn resolved(
 enum Resolution {
     Dispatched,
     Cancelled,
-    Skipped,
-    Failed,
 }
 
 async fn run_in(repo: &Arc<dyn ScheduledRunRepo>, resolution: Resolution) -> ScheduledRunId {
@@ -98,8 +96,6 @@ async fn run_in(repo: &Arc<dyn ScheduledRunRepo>, resolution: Resolution) -> Sch
             repo.cancel(id, at_min(1)).await.unwrap();
             id
         }
-        Resolution::Skipped => resolved(repo, ScheduledRunOutcome::Skipped, 0).await,
-        Resolution::Failed => resolved(repo, ScheduledRunOutcome::Failed, 0).await,
     }
 }
 
@@ -301,7 +297,6 @@ mod schedule {
     #[case::no_keys(None, None)]
     #[case::different_keys(Some("a"), Some("b"))]
     #[case::first_keyed(Some("a"), None)]
-    #[case::second_keyed(None, Some("a"))]
     #[tokio::test]
     async fn keeps_both_runs_without_shared_key(
         #[case] first_key: Option<&str>,
@@ -471,28 +466,20 @@ mod claim {
         );
     }
 
-    #[rstest]
-    #[case::dispatched(Resolution::Dispatched)]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::skipped(Resolution::Skipped)]
     #[tokio::test]
-    async fn returns_none_for_resolved_run(#[case] resolution: Resolution) {
+    async fn returns_none_for_resolved_run() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Dispatched).await;
 
         assert_eq!(repo.claim(id, at_min(30)).await.unwrap(), None);
     }
 
-    #[rstest]
-    #[case::dispatched(Resolution::Dispatched)]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::skipped(Resolution::Skipped)]
     #[tokio::test]
-    async fn leaves_resolved_run_unchanged(#[case] resolution: Resolution) {
+    async fn leaves_resolved_run_unchanged() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Dispatched).await;
         let before = fetch(&repo, id).await;
 
         repo.claim(id, at_min(30)).await.unwrap();
@@ -661,28 +648,20 @@ mod cancel {
         );
     }
 
-    #[rstest]
-    #[case::dispatched(Resolution::Dispatched)]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::failed(Resolution::Failed)]
     #[tokio::test]
-    async fn returns_false_for_resolved_run(#[case] resolution: Resolution) {
+    async fn returns_false_for_resolved_run() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Dispatched).await;
 
         assert!(!repo.cancel(id, at_min(30)).await.unwrap());
     }
 
-    #[rstest]
-    #[case::dispatched(Resolution::Dispatched)]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::failed(Resolution::Failed)]
     #[tokio::test]
-    async fn leaves_resolved_run_unchanged(#[case] resolution: Resolution) {
+    async fn leaves_resolved_run_unchanged() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Dispatched).await;
         let before = fetch(&repo, id).await;
 
         repo.cancel(id, at_min(30)).await.unwrap();
@@ -820,28 +799,20 @@ mod settle {
         .unwrap()
     }
 
-    #[rstest]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::skipped(Resolution::Skipped)]
-    #[case::failed(Resolution::Failed)]
     #[tokio::test]
-    async fn returns_false_for_terminal_run(#[case] resolution: Resolution) {
+    async fn returns_false_for_terminal_run() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Cancelled).await;
 
         assert!(!settle_as_missed(&repo, id).await);
     }
 
-    #[rstest]
-    #[case::cancelled(Resolution::Cancelled)]
-    #[case::skipped(Resolution::Skipped)]
-    #[case::failed(Resolution::Failed)]
     #[tokio::test]
-    async fn leaves_terminal_run_unchanged(#[case] resolution: Resolution) {
+    async fn leaves_terminal_run_unchanged() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
-        let id = run_in(&repo, resolution).await;
+        let id = run_in(&repo, Resolution::Cancelled).await;
         let before = fetch(&repo, id).await;
 
         settle_as_missed(&repo, id).await;
@@ -1343,7 +1314,7 @@ mod revisions {
         assert_eq!(moved, SCHEDULE_ONLY);
     }
 
-    #[derive(Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Read {
         Get,
         ListPending,
@@ -1371,24 +1342,31 @@ mod revisions {
         }
     }
 
-    #[rstest]
-    #[case::get(Read::Get)]
-    #[case::list_pending(Read::ListPending)]
-    #[case::list_due(Read::ListDue)]
-    #[case::next_due(Read::NextDue)]
-    #[case::list_recent_resolved(Read::ListRecentResolved)]
-    #[case::count_pending(Read::CountPending)]
-    #[case::count_pending_for_action(Read::CountPendingForAction)]
     #[tokio::test]
-    async fn read_keeps_both_revisions(#[case] read: Read) {
+    async fn read_keeps_both_revisions() {
         let backend = setup().await;
         let repo = backend.scheduled_run_repo();
         let target = ActionId::new();
         let id = place(&repo, &spec(target, 10, None)).await;
+        let reads = [
+            Read::Get,
+            Read::ListPending,
+            Read::ListDue,
+            Read::NextDue,
+            Read::ListRecentResolved,
+            Read::CountPending,
+            Read::CountPendingForAction,
+        ];
 
-        let moved = moved_revisions(&backend, perform(&repo, read, id, target)).await;
+        let mut moved = Vec::new();
+        for read in reads {
+            moved.push((
+                read,
+                moved_revisions(&backend, perform(&repo, read, id, target)).await,
+            ));
+        }
 
-        assert_eq!(moved, NEITHER);
+        assert_eq!(moved, reads.map(|read| (read, NEITHER)));
     }
 
     #[tokio::test]

@@ -117,24 +117,27 @@ mod save {
         );
     }
 
-    #[rstest]
-    #[case::everyone(PermissionRung::Everyone)]
-    #[case::subscriber(PermissionRung::Subscriber)]
-    #[case::vip(PermissionRung::Vip)]
-    #[case::moderator(PermissionRung::Moderator)]
-    #[case::broadcaster(PermissionRung::Broadcaster)]
     #[tokio::test]
-    async fn round_trips_permission_rung(#[case] rung: PermissionRung) {
+    async fn round_trips_permission_rung() {
         let backend = setup().await;
-        let instance = TriggerInstance {
-            permission_rung: rung,
-            ..trigger_instance("twitch.chat.command", "Gated", true)
-        };
+        let rungs = [
+            PermissionRung::Everyone,
+            PermissionRung::Subscriber,
+            PermissionRung::Vip,
+            PermissionRung::Moderator,
+            PermissionRung::Broadcaster,
+        ];
 
-        assert_eq!(
-            saved_round_trip(&backend, &instance).await.permission_rung,
-            rung
-        );
+        let mut stored = Vec::new();
+        for rung in rungs {
+            let instance = TriggerInstance {
+                permission_rung: rung,
+                ..trigger_instance("twitch.chat.command", "Gated", true)
+            };
+            stored.push(saved_round_trip(&backend, &instance).await.permission_rung);
+        }
+
+        assert_eq!(stored, rungs);
     }
 }
 

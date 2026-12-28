@@ -16,7 +16,7 @@ enum Prior {
     Restored,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LiveRead {
     Get,
     ListAll,
@@ -134,17 +134,31 @@ mod archive {
         );
     }
 
-    #[rstest]
-    #[case::get(LiveRead::Get)]
-    #[case::list_all(LiveRead::ListAll)]
-    #[case::list_user_defined(LiveRead::ListUserDefined)]
-    #[case::list_for_action(LiveRead::ListForAction)]
     #[tokio::test]
-    async fn hides_instance_from(#[case] read: LiveRead) {
+    async fn hides_instance_from() {
         let backend = setup().await;
         let (action_id, id) = linked_instance_in(&backend, Prior::Archived).await;
 
-        assert!(!visible_in(&backend, read, action_id, id).await);
+        let mut seen = Vec::new();
+        for read in [
+            LiveRead::Get,
+            LiveRead::ListAll,
+            LiveRead::ListUserDefined,
+            LiveRead::ListForAction,
+        ] {
+            seen.push((read, visible_in(&backend, read, action_id, id).await));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                LiveRead::Get,
+                LiveRead::ListAll,
+                LiveRead::ListUserDefined,
+                LiveRead::ListForAction
+            ]
+            .map(|read| (read, false))
+        );
     }
 
     #[tokio::test]
@@ -179,17 +193,31 @@ mod restore {
         );
     }
 
-    #[rstest]
-    #[case::get(LiveRead::Get)]
-    #[case::list_all(LiveRead::ListAll)]
-    #[case::list_user_defined(LiveRead::ListUserDefined)]
-    #[case::list_for_action(LiveRead::ListForAction)]
     #[tokio::test]
-    async fn shows_instance_in(#[case] read: LiveRead) {
+    async fn shows_instance_in() {
         let backend = setup().await;
         let (action_id, id) = linked_instance_in(&backend, Prior::Restored).await;
 
-        assert!(visible_in(&backend, read, action_id, id).await);
+        let mut seen = Vec::new();
+        for read in [
+            LiveRead::Get,
+            LiveRead::ListAll,
+            LiveRead::ListUserDefined,
+            LiveRead::ListForAction,
+        ] {
+            seen.push((read, visible_in(&backend, read, action_id, id).await));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                LiveRead::Get,
+                LiveRead::ListAll,
+                LiveRead::ListUserDefined,
+                LiveRead::ListForAction
+            ]
+            .map(|read| (read, true))
+        );
     }
 
     #[tokio::test]

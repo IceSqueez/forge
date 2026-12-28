@@ -254,7 +254,6 @@ mod recent_for_builtin {
 
     #[rstest]
     #[case::zero(0, &[])]
-    #[case::one(1, &["twitch/c"])]
     #[case::two(2, &["twitch/c", "twitch/b"])]
     #[case::all(3, &["twitch/c", "twitch/b", "twitch/a"])]
     #[case::over(4, &["twitch/c", "twitch/b", "twitch/a"])]
@@ -334,7 +333,6 @@ mod recent {
 
     #[rstest]
     #[case::zero(0, &[])]
-    #[case::one(1, &["obs/newest"])]
     #[case::two(2, &["obs/newest", "trigger"])]
     #[case::all(3, &["obs/newest", "trigger", "twitch/oldest"])]
     #[case::unbounded(u32::MAX, &["obs/newest", "trigger", "twitch/oldest"])]

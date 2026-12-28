@@ -380,118 +380,96 @@ pub(crate) mod tests {
 
         use super::*;
 
-        #[rstest]
-        #[case::chat_history(PlatformStore::ChatHistory)]
-        #[case::viewers(PlatformStore::Viewers)]
-        #[case::ban_ledger(PlatformStore::BanLedger)]
-        #[case::latest_values(PlatformStore::LatestValues)]
-        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
-        #[case::event_log(PlatformStore::EventLog)]
-        #[case::action_history(PlatformStore::ActionHistory)]
-        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
-        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
-        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
         #[tokio::test]
-        async fn drops_row_aged_past_window_despite_recent_other_times(
-            #[case] store: PlatformStore,
-        ) {
-            let fx = fixture().await;
-            fx.insert(
-                store,
-                "stale",
-                Rows {
-                    other_times_at: now(),
-                    ..Rows::aged_at(cutoff() - ONE_MS)
-                },
-            )
-            .await;
+        async fn drops_row_aged_past_window_despite_recent_other_times() {
+            let mut remaining = Vec::new();
+            for store in PlatformStore::ALL {
+                let fx = fixture().await;
+                fx.insert(
+                    store,
+                    "stale",
+                    Rows {
+                        other_times_at: now(),
+                        ..Rows::aged_at(cutoff() - ONE_MS)
+                    },
+                )
+                .await;
 
-            fx.prune(store).await;
+                fx.prune(store).await;
 
-            assert_eq!(fx.count(store).await, 0);
+                remaining.push((store, fx.count(store).await));
+            }
+
+            assert_eq!(remaining, PlatformStore::ALL.map(|store| (store, 0)));
         }
 
-        #[rstest]
-        #[case::chat_history(PlatformStore::ChatHistory)]
-        #[case::viewers(PlatformStore::Viewers)]
-        #[case::ban_ledger(PlatformStore::BanLedger)]
-        #[case::latest_values(PlatformStore::LatestValues)]
-        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
-        #[case::event_log(PlatformStore::EventLog)]
-        #[case::action_history(PlatformStore::ActionHistory)]
-        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
-        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
-        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
         #[tokio::test]
-        async fn keeps_recent_row_despite_old_other_times(#[case] store: PlatformStore) {
-            let fx = fixture().await;
-            fx.insert(
-                store,
-                "recent",
-                Rows {
-                    other_times_at: cutoff() - Duration::days(1),
-                    ..Rows::aged_at(now())
-                },
-            )
-            .await;
+        async fn keeps_recent_row_despite_old_other_times() {
+            let mut remaining = Vec::new();
+            for store in PlatformStore::ALL {
+                let fx = fixture().await;
+                fx.insert(
+                    store,
+                    "recent",
+                    Rows {
+                        other_times_at: cutoff() - Duration::days(1),
+                        ..Rows::aged_at(now())
+                    },
+                )
+                .await;
 
-            fx.prune(store).await;
+                fx.prune(store).await;
 
-            assert_eq!(fx.count(store).await, 1);
+                remaining.push((store, fx.count(store).await));
+            }
+
+            assert_eq!(remaining, PlatformStore::ALL.map(|store| (store, 1)));
         }
 
-        #[rstest]
-        #[case::chat_history(PlatformStore::ChatHistory)]
-        #[case::viewers(PlatformStore::Viewers)]
-        #[case::ban_ledger(PlatformStore::BanLedger)]
-        #[case::latest_values(PlatformStore::LatestValues)]
-        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
-        #[case::event_log(PlatformStore::EventLog)]
-        #[case::action_history(PlatformStore::ActionHistory)]
-        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
-        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
-        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
         #[tokio::test]
-        async fn keeps_row_aged_at_cutoff(#[case] store: PlatformStore) {
-            let fx = fixture().await;
-            fx.insert(store, "at", Rows::aged_at(cutoff())).await;
+        async fn keeps_row_aged_at_cutoff() {
+            let mut remaining = Vec::new();
+            for store in PlatformStore::ALL {
+                let fx = fixture().await;
+                fx.insert(store, "at", Rows::aged_at(cutoff())).await;
 
-            fx.prune(store).await;
+                fx.prune(store).await;
 
-            assert_eq!(fx.count(store).await, 1);
+                remaining.push((store, fx.count(store).await));
+            }
+
+            assert_eq!(remaining, PlatformStore::ALL.map(|store| (store, 1)));
         }
 
-        #[rstest]
-        #[case::chat_history(PlatformStore::ChatHistory)]
-        #[case::viewers(PlatformStore::Viewers)]
-        #[case::ban_ledger(PlatformStore::BanLedger)]
-        #[case::latest_values(PlatformStore::LatestValues)]
-        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
-        #[case::event_log(PlatformStore::EventLog)]
-        #[case::action_history(PlatformStore::ActionHistory)]
-        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
-        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
-        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
         #[tokio::test]
-        async fn removes_at_most_row_budget_per_chunk(#[case] store: PlatformStore) {
-            let fx = fixture().await;
-            fx.insert(
-                store,
-                "stale",
-                Rows {
-                    count: i64::from(CHUNK_ROWS) + 1,
-                    ..Rows::aged_at(cutoff() - ONE_MS)
-                },
-            )
-            .await;
+        async fn removes_at_most_row_budget_per_chunk() {
+            let mut chunks = Vec::new();
+            for store in PlatformStore::ALL {
+                let fx = fixture().await;
+                fx.insert(
+                    store,
+                    "stale",
+                    Rows {
+                        count: i64::from(CHUNK_ROWS) + 1,
+                        ..Rows::aged_at(cutoff() - ONE_MS)
+                    },
+                )
+                .await;
 
-            let chunks = [
-                fx.prune(store).await,
-                fx.prune(store).await,
-                fx.prune(store).await,
-            ];
+                chunks.push((
+                    store,
+                    [
+                        fx.prune(store).await,
+                        fx.prune(store).await,
+                        fx.prune(store).await,
+                    ],
+                ));
+            }
 
-            assert_eq!(chunks, [u64::from(CHUNK_ROWS), 1, 0]);
+            assert_eq!(
+                chunks,
+                PlatformStore::ALL.map(|store| (store, [u64::from(CHUNK_ROWS), 1, 0]))
+            );
         }
 
         #[rstest]

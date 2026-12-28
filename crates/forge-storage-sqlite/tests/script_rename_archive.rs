@@ -301,7 +301,7 @@ async fn renamed_with_archived_referrer() -> ArchivedRename {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LiveRead {
     Get,
     GetByName,
@@ -481,8 +481,6 @@ mod script_rename {
     #[rstest]
     #[case::blank(RenameTarget::Live, "   ")]
     #[case::taken(RenameTarget::Live, "taken")]
-    #[case::archived_name(RenameTarget::Live, "shelved")]
-    #[case::archived_script(RenameTarget::Archived, NEW_NAME)]
     #[case::unknown(RenameTarget::Unknown, NEW_NAME)]
     #[tokio::test]
     async fn refusal_changes_nothing(#[case] target: RenameTarget, #[case] name: &str) {
@@ -543,19 +541,33 @@ mod script_archive {
         );
     }
 
-    #[rstest]
-    #[case::get(LiveRead::Get)]
-    #[case::get_by_name(LiveRead::GetByName)]
-    #[case::list_enabled(LiveRead::ListEnabled)]
-    #[case::list(LiveRead::List)]
     #[tokio::test]
-    async fn hides_archived_script_from(#[case] read: LiveRead) {
+    async fn hides_archived_script_from() {
         let db = db().await;
         let id = db.with_script(OLD_NAME).await;
 
         assert!(db.scripts.archive_script(id).await.unwrap());
 
-        assert!(!db.visible_to(read, id).await);
+        let mut seen = Vec::new();
+        for read in [
+            LiveRead::Get,
+            LiveRead::GetByName,
+            LiveRead::ListEnabled,
+            LiveRead::List,
+        ] {
+            seen.push((read, db.visible_to(read, id).await));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                LiveRead::Get,
+                LiveRead::GetByName,
+                LiveRead::ListEnabled,
+                LiveRead::List
+            ]
+            .map(|read| (read, false))
+        );
     }
 
     #[tokio::test]

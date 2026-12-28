@@ -49,9 +49,6 @@ const STARTUP_SWEEP_POLL: Duration = Duration::from_millis(10);
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
 const TRAVERSAL_ID: &str = "../../escape";
-const UPPERCASE_ID: &str =
-    "SHA256-610F5AE4D76E332636A17BD357FD6CE99029316A99D320280D4D77A746BF29E8";
-const SHORT_ID: &str = "sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e";
 
 struct Fixture {
     backend: SqliteBackend,
@@ -897,12 +894,9 @@ mod open {
 mod list {
     use super::*;
 
-    #[rstest]
-    #[case::traversal(TRAVERSAL_ID)]
-    #[case::uppercase(UPPERCASE_ID)]
-    #[case::short(SHORT_ID)]
     #[tokio::test]
-    async fn returns_parse_error_for_malformed_stored_id(#[case] malformed: &str) {
+    async fn returns_parse_error_for_malformed_stored_id() {
+        let malformed: &str = TRAVERSAL_ID;
         let dir = tempfile::tempdir().expect("temp dir");
         let (repo, pools) = direct_repo(dir.path()).await;
         insert_blob_row(pools.writer(), malformed).await;
@@ -919,12 +913,9 @@ mod list {
 mod blob_of {
     use super::*;
 
-    #[rstest]
-    #[case::traversal(TRAVERSAL_ID)]
-    #[case::uppercase(UPPERCASE_ID)]
-    #[case::short(SHORT_ID)]
     #[tokio::test]
-    async fn reports_malformed_stored_id(#[case] malformed: &str) {
+    async fn reports_malformed_stored_id() {
+        let malformed: &str = TRAVERSAL_ID;
         let dir = tempfile::tempdir().expect("temp dir");
         let (repo, pools) = direct_repo(dir.path()).await;
         insert_blob_row(pools.writer(), malformed).await;

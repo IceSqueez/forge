@@ -6,7 +6,6 @@ use std::sync::Arc;
 use forge_events::{Event, EventSeverity, EventSource};
 use forge_storage::{DataProvider, EventLogRepo};
 use forge_storage_sqlite::{MIGRATIONS, SqliteEventLogRepo, SqlitePools, apply_migrations};
-use rstest::rstest;
 
 const VERSION_BEFORE_SEVERITY: i64 = 89;
 const STORED_MILLIS: i64 = 1_700_000_000_000;
@@ -32,30 +31,37 @@ async fn insert_raw_row(pools: &SqlitePools, id: &str, millis: i64, severity: Op
         .expect("a raw event row");
 }
 
-#[rstest]
-#[case::neutral(EventSeverity::Neutral)]
-#[case::positive(EventSeverity::Positive)]
-#[case::warning(EventSeverity::Warning)]
-#[case::failure(EventSeverity::Failure)]
 #[tokio::test]
-async fn round_trips_severity(#[case] severity: EventSeverity) {
+async fn round_trips_severity() {
     let backend = common::setup().await;
-    let mut event = Event::new(EventSource::Obs, "scene.changed", serde_json::Value::Null);
-    event.severity = severity;
-    backend
-        .event_log_repo()
-        .insert_batch(&[Arc::new(event.clone())])
-        .await
-        .expect("insert");
+    let severities = [
+        EventSeverity::Neutral,
+        EventSeverity::Positive,
+        EventSeverity::Warning,
+        EventSeverity::Failure,
+    ];
 
-    let fetched = backend
-        .event_log_repo()
-        .get(event.id)
-        .await
-        .expect("get")
-        .expect("present");
+    let mut fetched = Vec::new();
+    for severity in severities {
+        let mut event = Event::new(EventSource::Obs, "scene.changed", serde_json::Value::Null);
+        event.severity = severity;
+        backend
+            .event_log_repo()
+            .insert_batch(&[Arc::new(event.clone())])
+            .await
+            .expect("insert");
+        fetched.push(
+            backend
+                .event_log_repo()
+                .get(event.id)
+                .await
+                .expect("get")
+                .expect("present")
+                .severity,
+        );
+    }
 
-    assert_eq!(fetched.severity, severity);
+    assert_eq!(fetched, severities);
 }
 
 #[tokio::test]

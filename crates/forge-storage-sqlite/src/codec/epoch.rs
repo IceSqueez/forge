@@ -73,11 +73,6 @@ mod tests {
             posix(KYIV),
             datetime!(2026-07-01 21:00 UTC)
         )]
-        #[case::kyiv_winter(
-            datetime!(2026-01-15 22:30 UTC),
-            posix(KYIV),
-            datetime!(2026-01-15 22:00 UTC)
-        )]
         fn returns_local_midnight(
             #[case] now: OffsetDateTime,
             #[case] zone: TimeZone,

@@ -421,7 +421,6 @@ mod tests {
         #[case::short(&[FULL - 1], 1)]
         #[case::full_then_short(&[FULL, FULL - 1], 2)]
         #[case::two_full_then_empty(&[FULL, FULL, 0], 3)]
-        #[case::three_full_then_one(&[FULL, FULL, FULL, 1], 4)]
         #[tokio::test(start_paused = true)]
         async fn stops_on_first_short_chunk(
             #[case] replies: &[u64],

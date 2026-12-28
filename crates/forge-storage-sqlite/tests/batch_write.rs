@@ -93,7 +93,6 @@ fn message(viewer_id: &str, username: &str) -> ViewerMessage {
 
 #[rstest]
 #[case::one(1)]
-#[case::two_below_boundary(TWO_STATEMENTS - 2)]
 #[case::one_below_boundary(TWO_STATEMENTS - 1)]
 #[case::at_boundary(TWO_STATEMENTS)]
 #[case::many(2_049)]

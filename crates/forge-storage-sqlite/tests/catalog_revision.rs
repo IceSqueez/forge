@@ -7,7 +7,6 @@ use forge_types::{
     Action, ActionId, PermissionRung, Queue, QueueId, ScriptContract, ScriptId, TriggerConfig,
     TriggerInstance, TriggerInstanceId,
 };
-use rstest::rstest;
 use time::OffsetDateTime;
 
 use crate::common;
@@ -200,37 +199,46 @@ async fn perform(
     }
 }
 
-#[rstest]
-#[case::queue_save(Write::QueueSave)]
-#[case::queue_delete_reassigning_actions(Write::QueueDeleteReassigningActions)]
-#[case::action_save(Write::ActionSave)]
-#[case::action_set_enabled(Write::ActionSetEnabled)]
-#[case::action_toggle_enabled(Write::ActionToggleEnabled)]
-#[case::action_duplicate(Write::ActionDuplicate)]
-#[case::action_archive(Write::ActionArchive)]
-#[case::action_restore(Write::ActionRestore)]
-#[case::instance_save(Write::InstanceSave)]
-#[case::instance_link(Write::InstanceLink)]
-#[case::instance_link_at_position(Write::InstanceLinkAtPosition)]
-#[case::instance_unlink(Write::InstanceUnlink)]
-#[case::instance_set_enabled(Write::InstanceSetEnabled)]
-#[case::instance_toggle_enabled(Write::InstanceToggleEnabled)]
-#[case::instance_apply_changes(Write::InstanceApplyChanges)]
-#[case::instance_archive(Write::InstanceArchive)]
-#[case::instance_restore(Write::InstanceRestore)]
-#[case::instance_delete(Write::InstanceDelete)]
-#[case::instance_upsert_default(Write::InstanceUpsertDefault)]
-#[case::script_rename_cascading(Write::ScriptRenameCascading)]
 #[tokio::test]
-async fn write_advances_revision(#[case] write: Write) {
-    let catalog = catalog().await;
-    let reassigned = prepare(&catalog, write).await;
-    let revision = catalog.backend.catalog_revision();
-    let before = revision.current();
+async fn write_advances_revision() {
+    let writes = [
+        Write::QueueSave,
+        Write::QueueDeleteReassigningActions,
+        Write::ActionSave,
+        Write::ActionSetEnabled,
+        Write::ActionToggleEnabled,
+        Write::ActionDuplicate,
+        Write::ActionArchive,
+        Write::ActionRestore,
+        Write::InstanceSave,
+        Write::InstanceLink,
+        Write::InstanceLinkAtPosition,
+        Write::InstanceUnlink,
+        Write::InstanceSetEnabled,
+        Write::InstanceToggleEnabled,
+        Write::InstanceApplyChanges,
+        Write::InstanceArchive,
+        Write::InstanceRestore,
+        Write::InstanceDelete,
+        Write::InstanceUpsertDefault,
+        Write::ScriptRenameCascading,
+    ];
 
-    perform(&catalog, write, reassigned).await.expect("write");
+    let mut kept_revision = Vec::new();
+    for write in writes {
+        let catalog = catalog().await;
+        let reassigned = prepare(&catalog, write).await;
+        let revision = catalog.backend.catalog_revision();
+        let before = revision.current();
 
-    assert!(revision.current() > before, "{write:?}");
+        perform(&catalog, write, reassigned).await.expect("write");
+
+        if revision.current() <= before {
+            kept_revision.push(format!("{write:?}"));
+        }
+    }
+
+    assert_eq!(kept_revision, Vec::<String>::new());
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -278,26 +286,35 @@ async fn read(catalog: &Catalog, read: Read) -> Result<(), StorageError> {
     }
 }
 
-#[rstest]
-#[case::action_record_executions(Read::ActionRecordExecutions)]
-#[case::action_prune_executions_before(Read::ActionPruneExecutionsBefore)]
-#[case::action_list(Read::ActionList)]
-#[case::action_get(Read::ActionGet)]
-#[case::action_telemetry(Read::ActionTelemetry)]
-#[case::instance_list_all(Read::InstanceListAll)]
-#[case::instance_list_for_action(Read::InstanceListForAction)]
-#[case::instance_actions_using(Read::InstanceActionsUsing)]
-#[case::queue_list(Read::QueueList)]
-#[case::queue_get_by_name(Read::QueueGetByName)]
 #[tokio::test]
-async fn read_or_telemetry_write_keeps_revision(#[case] operation: Read) {
-    let catalog = catalog().await;
-    let revision = catalog.backend.catalog_revision();
-    let before = revision.current();
+async fn read_or_telemetry_write_keeps_revision() {
+    let operations = [
+        Read::ActionRecordExecutions,
+        Read::ActionPruneExecutionsBefore,
+        Read::ActionList,
+        Read::ActionGet,
+        Read::ActionTelemetry,
+        Read::InstanceListAll,
+        Read::InstanceListForAction,
+        Read::InstanceActionsUsing,
+        Read::QueueList,
+        Read::QueueGetByName,
+    ];
 
-    read(&catalog, operation).await.expect("read");
+    let mut advanced_revision = Vec::new();
+    for operation in operations {
+        let catalog = catalog().await;
+        let revision = catalog.backend.catalog_revision();
+        let before = revision.current();
 
-    assert_eq!(revision.current(), before, "{operation:?}");
+        read(&catalog, operation).await.expect("read");
+
+        if revision.current() != before {
+            advanced_revision.push(format!("{operation:?}"));
+        }
+    }
+
+    assert_eq!(advanced_revision, Vec::<String>::new());
 }
 
 #[tokio::test]

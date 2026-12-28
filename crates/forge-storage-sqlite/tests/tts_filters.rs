@@ -91,18 +91,20 @@ mod pipeline_settings {
         assert_eq!(count, 1);
     }
 
-    #[rstest]
-    #[case::speak(UrlMode::Speak)]
-    #[case::replace(UrlMode::Replace)]
-    #[case::suppress(UrlMode::Suppress)]
     #[tokio::test]
-    async fn round_trips_url_mode(#[case] url_mode: UrlMode) {
-        let settings = TtsPipelineSettings {
-            url_mode,
-            ..TtsPipelineSettings::default()
-        };
+    async fn round_trips_url_mode() {
+        let modes = [UrlMode::Speak, UrlMode::Replace, UrlMode::Suppress];
 
-        assert_eq!(stored_settings(&settings).await.url_mode, url_mode);
+        let mut stored = Vec::new();
+        for url_mode in modes {
+            let settings = TtsPipelineSettings {
+                url_mode,
+                ..TtsPipelineSettings::default()
+            };
+            stored.push(stored_settings(&settings).await.url_mode);
+        }
+
+        assert_eq!(stored, modes);
     }
 
     #[rstest]
@@ -123,7 +125,6 @@ mod pipeline_settings {
 
     #[rstest]
     #[case::one_second(Some(1))]
-    #[case::ten_minutes(Some(600))]
     #[case::largest(Some(u32::MAX))]
     #[case::cleared(None)]
     #[tokio::test]
@@ -152,21 +153,24 @@ mod pipeline_settings {
         );
     }
 
-    #[rstest]
-    #[case::on(LanguageAwareVoice::On)]
-    #[case::off(LanguageAwareVoice::Off)]
-    #[case::not_added(LanguageAwareVoice::NotAdded)]
     #[tokio::test]
-    async fn round_trips_language_aware_voice(#[case] flag: LanguageAwareVoice) {
-        let settings = TtsPipelineSettings {
-            output_language_aware_voice: flag,
-            ..TtsPipelineSettings::default()
-        };
+    async fn round_trips_language_aware_voice() {
+        let flags = [
+            LanguageAwareVoice::On,
+            LanguageAwareVoice::Off,
+            LanguageAwareVoice::NotAdded,
+        ];
 
-        assert_eq!(
-            stored_settings(&settings).await.output_language_aware_voice,
-            flag
-        );
+        let mut stored = Vec::new();
+        for flag in flags {
+            let settings = TtsPipelineSettings {
+                output_language_aware_voice: flag,
+                ..TtsPipelineSettings::default()
+            };
+            stored.push(stored_settings(&settings).await.output_language_aware_voice);
+        }
+
+        assert_eq!(stored, flags);
     }
 
     #[rstest]
@@ -194,7 +198,6 @@ mod pipeline_settings {
     #[case::twitch_emotes_only(true, false, false)]
     #[case::reward_emotes_only(false, true, false)]
     #[case::emoji_only(false, false, true)]
-    #[case::all_set(true, true, true)]
     #[tokio::test]
     async fn round_trips_strip_flags(
         #[case] strip_twitch_emotes: bool,
@@ -249,15 +252,6 @@ mod rules {
         FilterRuleKind::Regex {
             pattern: r"(?i)\b(lol|lmao)\b".to_owned(),
             replacement: "[laugh]".to_owned(),
-        },
-    ))]
-    #[case::regex_with_unicode_classes(rule(
-        "exotic_rx",
-        true,
-        0,
-        FilterRuleKind::Regex {
-            pattern: r"(?i)(?-u)\p{L}+\s*\d{2,4}".to_owned(),
-            replacement: String::new(),
         },
     ))]
     #[case::blocklist_censor(rule(

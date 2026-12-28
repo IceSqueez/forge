@@ -137,7 +137,6 @@ fn unrecognized(reason: String) -> SqliteStorageError {
 #[cfg(test)]
 mod tests {
     mod migration_failed {
-        use rstest::rstest;
         use sqlx::migrate::MigrateError;
 
         use super::super::*;
@@ -149,14 +148,20 @@ mod tests {
             migration
         }
 
-        #[rstest]
-        #[case::execute(MigrateError::ExecuteMigration(sqlx::Error::PoolClosed, 12), "12")]
-        #[case::missing(MigrateError::VersionMissing(13), "13")]
-        #[case::mismatch(MigrateError::VersionMismatch(14), "14")]
-        #[case::not_present(MigrateError::VersionNotPresent(15), "15")]
-        #[case::dirty(MigrateError::Dirty(16), "16")]
-        fn names_carried_version(#[case] error: MigrateError, #[case] expected: &str) {
-            assert_eq!(named_migration(error), expected);
+        #[test]
+        fn names_carried_version() {
+            let errors = [
+                MigrateError::ExecuteMigration(sqlx::Error::PoolClosed, 12),
+                MigrateError::VersionMissing(13),
+                MigrateError::VersionMismatch(14),
+                MigrateError::VersionNotPresent(15),
+                MigrateError::Dirty(16),
+            ];
+
+            assert_eq!(
+                errors.map(named_migration),
+                ["12", "13", "14", "15", "16"].map(str::to_owned)
+            );
         }
 
         #[test]

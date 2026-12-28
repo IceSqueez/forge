@@ -313,14 +313,8 @@ mod sweep {
         }
     }
 
-    #[rstest]
-    #[case::event_log("event_log")]
-    #[case::scheduled_runs("scheduled_runs")]
-    #[case::action_history("action_history")]
-    #[case::action_executions("action_executions")]
-    #[case::script_executions("script_executions")]
     #[tokio::test]
-    async fn prunes_table_by_own_window(#[case] table: &str) {
+    async fn prunes_table_by_own_window() {
         let db = open().await;
         set_event_log_retention_days(db.backend.settings_repo().as_ref(), 3)
             .await
@@ -337,10 +331,21 @@ mod sweep {
         db.record_run(time::Duration::days(40)).await;
         db.record_script_run(time::Duration::days(20)).await;
         db.record_script_run(time::Duration::days(40)).await;
+        let tables = [
+            "event_log",
+            "scheduled_runs",
+            "action_history",
+            "action_executions",
+            "script_executions",
+        ];
 
         db.after_a_full_sweep().await;
 
-        assert_eq!(db.count(table).await, 1);
+        let mut counts = Vec::new();
+        for table in tables {
+            counts.push((table, db.count(table).await));
+        }
+        assert_eq!(counts, tables.map(|table| (table, 1)));
     }
 }
 

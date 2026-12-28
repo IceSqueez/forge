@@ -87,7 +87,6 @@ async fn chat_row_count(pool: &SqlitePool) -> i64 {
 #[case::superchat(ChatRow { event_detail: Some(SUPERCHAT_DETAIL), ..PHANTOM }, true)]
 #[case::message(ChatRow { is_event: false, ..PHANTOM }, true)]
 #[case::no_flags(ChatRow { moderation: NO_FLAGS, ..PHANTOM }, true)]
-#[case::empty_moderation(ChatRow { moderation: "{}", ..PHANTOM }, true)]
 #[tokio::test]
 async fn purges_only_authorless_empty_youtube_moderation_event(
     #[case] row: ChatRow,

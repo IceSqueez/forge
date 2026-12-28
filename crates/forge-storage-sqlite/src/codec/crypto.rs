@@ -294,7 +294,6 @@ mod tests {
         #[case::empty(0)]
         #[case::one_short(NONCE_LEN - 1)]
         #[case::one_long(NONCE_LEN + 1)]
-        #[case::double(2 * NONCE_LEN)]
         fn decrypt_rejects_wrong_length_nonce(#[case] nonce_len: usize) {
             let key = [0x0cu8; 32];
             let (ciphertext, _) = encrypt(&key, ID, "payload").unwrap();

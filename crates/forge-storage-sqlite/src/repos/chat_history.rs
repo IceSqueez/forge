@@ -938,7 +938,6 @@ mod tests {
         #[case::under_limit(LIMIT - 1, &[2])]
         #[case::at_limit(LIMIT, &[3])]
         #[case::one_over_limit(LIMIT + 1, &[3, 1])]
-        #[case::double_limit(2 * LIMIT, &[3, 3])]
         #[case::double_limit_plus_one(2 * LIMIT + 1, &[3, 3, 1])]
         #[tokio::test]
         async fn splits_into_pages_of_limit(

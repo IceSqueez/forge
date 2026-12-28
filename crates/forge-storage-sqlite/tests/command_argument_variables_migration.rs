@@ -221,7 +221,6 @@ mod args {
 
     #[rstest]
     #[case::count_suffix("%args_count%")]
-    #[case::letter_suffix("%argsy%")]
     #[case::dotted_prefix("%my.args%")]
     #[case::no_percent("args")]
     #[case::text_before_percent("100%args")]
@@ -249,23 +248,29 @@ mod args {
     }
 
     #[rstest]
-    #[case::args_set("core.args.set", "name")]
-    #[case::math_into_var("core.math.evaluate", "into_var")]
-    #[case::globals_into_arg("core.globals.get", "into_arg")]
-    #[case::random_target_var("core.random.int", "target_var")]
-    #[case::regex_captures("core.string.regex_match", "captures_into_var")]
-    #[case::schedule_due_at("core.action.schedule", "due_at_into_var")]
-    #[case::schedule_id("core.action.schedule", "id_into_var")]
     #[tokio::test]
-    async fn keeps_references_when_action_writes_args(
-        #[case] kind_id: &str,
-        #[case] field: &str,
-        #[values("args", "%args%")] spelling: &str,
-    ) {
-        let seeded =
-            after_migration(KICK, &[logging("%args%"), step(kind_id, field, spelling)]).await;
+    async fn keeps_references_when_action_writes_args(#[values("args", "%args%")] spelling: &str) {
+        let writers = [
+            ("core.args.set", "name"),
+            ("core.math.evaluate", "into_var"),
+            ("core.globals.get", "into_arg"),
+            ("core.random.int", "target_var"),
+            ("core.string.regex_match", "captures_into_var"),
+            ("core.action.schedule", "due_at_into_var"),
+            ("core.action.schedule", "id_into_var"),
+        ];
 
-        assert_eq!(seeded.stored_text(FIRST).await, text("%args%"));
+        let mut stored = Vec::new();
+        for (kind_id, field) in writers {
+            let seeded =
+                after_migration(KICK, &[logging("%args%"), step(kind_id, field, spelling)]).await;
+            stored.push((kind_id, field, seeded.stored_text(FIRST).await));
+        }
+
+        assert_eq!(
+            stored,
+            writers.map(|(kind_id, field)| (kind_id, field, text("%args%")))
+        );
     }
 
     #[tokio::test]

@@ -36,7 +36,7 @@ async fn global_in(prior: Prior) -> common::Sandboxed<SqliteGlobalsRepo> {
     repo
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Surface {
     Get,
     Persisted,
@@ -70,15 +70,19 @@ mod archive {
         assert_eq!(repo.archive(NAME).await.expect("archive"), expected);
     }
 
-    #[rstest]
-    #[case::get(Surface::Get)]
-    #[case::persisted(Surface::Persisted)]
-    #[case::list(Surface::List)]
     #[tokio::test]
-    async fn hides_global_from(#[case] surface: Surface) {
+    async fn hides_global_from() {
         let repo = global_in(Prior::Archived).await;
 
-        assert!(!visible(&repo, surface).await);
+        let mut seen = Vec::new();
+        for surface in [Surface::Get, Surface::Persisted, Surface::List] {
+            seen.push((surface, visible(&repo, surface).await));
+        }
+
+        assert_eq!(
+            seen,
+            [Surface::Get, Surface::Persisted, Surface::List].map(|surface| (surface, false))
+        );
     }
 
     #[tokio::test]
@@ -109,14 +113,19 @@ mod restore {
         assert_eq!(repo.restore(NAME).await.expect("restore"), expected);
     }
 
-    #[rstest]
-    #[case::get(Surface::Get)]
-    #[case::list(Surface::List)]
     #[tokio::test]
-    async fn shows_global_in(#[case] surface: Surface) {
+    async fn shows_global_in() {
         let repo = global_in(Prior::Restored).await;
 
-        assert!(visible(&repo, surface).await);
+        let mut seen = Vec::new();
+        for surface in [Surface::Get, Surface::List] {
+            seen.push((surface, visible(&repo, surface).await));
+        }
+
+        assert_eq!(
+            seen,
+            [Surface::Get, Surface::List].map(|surface| (surface, true))
+        );
     }
 }
 

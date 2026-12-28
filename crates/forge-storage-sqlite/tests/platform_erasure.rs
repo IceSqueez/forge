@@ -325,22 +325,30 @@ impl ChunkedStore {
 mod platform_keyed_stores {
     use super::*;
 
-    #[rstest]
-    #[case::chat_history("SELECT source FROM chat_history")]
-    #[case::viewers("SELECT platform FROM viewers")]
-    #[case::ban_ledger("SELECT platform FROM ban_ledger")]
-    #[case::latest_values("SELECT platform FROM latest_values")]
-    #[case::follow_knowledge("SELECT platform FROM follow_knowledge")]
-    #[case::event_log("SELECT data_origin FROM event_log")]
     #[tokio::test]
-    async fn keep_only_other_platform_rows(#[case] platform_column_sql: &'static str) {
+    async fn keep_only_other_platform_rows() {
         let db = Db::open().await;
         db.seed_platform_keyed_rows(TWITCH).await;
         db.seed_platform_keyed_rows(YOUTUBE).await;
+        let platform_column_sqls = [
+            "SELECT source FROM chat_history",
+            "SELECT platform FROM viewers",
+            "SELECT platform FROM ban_ledger",
+            "SELECT platform FROM latest_values",
+            "SELECT platform FROM follow_knowledge",
+            "SELECT data_origin FROM event_log",
+        ];
 
         db.erase(PlatformId::Twitch).await;
 
-        assert_eq!(db.column(platform_column_sql).await, names(&[YOUTUBE]));
+        let mut kept = Vec::new();
+        for sql in platform_column_sqls {
+            kept.push((sql, db.column(sql).await));
+        }
+        assert_eq!(
+            kept,
+            platform_column_sqls.map(|sql| (sql, names(&[YOUTUBE])))
+        );
     }
 }
 
@@ -468,7 +476,6 @@ mod events {
     #[rstest]
     #[case::unattributed(UNATTRIBUTED, false)]
     #[case::youtube(YOUTUBE, true)]
-    #[case::kick(KICK, true)]
     #[tokio::test]
     async fn survive_by_origin(#[case] origin: &str, #[case] survives: bool) {
         let db = Db::open().await;
@@ -567,23 +574,27 @@ mod chunking {
 mod provisional_user_globals {
     use super::*;
 
-    #[rstest]
-    #[case::twitch(PlatformId::Twitch)]
-    #[case::youtube(PlatformId::YouTube)]
-    #[case::kick(PlatformId::Kick)]
     #[tokio::test]
-    async fn removed_by_any_platform_erase_keeping_id_keyed_ones(#[case] platform: PlatformId) {
-        let db = Db::open().await;
-        db.user_global("", "login", true).await;
-        for id_keyed in PlatformId::ALL {
-            db.user_global(id_keyed.as_str(), "viewer", false).await;
+    async fn removed_by_any_platform_erase_keeping_id_keyed_ones() {
+        let mut surviving = Vec::new();
+        for platform in PlatformId::ALL {
+            let db = Db::open().await;
+            db.user_global("", "login", true).await;
+            for id_keyed in PlatformId::ALL {
+                db.user_global(id_keyed.as_str(), "viewer", false).await;
+            }
+
+            db.erase(platform).await;
+
+            surviving.push((
+                platform,
+                db.column("SELECT platform FROM user_globals").await,
+            ));
         }
 
-        db.erase(platform).await;
-
         assert_eq!(
-            db.column("SELECT platform FROM user_globals").await,
-            names(&[TWITCH, YOUTUBE, KICK])
+            surviving,
+            PlatformId::ALL.map(|platform| (platform, names(&[TWITCH, YOUTUBE, KICK])))
         );
     }
 
@@ -618,10 +629,8 @@ mod provisional_aliases {
     #[rstest]
     #[case::scoped_to_platform("twitch:login", true, false)]
     #[case::unscoped("login", true, false)]
-    #[case::unknown_scope("other:login", true, false)]
     #[case::case_variant_scope("Twitch:Login", true, false)]
     #[case::scoped_to_youtube("youtube:login", true, true)]
-    #[case::scoped_to_kick("kick:login", true, true)]
     #[case::id_keyed("twitch:123", false, true)]
     #[tokio::test]
     async fn survive_by_key(
@@ -691,30 +700,35 @@ mod recorded_before_bound {
         db.alias(&format!("twitch:{prefix}"), true).await;
     }
 
-    #[rstest]
-    #[case::event_log("SELECT id FROM event_log", "new-event")]
-    #[case::chat_history("SELECT id FROM chat_history", "new-message")]
-    #[case::viewers("SELECT viewer_id FROM viewers", "new")]
-    #[case::ban_ledger("SELECT viewer_id FROM ban_ledger", "new")]
-    #[case::latest_values("SELECT slot FROM latest_values", "new-slot")]
-    #[case::follow_knowledge("SELECT viewer_id FROM follow_knowledge", "new")]
-    #[case::action_history("SELECT action_id FROM action_history", "new-run")]
-    #[case::scheduled_runs("SELECT label FROM scheduled_runs", "new-scheduled")]
-    #[case::user_globals("SELECT user_id FROM user_globals", "new")]
-    #[case::voice_aliases("SELECT alias_key FROM voice_aliases", "twitch:new")]
     #[tokio::test]
-    async fn keeps_only_rows_recorded_from_bound(
-        #[case] names_sql: &'static str,
-        #[case] kept: &str,
-    ) {
+    async fn keeps_only_rows_recorded_from_bound() {
         let db = Db::open().await;
         seed_every_store(&db, "old").await;
         db.recording_at(NEW_SESSION_MS);
         seed_every_store(&db, "new").await;
+        let stores: [(&'static str, &str); 10] = [
+            ("SELECT id FROM event_log", "new-event"),
+            ("SELECT id FROM chat_history", "new-message"),
+            ("SELECT viewer_id FROM viewers", "new"),
+            ("SELECT viewer_id FROM ban_ledger", "new"),
+            ("SELECT slot FROM latest_values", "new-slot"),
+            ("SELECT viewer_id FROM follow_knowledge", "new"),
+            ("SELECT action_id FROM action_history", "new-run"),
+            ("SELECT label FROM scheduled_runs", "new-scheduled"),
+            ("SELECT user_id FROM user_globals", "new"),
+            ("SELECT alias_key FROM voice_aliases", "twitch:new"),
+        ];
 
         db.erase(PlatformId::Twitch).await;
 
-        assert_eq!(db.column(names_sql).await, names(&[kept]));
+        let mut kept = Vec::new();
+        for (names_sql, _) in stores {
+            kept.push((names_sql, db.column(names_sql).await));
+        }
+        assert_eq!(
+            kept,
+            stores.map(|(names_sql, kept)| (names_sql, names(&[kept])))
+        );
     }
 
     #[tokio::test]

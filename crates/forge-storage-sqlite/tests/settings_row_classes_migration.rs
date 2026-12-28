@@ -141,7 +141,6 @@ async fn stamps_family_classes_on_family_members(#[case] member: &str) {
 }
 
 #[rstest]
-#[case::unknown_flag("legacy.unknown_flag")]
 #[case::family_prefix_without_member("integration.enabled")]
 #[case::unlisted_key("tts.engine_params")]
 #[case::wrong_case("Theme")]

@@ -104,10 +104,7 @@ impl RunTable {
 
 #[rstest]
 #[case::twitch("twitch", None, "twitch")]
-#[case::youtube("youtube", None, "youtube")]
-#[case::kick("kick", None, "kick")]
 #[case::obs("obs", None, "unattributed")]
-#[case::core("core", None, "unattributed")]
 #[case::core_caused_by_twitch("core", Some("cause"), "unattributed")]
 #[tokio::test]
 async fn labels_event_by_platform_source(

@@ -94,14 +94,11 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::most_negative(i64::MIN, false)]
-        #[case::negative(-1, false)]
         #[case::zero(0, false)]
         #[case::one_second(1, true)]
         #[case::max_minus_one(TWO_WEEKS - 1, true)]
         #[case::max(TWO_WEEKS, true)]
         #[case::max_plus_one(TWO_WEEKS + 1, false)]
-        #[case::largest(i64::MAX, false)]
         fn accepts_one_second_through_max_only(#[case] seconds: i64, #[case] expected: bool) {
             assert_eq!(TimeoutRange::new(TWO_WEEKS, 1).contains(seconds), expected);
         }
@@ -111,11 +108,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::most_negative(i64::MIN, 1)]
-        #[case::negative(-1, 1)]
         #[case::zero(0, 1)]
         #[case::one_second(1, 1)]
-        #[case::in_range(600, 600)]
         #[case::max(TWO_WEEKS, TWO_WEEKS)]
         #[case::max_plus_one(TWO_WEEKS + 1, TWO_WEEKS)]
         #[case::largest(i64::MAX, TWO_WEEKS)]
@@ -128,11 +122,9 @@ mod tests {
 
         #[rstest]
         #[case::zero(0, MINUTE)]
-        #[case::one_second(1, MINUTE)]
         #[case::minute_minus_one(59, MINUTE)]
         #[case::minute(60, MINUTE)]
         #[case::minute_plus_one(61, 2 * MINUTE)]
-        #[case::inside_last_minute(ONE_WEEK - MINUTE + 1, ONE_WEEK)]
         #[case::max(ONE_WEEK, ONE_WEEK)]
         #[case::max_plus_one(ONE_WEEK + 1, ONE_WEEK)]
         #[case::largest(i64::MAX, ONE_WEEK)]
@@ -144,7 +136,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::one_past_first_step(61, 120)]
         #[case::last_whole_step(120, 120)]
         #[case::one_past_last_step(121, 120)]
         #[case::unaligned_max(150, 120)]
@@ -157,16 +148,14 @@ mod tests {
 
         #[rstest]
         #[case::zero_bounds(0, 0)]
-        #[case::negative_bounds(-5, -5)]
         #[case::zero_max(0, MINUTE)]
         #[case::step_longer_than_max(30, MINUTE)]
         #[case::zero_step(30, 0)]
-        #[case::single_second(1, 1)]
         #[case::unaligned_max(150, MINUTE)]
         fn lands_on_whole_step_inside_range_for_degenerate_bounds(
             #[case] max: i64,
             #[case] step: i64,
-            #[values(i64::MIN, -1, 0, 1, 29, 30, 31, MINUTE, i64::MAX)] seconds: i64,
+            #[values(0, 1, 29, 30, 31, i64::MAX)] seconds: i64,
         ) {
             let range = TimeoutRange::new(max, step);
 

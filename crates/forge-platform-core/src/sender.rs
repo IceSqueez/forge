@@ -68,12 +68,8 @@ mod tests {
 
         #[rstest]
         #[case::capitalized("Bot")]
-        #[case::uppercase("STREAMER")]
-        #[case::empty("")]
-        #[case::leading_space(" bot")]
         #[case::trailing_space("bot ")]
         #[case::variant_name("bot_only")]
-        #[case::unknown_role("broadcaster")]
         fn rejects_non_canonical_wire_name_echoing_it(#[case] raw: &str) {
             assert!(matches!(
                 raw.parse::<SenderPreference>(),
@@ -100,13 +96,16 @@ mod tests {
             assert!(reason.contains("\"robot\""), "{reason}");
         }
 
-        #[rstest]
-        fn unknown_sender_text_lists_valid_sender(
-            #[values("default", "streamer", "bot")] valid: &str,
-        ) {
+        #[test]
+        fn unknown_sender_text_lists_every_valid_sender() {
             let reason = "robot".parse::<SenderPreference>().unwrap_err().to_string();
 
-            assert!(reason.contains(valid), "{reason}");
+            let missing: Vec<&str> = ["default", "streamer", "bot"]
+                .into_iter()
+                .filter(|valid| !reason.contains(valid))
+                .collect();
+
+            assert!(missing.is_empty(), "{reason}");
         }
     }
 

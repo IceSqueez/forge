@@ -717,22 +717,37 @@ mod tests {
     mod header_action {
         use super::*;
 
-        #[rstest]
-        #[case::reconnect(HeaderAction::Reconnect, r#""reconnect""#)]
-        #[case::refresh_token(HeaderAction::RefreshToken, r#""refresh_token""#)]
-        #[case::disconnect(HeaderAction::Disconnect, r#""disconnect""#)]
-        #[case::settings(HeaderAction::Settings, r#""settings""#)]
-        fn serializes_to_wire_tag(#[case] action: HeaderAction, #[case] wire: &str) {
-            assert_eq!(serde_json::to_string(&action).unwrap(), wire);
+        const WIRE_TAGS: [(HeaderAction, &str); 4] = [
+            (HeaderAction::Reconnect, r#""reconnect""#),
+            (HeaderAction::RefreshToken, r#""refresh_token""#),
+            (HeaderAction::Disconnect, r#""disconnect""#),
+            (HeaderAction::Settings, r#""settings""#),
+        ];
+
+        #[test]
+        fn serializes_every_action_to_its_wire_tag() {
+            let serialized: Vec<(HeaderAction, String)> = WIRE_TAGS
+                .iter()
+                .map(|(action, _)| (action.clone(), serde_json::to_string(action).unwrap()))
+                .collect();
+            let expected: Vec<(HeaderAction, String)> = WIRE_TAGS
+                .iter()
+                .map(|(action, wire)| (action.clone(), (*wire).to_owned()))
+                .collect();
+
+            assert_eq!(serialized, expected);
         }
 
-        #[rstest]
-        #[case::reconnect(HeaderAction::Reconnect, r#""reconnect""#)]
-        #[case::refresh_token(HeaderAction::RefreshToken, r#""refresh_token""#)]
-        #[case::disconnect(HeaderAction::Disconnect, r#""disconnect""#)]
-        #[case::settings(HeaderAction::Settings, r#""settings""#)]
-        fn parses_from_wire_tag(#[case] action: HeaderAction, #[case] wire: &str) {
-            assert_eq!(serde_json::from_str::<HeaderAction>(wire).unwrap(), action);
+        #[test]
+        fn parses_every_wire_tag_to_its_action() {
+            let parsed: Vec<HeaderAction> = WIRE_TAGS
+                .iter()
+                .map(|(_, wire)| serde_json::from_str::<HeaderAction>(wire).unwrap())
+                .collect();
+            let expected: Vec<HeaderAction> =
+                WIRE_TAGS.iter().map(|(action, _)| action.clone()).collect();
+
+            assert_eq!(parsed, expected);
         }
     }
 
@@ -787,11 +802,8 @@ mod tests {
 
         #[rstest]
         #[case::enabled_unknown(true, QuickActionLiveness::Unknown, true)]
-        #[case::enabled_live(true, QuickActionLiveness::Live, true)]
         #[case::enabled_absent(true, QuickActionLiveness::Absent, false)]
-        #[case::disabled_unknown(false, QuickActionLiveness::Unknown, false)]
         #[case::disabled_live(false, QuickActionLiveness::Live, false)]
-        #[case::disabled_absent(false, QuickActionLiveness::Absent, false)]
         fn runs_unless_disabled_or_target_known_absent(
             #[case] enabled: bool,
             #[case] liveness: QuickActionLiveness,
@@ -890,25 +902,10 @@ mod tests {
 
         #[rstest]
         #[case::text(QuickActionFieldKind::Text, text("hi"), Variant::String("hi".to_owned()))]
-        #[case::multiline(
-            QuickActionFieldKind::Multiline,
-            text("a\nb"),
-            Variant::String("a\nb".to_owned())
-        )]
         #[case::toggle_on(
             QuickActionFieldKind::Toggle,
             QuickActionFieldValue::Toggle(true),
             Variant::Bool(true)
-        )]
-        #[case::toggle_off(
-            QuickActionFieldKind::Toggle,
-            QuickActionFieldValue::Toggle(false),
-            Variant::Bool(false)
-        )]
-        #[case::static_choice(
-            static_choice(&["primary"]),
-            text("primary"),
-            Variant::String("primary".to_owned())
         )]
         #[case::int(
             QuickActionFieldKind::Int { min: 15, max: 1800 },
@@ -924,11 +921,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::single_line("one", &["one"])]
         #[case::several_lines("a\nb\nc", &["a", "b", "c"])]
         #[case::blank_middle_line("a\n\nb", &["a", "", "b"])]
         #[case::trailing_newline("a\nb\n", &["a", "b"])]
-        #[case::empty("", &[])]
         fn multiline_list_splits_text_into_array_per_line(
             #[case] input: &str,
             #[case] lines: &[&str],

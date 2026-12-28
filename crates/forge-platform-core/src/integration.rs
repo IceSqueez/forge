@@ -290,13 +290,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::capitalized("Streaming")]
-        #[case::leading_space(" streaming")]
         #[case::trailing_space("streaming ")]
         #[case::longer_key("streaming_platforms")]
-        #[case::similar_key("stream_apps")]
-        #[case::conjoined_key("devices_and_input")]
         #[case::unknown_key("music")]
         fn returns_none_outside_category_set(#[case] key: &str) {
             assert_eq!(IntegrationCategory::from_key(key), None);

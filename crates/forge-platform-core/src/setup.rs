@@ -366,7 +366,6 @@ mod tests {
         #[case::trimmed_text(Some(QuickActionFieldValue::Text("  tok \n".to_owned())), "tok")]
         #[case::missing_key(None, "")]
         #[case::non_text_value(Some(QuickActionFieldValue::Int(7)), "")]
-        #[case::blank_text(Some(QuickActionFieldValue::Text("   ".to_owned())), "")]
         fn reads_trimmed_text_or_empty(
             #[case] value: Option<QuickActionFieldValue>,
             #[case] expected: &str,

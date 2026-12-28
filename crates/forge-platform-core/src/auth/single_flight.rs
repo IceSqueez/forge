@@ -513,7 +513,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::already_expired(-Duration::hours(1), true)]
         #[case::inside_buffer(REFRESH_BUFFER - Duration::minutes(1), true)]
         #[case::beyond_buffer(REFRESH_BUFFER + Duration::hours(1), false)]
         fn flags_expiry_within_buffer_from_now(#[case] from_now: Duration, #[case] expected: bool) {

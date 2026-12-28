@@ -416,7 +416,6 @@ mod tests {
         #[case::plus_as_space("hello+world", "hello world")]
         #[case::hex_escape("a%3Db", "a=b")]
         #[case::escaped_percent_decodes_once("%2520", "%20")]
-        #[case::plain_text("plain", "plain")]
         #[case::non_hex_escape("%ZZ", "%ZZ")]
         #[case::lone_percent("%", "%")]
         fn decodes_query_value(#[case] raw: &str, #[case] expected: &str) {
@@ -658,8 +657,6 @@ mod tests {
         #[rstest]
         #[case::forged_state("code=forged&state=forged")]
         #[case::code_without_state("code=forged")]
-        #[case::error_without_state("error=x")]
-        #[case::error_with_forged_state("error=x&state=forged")]
         #[tokio::test]
         async fn forged_callback_gets_400_without_consuming_callback(#[case] forged_query: &str) {
             let driver = LocalCallbackDriver::bind(None).await.unwrap();

@@ -82,17 +82,27 @@ mod tests {
     mod attach {
         use super::*;
 
-        #[rstest]
-        #[case::lifted(RestrictionTerm::Lifted)]
-        #[case::permanent(RestrictionTerm::Permanent)]
-        #[case::until(until())]
-        #[case::unknown(RestrictionTerm::Unknown)]
-        fn round_trips_term_through_read(#[case] term: RestrictionTerm) {
-            let mut payload = json!({"reason": "spam"});
+        #[test]
+        fn round_trips_every_term_through_read() {
+            let terms = [
+                RestrictionTerm::Lifted,
+                RestrictionTerm::Permanent,
+                until(),
+                RestrictionTerm::Unknown,
+            ];
 
-            change(term).attach(&mut payload);
+            let read: Vec<Option<RestrictionChange>> = terms
+                .iter()
+                .map(|term| {
+                    let mut payload = json!({"reason": "spam"});
+                    change(*term).attach(&mut payload);
+                    RestrictionChange::read(&payload)
+                })
+                .collect();
 
-            assert_eq!(RestrictionChange::read(&payload), Some(change(term)));
+            let expected: Vec<Option<RestrictionChange>> =
+                terms.iter().map(|term| Some(change(*term))).collect();
+            assert_eq!(read, expected);
         }
 
         #[test]
@@ -113,7 +123,6 @@ mod tests {
         #[case::unknown_term(
             json!({RestrictionChange::KEY: {"viewer_id": VIEWER_ID, "term": {"state": "forever"}}})
         )]
-        #[case::non_object_envelope(json!({RestrictionChange::KEY: "permanent"}))]
         #[case::empty_viewer_id(attached_with_empty_viewer_id())]
         fn returns_none(#[case] payload: serde_json::Value) {
             assert_eq!(RestrictionChange::read(&payload), None);

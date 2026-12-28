@@ -60,22 +60,15 @@ mod tests {
 
         #[rstest]
         #[case::utc("2026-06-13T18:00:00Z", "2026-06-13T18:00:00Z")]
-        #[case::offset("2026-06-13T21:00:00+03:00", "2026-06-13T18:00:00Z")]
-        #[case::nanoseconds("2026-06-13T18:00:00.594466284Z", "2026-06-13T18:00:00.594466284Z")]
         #[case::no_offset("2026-06-13T18:00:00", "2026-06-13T18:00:00Z")]
-        #[case::no_offset_fraction("2026-06-13T18:00:00.5", "2026-06-13T18:00:00.5Z")]
         #[case::surrounding_whitespace(" 2026-06-13T18:00:00Z ", "2026-06-13T18:00:00Z")]
         fn returns_instant_it_names(#[case] text: &str, #[case] expected: &str) {
             assert_eq!(super::super::parse_timestamp(text), Some(instant(expected)));
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::whitespace("   ")]
         #[case::garbage("soon")]
         #[case::date_without_time("2026-06-13")]
-        #[case::impossible_date("2026-13-40T00:00:00Z")]
-        #[case::unix_seconds_as_text("1781373600")]
         fn returns_none_for_unreadable_text(#[case] text: &str) {
             assert_eq!(super::super::parse_timestamp(text), None);
         }

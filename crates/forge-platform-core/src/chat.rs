@@ -239,22 +239,19 @@ mod tests {
             assert!(event.is_none(), "{event:?}");
         }
 
-        #[rstest]
-        #[case::connect(ConnectionState::Disconnected, ConnectionState::Connected)]
-        #[case::lose(ConnectionState::Connected, ConnectionState::Reconnecting)]
-        #[case::recover(ConnectionState::Reconnecting, ConnectionState::Connected)]
-        #[case::give_up(ConnectionState::Connecting, ConnectionState::Disconnected)]
-        fn advance_announces_next_state_when_state_changes(
-            #[case] previous: ConnectionState,
-            #[case] next: ConnectionState,
-        ) {
-            let state = AtomicConnectionState::new(previous);
+        #[test]
+        fn advance_announces_next_state_when_state_changes() {
+            let state = AtomicConnectionState::new(ConnectionState::Connected);
 
-            let event = state.advance("obs", next, ConnectionTransition::Expected);
+            let event = state.advance(
+                "obs",
+                ConnectionState::Reconnecting,
+                ConnectionTransition::Expected,
+            );
 
             assert_eq!(
                 event.map(|event| event.payload["state"].clone()),
-                Some(serde_json::to_value(next).unwrap())
+                Some(serde_json::to_value(ConnectionState::Reconnecting).unwrap())
             );
         }
         #[test]

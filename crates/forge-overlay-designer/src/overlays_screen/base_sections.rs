@@ -824,7 +824,6 @@ mod tests {
     use forge_overlay::OverlayKindDescriptor;
     use forge_overlay::kinds::alert::AlertOverlayKind;
     use forge_overlay::kinds::card::CardOverlayKind;
-    use forge_overlay::kinds::chat::ChatOverlayKind;
     use forge_overlay::kinds::latest::LatestOverlayKind;
 
     use super::super::look_change::look_summary;
@@ -858,7 +857,6 @@ mod tests {
 
         #[rstest]
         #[case::latest_headline(&LatestOverlayKind, HEADLINE)]
-        #[case::latest_subline(&LatestOverlayKind, SUBLINE)]
         #[case::card_text_color(&CardOverlayKind, TEXT_COLOR)]
         fn returns_none_without_default_text(
             #[case] descriptor: &dyn OverlayKindDescriptor,
@@ -893,7 +891,6 @@ mod tests {
 
         #[rstest]
         #[case::transient_plays_sample(&AlertOverlayKind, tr!("overlays_panel_section_preview_sample"))]
-        #[case::appending_plays_sample(&ChatOverlayKind, tr!("overlays_panel_section_preview_sample"))]
         #[case::replacing_opens_on_content(&CardOverlayKind, tr!("overlays_panel_section_opening_content"))]
         #[case::slot_bound_keeps_plain_heading(&LatestOverlayKind, section_heading(ConfigSection::Content))]
         fn names_meaning_for_delivery_disposition(

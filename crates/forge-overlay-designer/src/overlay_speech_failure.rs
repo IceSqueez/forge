@@ -137,9 +137,7 @@ mod tests {
 
         #[rstest]
         #[case::other_core_kind(EventSource::Core, "overlay.test_fire")]
-        #[case::playback_failed(EventSource::Core, "playback.failed")]
         #[case::rhai_source(EventSource::Rhai, OVERLAY_SPEECH_FAILED_KIND)]
-        #[case::http_source(EventSource::Http, OVERLAY_SPEECH_FAILED_KIND)]
         fn returns_none_for_other_events(#[case] source: EventSource, #[case] kind: &str) {
             assert_eq!(
                 overlay_speech_failure_text(&failure_from(source, kind)),

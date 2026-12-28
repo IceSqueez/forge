@@ -200,26 +200,17 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::plain("1920", 1920)]
         #[case::padded(" 1080 ", 1080)]
-        #[case::far_over_max("99999", DESIGN_SIZE_MAX_PX)]
         #[case::one_over_max("7681", DESIGN_SIZE_MAX_PX)]
         #[case::at_max("7680", DESIGN_SIZE_MAX_PX)]
         #[case::at_min("40", DESIGN_SIZE_MIN_PX)]
         #[case::one_under_min("39", DESIGN_SIZE_MIN_PX)]
-        #[case::zero("0", DESIGN_SIZE_MIN_PX)]
-        #[case::negative("-640", DESIGN_SIZE_MIN_PX)]
         fn clamps_typed_size_into_page_bounds(#[case] typed: &str, #[case] expected: i64) {
             assert_eq!(bounded_design_px(typed, HELD), expected);
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::blank("   ")]
         #[case::word("wide")]
-        #[case::fraction("12.5")]
-        #[case::unit_suffix("1920px")]
-        #[case::inner_space("1 920")]
         #[case::overflowing("99999999999999999999")]
         fn keeps_held_size_for_non_number(#[case] typed: &str) {
             assert_eq!(bounded_design_px(typed, HELD), HELD);

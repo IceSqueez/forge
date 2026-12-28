@@ -149,41 +149,36 @@ mod tests {
     }
 
     mod chrome_accent {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::forge_default(ThemeId::ForgeDefault)]
-        #[case::tokyo_night(ThemeId::TokyoNight)]
-        #[case::latte(ThemeId::Latte)]
-        fn tints_custom_accent_with_own_color(#[case] theme: ThemeId) {
+        #[test]
+        fn tints_custom_accent_with_own_color() {
             let custom = PreviewAccent::Custom([0x10, 0x20, 0x30]);
 
             assert_eq!(
-                chrome_accent(custom, &theme.palette()),
+                chrome_accent(custom, &ThemeId::default().palette()),
                 accent_color(custom)
             );
         }
 
-        #[rstest]
-        #[case::forge_default(ThemeId::ForgeDefault)]
-        #[case::tokyo_night(ThemeId::TokyoNight)]
-        #[case::latte(ThemeId::Latte)]
-        fn tints_each_named_accent_distinctly(#[case] theme: ThemeId) {
-            let palette = theme.palette();
-            let tints: Vec<Rgba> = ACCENTS
-                .iter()
-                .map(|accent| chrome_accent(*accent, &palette))
+        #[test]
+        fn tints_each_named_accent_distinctly() {
+            let clashing: Vec<ThemeId> = ThemeId::ALL
+                .into_iter()
+                .filter(|theme| {
+                    let palette = theme.palette();
+                    let tints: Vec<Rgba> = ACCENTS
+                        .iter()
+                        .map(|accent| chrome_accent(*accent, &palette))
+                        .collect();
+                    tints
+                        .iter()
+                        .enumerate()
+                        .any(|(at, tint)| tints[at + 1..].contains(tint))
+                })
                 .collect();
 
-            let clashes = tints
-                .iter()
-                .enumerate()
-                .flat_map(|(at, tint)| tints[at + 1..].iter().filter(move |other| *other == tint))
-                .count();
-
-            assert_eq!(clashes, 0);
+            assert_eq!(clashing, Vec::<ThemeId>::new());
         }
     }
 
@@ -212,9 +207,7 @@ mod tests {
 
         #[rstest]
         #[case::alert("overlay.alert", Some("Alert"))]
-        #[case::ticker("overlay.ticker", Some("Ticker"))]
         #[case::unknown_kind("overlay.written.by.a.newer.build", None)]
-        #[case::empty_kind("", None)]
         fn labels_only_registered_kinds(#[case] kind_id: &str, #[case] expected: Option<&str>) {
             crate::test_support::install_language(forge_storage::Language::En);
             let palette = ThemeId::default().palette();

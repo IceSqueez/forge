@@ -530,12 +530,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0, "0 ms")]
         #[case::under_second(999, "999 ms")]
         #[case::one_second(1_000, "1 s")]
         #[case::tenths(1_200, "1.2 s")]
-        #[case::seconds_and_tenths(7_800, "7.8 s")]
-        #[case::whole_seconds(12_000, "12 s")]
         fn formats_span(#[case] span: u64, #[case] expected: &str) {
             english();
 

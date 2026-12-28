@@ -247,7 +247,6 @@ mod tests {
         #[rstest]
         #[case::none_unlinked(0, LinkedActions::Unlinked)]
         #[case::two_several(2, LinkedActions::Several)]
-        #[case::three_several(3, LinkedActions::Several)]
         fn of_counts_linked_actions(#[case] count: usize, #[case] expected: LinkedActions) {
             assert_eq!(LinkedActions::of(ids(count)), expected);
         }

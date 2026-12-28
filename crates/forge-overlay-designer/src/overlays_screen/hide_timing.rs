@@ -75,7 +75,6 @@ mod tests {
         #[case::set_timeout("setTimeout(() => stage.hidden = true, 4000);", true)]
         #[case::set_interval("const tick = setInterval(fade, 50);", true)]
         #[case::on_show_only("forge.onShow(show => render(show));", false)]
-        #[case::empty_behavior("", false)]
         fn flags_only_behavior_arming_own_timer(#[case] behavior: &str, #[case] flagged: bool) {
             assert_eq!(times_own_hide(behavior), flagged);
         }

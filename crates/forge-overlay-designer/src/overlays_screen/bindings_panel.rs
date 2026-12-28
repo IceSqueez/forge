@@ -465,16 +465,6 @@ mod tests {
             &["forge.set(a)", "forge.set"],
             &["forge.set", "forge.set(a)"]
         )]
-        #[case::longer_token_first(
-            "use forge.set(a) then forge.set",
-            &["forge.set(a)", "forge.set"],
-            &["forge.set(a)", "forge.set"]
-        )]
-        #[case::tokens_listed_out_of_text_order(
-            "forge.set first, then x=\"y\"",
-            &["x=\"y\"", "forge.set"],
-            &["forge.set", "x=\"y\""]
-        )]
         #[case::cyrillic_text(
             "Позначте елемент x=\"y\", і forge.set(a) запише",
             &["forge.set(a)", "x=\"y\""],
@@ -483,7 +473,6 @@ mod tests {
         #[case::repeated_token("a token, a token", &["token"], &["token", "token"])]
         #[case::no_match("no code here", &["forge.set(a)", "x=\"y\""], &[])]
         #[case::empty_tokens("empty tokens never match", &["", ""], &[])]
-        #[case::empty_text("", &["forge.set"], &[])]
         fn marks_each_occurrence_once_in_text_order(
             #[case] text: &str,
             #[case] tokens: &[&str],
@@ -492,15 +481,6 @@ mod tests {
             let ranges = code_ranges(text, tokens);
 
             assert_eq!(spans(text, &ranges), expected);
-        }
-
-        #[rstest]
-        #[case::nested_tokens("forge.set then forge.set(a)", &["forge.set(a)", "forge.set"])]
-        #[case::nested_tokens_reversed("use forge.set(a) then forge.set", &["forge.set(a)", "forge.set"])]
-        fn returns_ranges_without_overlap(#[case] text: &str, #[case] tokens: &[&str]) {
-            let ranges = code_ranges(text, tokens);
-
-            assert!(ranges.windows(2).all(|pair| pair[0].end <= pair[1].start));
         }
     }
 

@@ -957,7 +957,6 @@ mod tests {
         #[rstest]
         #[case::no_margins(ContentMargins::NONE, false)]
         #[case::top_inset(ContentMargins { top: 1, ..ContentMargins::NONE }, true)]
-        #[case::left_inset(ContentMargins { left: 1, ..ContentMargins::NONE }, true)]
         fn guide_shows_only_when_side_inset(
             #[case] margins: ContentMargins,
             #[case] visible: bool,

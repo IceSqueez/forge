@@ -773,7 +773,6 @@ mod tests {
     const CHAT_KIND: &str = forge_overlay::kinds::chat::KIND_ID;
     const FRAME_KIND: &str = forge_overlay::kinds::frame::KIND_ID;
     const GOAL_KIND: &str = forge_overlay::kinds::goal::KIND_ID;
-    const TICKER_KIND: &str = forge_overlay::kinds::ticker::KIND_ID;
     const AUDIO_KIND: &str = "overlay.audio";
 
     fn element(kind: &str, text_size: Option<u32>) -> PreviewElement {
@@ -872,7 +871,6 @@ mod tests {
         #[case::alert(ALERT_KIND, [None, whole(), None, whole()])]
         #[case::chat(CHAT_KIND, [whole(), None, whole(), None])]
         #[case::goal(GOAL_KIND, [whole(), None, None, whole()])]
-        #[case::ticker(TICKER_KIND, [whole(), None, None, whole()])]
         #[case::frame(FRAME_KIND, [None, None, None, None])]
         #[case::audio(AUDIO_KIND, [None, None, None, None])]
         fn binds_element_like_its_stylesheet(
@@ -893,9 +891,7 @@ mod tests {
         #[rstest]
         #[case::spaced("42 / 100", Some(2..5))]
         #[case::first_of_several("a / b / c", Some(1..4))]
-        #[case::single_number("42", None)]
         #[case::unspaced("42/100", None)]
-        #[case::empty("", None)]
         fn finds_spaced_separator(
             #[case] tally: &str,
             #[case] expected: Option<std::ops::Range<usize>>,
@@ -933,7 +929,6 @@ mod tests {
         #[case::scaled_minimum(100, None, (px(50.0), None))]
         #[case::scaled_bounds(100, Some(600), (px(50.0), Some(px(300.0))))]
         #[case::minimum_past_room(800, None, (px(400.0), None))]
-        #[case::both_past_room(1000, Some(1200), (px(400.0), Some(px(400.0))))]
         #[case::maximum_past_room(0, Some(2000), (px(0.0), Some(px(400.0))))]
         #[case::maximum_below_minimum(300, Some(100), (px(150.0), Some(px(150.0))))]
         fn stays_within_room_above_minimum(

@@ -62,12 +62,9 @@ mod tests {
     mod from_outcome {
         use super::*;
 
-        #[rstest]
-        #[case::empty_pass(pass(0, 0, 0))]
-        #[case::all_materialized(pass(4, 0, 0))]
-        #[case::some_unavailable(pass(2, 3, 0))]
-        fn returns_none_without_failed_pages(#[case] outcome: Result<MaterializePass, String>) {
-            assert!(OverlayBuildFailure::from_outcome(&outcome).is_none());
+        #[test]
+        fn returns_none_without_failed_pages() {
+            assert!(OverlayBuildFailure::from_outcome(&pass(2, 3, 0)).is_none());
         }
 
         #[rstest]

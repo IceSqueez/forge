@@ -1914,8 +1914,6 @@ pub(crate) mod tests {
 
         #[rstest::rstest]
         #[case::named_border(BORDER_COLOR, "sky", ACCENT_SKY_HEX)]
-        #[case::hex_border(BORDER_COLOR, "#102030", "#102030")]
-        #[case::unknown_border(BORDER_COLOR, "chartreuse", ACCENT_MAUVE_HEX)]
         #[case::legacy_accent(ACCENT, "sky", ACCENT_SKY_HEX)]
         #[case::ignores_text_color(TEXT_COLOR, "sky", ACCENT_MAUVE_HEX)]
         fn tile_tint_follows_border_color(

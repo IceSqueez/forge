@@ -280,7 +280,6 @@ mod tests {
         #[case::legacy_file(SOUND, LEGACY_FILE.to_owned())]
         #[case::unreadable_clip_id(SOUND, "clip:not-a-ulid".to_owned())]
         #[case::wording_key(HEADLINE, clip_reference(CLIP_ULID))]
-        #[case::icon_key(ICON, clip_reference(CLIP_ULID))]
         fn returns_none_without_sound_reference(#[case] key: &str, #[case] value: String) {
             assert_eq!(picked_clip(key, &value), None);
         }

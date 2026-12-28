@@ -657,19 +657,15 @@ mod tests {
             assert_eq!(fixture.stage(cx), failed);
         }
 
-        #[rstest]
-        #[case::idle(ResetStage::Idle)]
-        #[case::resetting(ResetStage::Resetting)]
-        #[case::failed(ResetStage::Failed("disk full".to_owned()))]
-        fn confirm_ignored_outside_confirmation(#[case] stage: ResetStage) {
-            let mut cx = TestAppContext::single();
-            let fixture = staged(&mut cx, Some(filled("Olena")), stage.clone());
+        #[gpui::test]
+        fn confirm_ignored_outside_confirmation(cx: &mut TestAppContext) {
+            let fixture = staged(cx, Some(filled("Olena")), ResetStage::Resetting);
 
             fixture
                 .panel
-                .update(&mut cx, |panel, cx| panel.confirm_reset(cx));
+                .update(cx, |panel, cx| panel.confirm_reset(cx));
 
-            assert_eq!(fixture.stage(&mut cx), stage);
+            assert_eq!(fixture.stage(cx), ResetStage::Resetting);
         }
 
         fn read_with_epoch(

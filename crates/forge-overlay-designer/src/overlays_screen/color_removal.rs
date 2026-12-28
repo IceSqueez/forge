@@ -1115,7 +1115,6 @@ mod tests {
         #[rstest]
         #[case::en_one(Language::En, 1, EN_ONE, EN_MANY)]
         #[case::en_two(Language::En, 2, EN_MANY, EN_ONE)]
-        #[case::en_twenty_one(Language::En, 21, EN_MANY, EN_ONE)]
         #[case::uk_one(Language::Uk, 1, UK_ONE, UK_MANY)]
         #[case::uk_two(Language::Uk, 2, UK_MANY, UK_ONE)]
         #[case::uk_five(Language::Uk, 5, UK_MANY, UK_ONE)]

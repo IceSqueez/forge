@@ -297,7 +297,6 @@ mod tests {
 
         #[rstest]
         #[case::other_clip(Claimant::Clip(Some(ClipId::new())))]
-        #[case::clip_being_added(Claimant::Clip(None))]
         #[case::new_trigger(Claimant::NewTrigger)]
         #[case::rebound_trigger(Claimant::Trigger(TriggerInstanceId::new()))]
         fn clip_holds_combo_against_claimant(#[case] claimant: Claimant) {

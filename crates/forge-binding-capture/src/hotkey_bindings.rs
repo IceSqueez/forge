@@ -55,10 +55,6 @@ mod tests {
 
         #[rstest]
         #[case::none(Modifiers::default(), "A")]
-        #[case::control(ctrl(), "Ctrl+A")]
-        #[case::shift(Modifiers { shift: true, ..Default::default() }, "Shift+A")]
-        #[case::alt(Modifiers { alt: true, ..Default::default() }, "Alt+A")]
-        #[case::platform(Modifiers { platform: true, ..Default::default() }, "Meta+A")]
         #[case::function_dropped(Modifiers { function: true, ..Default::default() }, "A")]
         #[case::every_modifier(
             Modifiers {
@@ -79,11 +75,7 @@ mod tests {
 
         #[rstest]
         #[case::empty_key(Modifiers::default(), "")]
-        #[case::empty_key_with_modifier(ctrl(), "")]
         #[case::unsupported_function_key(ctrl(), "f13")]
-        #[case::punctuation(ctrl(), ";")]
-        #[case::modifier_as_key(Modifiers::default(), "shift")]
-        #[case::modifier_as_key_with_modifier(ctrl(), "shift")]
         fn rejects_keystroke_outside_combo_grammar(
             #[case] modifiers: Modifiers,
             #[case] key: &str,

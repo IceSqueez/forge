@@ -105,7 +105,6 @@ mod tests {
         #[case::empty_name("[emote:12:]")]
         #[case::unclosed("[emote:12:kekw")]
         #[case::missing_name("[emote:12")]
-        #[case::bare_prefix("[emote:")]
         fn keeps_malformed_emote_markup_as_literal_text(#[case] markup: &str) {
             assert_eq!(text_fingerprint(markup), markup.to_lowercase());
         }

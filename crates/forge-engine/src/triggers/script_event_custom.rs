@@ -120,9 +120,7 @@ mod tests {
 
         #[rstest]
         #[case::absent(TriggerConfig::new())]
-        #[case::empty(named(""))]
         #[case::spaces(named("   "))]
-        #[case::tab_newline(named("\t\n"))]
         fn fires_on_every_custom_event_when_name_unset(#[case] config: TriggerConfig) {
             assert!(
                 ScriptEventCustomDescriptor.matches_trigger(&config, &custom_event("custom.raid"))

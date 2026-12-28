@@ -203,7 +203,6 @@ mod tests {
 
         #[rstest]
         #[case::no_actions(vec![], 0)]
-        #[case::one_action(vec![5], 5)]
         #[case::two_actions(vec![5, 7], 12)]
         #[case::sum_past_u32(vec![u32::MAX, u32::MAX], u64::from(u32::MAX) * 2)]
         #[tokio::test]

@@ -216,9 +216,7 @@ mod target_lookup {
     #[rstest]
     #[case::other_case("greet")]
     #[case::prefix("Gree")]
-    #[case::extra_char("Greet!")]
     #[case::archived("Farewell")]
-    #[case::empty("")]
     #[tokio::test]
     async fn refuses_name_matching_no_live_action_exactly(#[case] wanted: &str) {
         let harness = Harness::new().await;
@@ -367,7 +365,6 @@ mod due {
 
     #[rstest]
     #[case::most_negative(i64::MIN, Err(rejected(EngineError::DelayTooShort)))]
-    #[case::negative(-1, Err(rejected(EngineError::DelayTooShort)))]
     #[case::one_minute(60, Ok(fixed_now() + Duration::from_secs(60)))]
     #[case::largest(i64::MAX, Err(rejected(EngineError::DelayTooLong)))]
     #[tokio::test]

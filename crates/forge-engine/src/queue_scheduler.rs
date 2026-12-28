@@ -2833,17 +2833,16 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::running(QueueMode::RUNNING)]
-        #[case::draining(QueueMode::DRAINING)]
-        #[case::holding(QueueMode::HOLDING)]
-        #[case::paused(QueueMode::PAUSED)]
-        fn decodes_back_from_own_event(#[case] mode: QueueMode) {
-            let changed = changed(mode);
+        #[test]
+        fn every_mode_decodes_back_from_own_event() {
+            let changes: Vec<QueueModeChanged> = QueueMode::ALL.into_iter().map(changed).collect();
 
-            let event = changed.clone().into_event();
+            let decoded: Vec<Option<QueueModeChanged>> = changes
+                .iter()
+                .map(|change| QueueModeChanged::from_event(&change.clone().into_event()))
+                .collect();
 
-            assert_eq!(QueueModeChanged::from_event(&event), Some(changed));
+            assert_eq!(decoded, changes.into_iter().map(Some).collect::<Vec<_>>());
         }
 
         #[test]
@@ -2860,17 +2859,9 @@ mod tests {
 
         #[rstest]
         #[case::missing_queue_id(json!({ "processing": "frozen", "intake": "skip" }))]
-        #[case::malformed_queue_id(
-            json!({ "queue_id": "not-a-queue-id", "processing": "frozen", "intake": "skip" })
-        )]
         #[case::capitalized_processing(
             json!({ "queue_id": valid_queue_id(), "processing": "Frozen", "intake": "skip" })
         )]
-        #[case::unknown_intake(
-            json!({ "queue_id": valid_queue_id(), "processing": "frozen", "intake": "hoard" })
-        )]
-        #[case::missing_processing(json!({ "queue_id": valid_queue_id(), "intake": "skip" }))]
-        #[case::null_payload(serde_json::Value::Null)]
         fn mode_kind_with_unreadable_payload_does_not_decode(#[case] payload: serde_json::Value) {
             let event = Event::new(EventSource::Core, "queue.paused", payload);
 

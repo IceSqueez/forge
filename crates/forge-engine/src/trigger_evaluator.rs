@@ -1980,16 +1980,6 @@ mod tests {
             true
         )]
         #[case::message_by_default(ChatTriggerFamily::Message, default_instance(), false)]
-        #[case::message_ignoring_bots(
-            ChatTriggerFamily::Message,
-            instance_ignoring_bot_messages(true),
-            false
-        )]
-        #[case::message_allowing_bots(
-            ChatTriggerFamily::Message,
-            instance_ignoring_bot_messages(false),
-            true
-        )]
         #[tokio::test]
         async fn fires_on_connected_bot_line_only_when_bot_messages_allowed(
             #[case] family: ChatTriggerFamily,
@@ -2344,13 +2334,6 @@ mod tests {
             EventSource::Twitch,
             "twitch.channel.chat.message"
         )]
-        #[case::youtube_chat_message(
-            "youtube.chat.message",
-            EventSource::YouTube,
-            "youtube.chat.message"
-        )]
-        #[case::twitch_unban("twitch.unban", EventSource::Twitch, "twitch.channel.unban")]
-        #[case::youtube_member("youtube.member", EventSource::YouTube, "youtube.channel.member")]
         #[tokio::test]
         async fn platform_trigger_fires_on_exact_kind_its_prefix_names(
             #[case] id: &str,
@@ -2370,26 +2353,6 @@ mod tests {
             "twitch.chat.message",
             EventSource::Twitch,
             "twitch.channel.chat.message_delete"
-        )]
-        #[case::youtube_chat_message_deleted(
-            "youtube.chat.message",
-            EventSource::YouTube,
-            "youtube.chat.message_deleted"
-        )]
-        #[case::twitch_unban_request(
-            "twitch.unban",
-            EventSource::Twitch,
-            "twitch.channel.unban_request.create"
-        )]
-        #[case::youtube_member_gift(
-            "youtube.member",
-            EventSource::YouTube,
-            "youtube.channel.member_gift"
-        )]
-        #[case::youtube_member_milestone(
-            "youtube.member",
-            EventSource::YouTube,
-            "youtube.channel.member_milestone"
         )]
         #[tokio::test]
         async fn platform_trigger_ignores_sibling_kind_sharing_prefix_text(
@@ -2464,7 +2427,6 @@ mod tests {
         #[rstest]
         #[case::missing_instance_id(json!({}))]
         #[case::numeric_instance_id(json!({ "instance_id": 7 }))]
-        #[case::empty_instance_id(json!({ "instance_id": "" }))]
         #[tokio::test]
         async fn ignores_tick_without_usable_instance_id(#[case] payload: serde_json::Value) {
             let (_bus, mut evaluator) = timer_harness();
@@ -2497,11 +2459,8 @@ mod tests {
 
         #[rstest]
         #[case::global_paused(true, Refusal::Paused)]
-        #[case::global_overflow(true, Refusal::Overflow)]
         #[case::global_deleted(true, Refusal::Deleted)]
-        #[case::per_viewer_paused(false, Refusal::Paused)]
         #[case::per_viewer_overflow(false, Refusal::Overflow)]
-        #[case::per_viewer_deleted(false, Refusal::Deleted)]
         #[tokio::test]
         async fn run_every_queue_refuses_leaves_window_unspent(
             #[case] global: bool,

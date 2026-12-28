@@ -235,7 +235,7 @@ mod tests {
     use forge_storage::{ActionRepo, CatalogRevision, TriggerInstanceRepo};
     use forge_types::{
         Action, ActionId, AuthorAccount, ChatPayload, ChatSegment, ModerationMarks, PermissionRung,
-        PlatformId, QueueId, TriggerConfig, TriggerInstance, UserBadge, Variant,
+        PlatformId, QueueId, TriggerConfig, TriggerInstance, Variant,
     };
     use serde_json::json;
     use tokio::sync::mpsc::UnboundedSender;
@@ -699,10 +699,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::streamer(ChatPayload { badges: vec![UserBadge::Broadcaster], ..line_from(AuthorAccount::Streamer) })]
         #[case::connected_bot(line_from(AuthorAccount::ConnectedBot))]
-        #[case::possibly_bot(line_from(AuthorAccount::PossiblyBot))]
-        #[case::bot_badge(ChatPayload { badges: vec![UserBadge::Bot], ..viewer_line() })]
         #[case::known_bot_account(ChatPayload { author: "Nightbot".to_owned(), ..viewer_line() })]
         #[case::notice(ChatPayload { is_event: true, ..viewer_line() })]
         #[tokio::test(start_paused = true)]

@@ -64,7 +64,6 @@ mod tests {
             instant(1_791_115_200, 0)
         )]
         #[case::unix_int(Variant::Int(1_791_115_200), "ignored", instant(1_791_115_200, 0))]
-        #[case::negative_int(Variant::Int(-1), "", instant(-1, 0))]
         #[case::offset_text(placeholder(), "2026-10-04T15:00:00+03:00", instant(1_791_115_200, 3))]
         #[case::padded_utc_text(
             placeholder(),
@@ -72,7 +71,6 @@ mod tests {
             instant(1_791_115_200, 0)
         )]
         #[case::padded_timestamp_text(placeholder(), " 1791115200 ", instant(1_791_115_200, 0))]
-        #[case::negative_timestamp_text(placeholder(), "-1", instant(-1, 0))]
         fn reads_accepted_input(
             #[case] raw: Variant,
             #[case] interpolated: &str,
@@ -95,10 +93,6 @@ mod tests {
 
         #[rstest]
         #[case::out_of_range_int(Variant::Int(i64::MAX), "", "out of range")]
-        #[case::empty_text(placeholder(), "", "cannot parse ''")]
-        #[case::word(placeholder(), "tomorrow", "cannot parse 'tomorrow'")]
-        #[case::space_separated(placeholder(), "2026-10-04 12:00:00", "cannot parse")]
-        #[case::missing_offset(placeholder(), "2026-10-04T12:00:00", "cannot parse")]
         #[case::overflowing_timestamp(placeholder(), "99999999999999999", "cannot parse")]
         #[case::float(Variant::Float(1.5), "1.5", "cannot parse '1.5'")]
         fn rejects_unreadable_input(

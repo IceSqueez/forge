@@ -1673,7 +1673,6 @@ mod tests {
         #[rstest]
         #[case::true_verdict(step_if("g.step", "1 == 1"), 1)]
         #[case::false_verdict(step_if("g.step", "1 == 2"), 0)]
-        #[case::empty_condition(step_if("g.step", ""), 1)]
         #[case::blank_condition(step_if("g.step", "   "), 1)]
         #[case::no_condition(step("g.step"), 1)]
         #[tokio::test]

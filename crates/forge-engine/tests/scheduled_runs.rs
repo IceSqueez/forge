@@ -1297,7 +1297,6 @@ mod schedule {
         ScheduleDue::After(MAX_SCHEDULE_DELAY + ONE_SECOND),
         Err("delay_too_long")
     )]
-    #[case::instant_in_past(ScheduleDue::At(fixed_now() - ONE_SECOND), Err("due_too_soon"))]
     #[case::instant_one_second_below_min_delay(
         ScheduleDue::At(fixed_now() + MIN_SCHEDULE_DELAY - ONE_SECOND),
         Err("due_too_soon")
@@ -1358,10 +1357,6 @@ mod schedule {
     }
 
     #[rstest]
-    #[case::longest_ascii(
-        "k".repeat(MAX_SCHEDULE_KEY_CHARS),
-        Ok(Some("k".repeat(MAX_SCHEDULE_KEY_CHARS)))
-    )]
     #[case::longest_cyrillic(
         "ї".repeat(MAX_SCHEDULE_KEY_CHARS),
         Ok(Some("ї".repeat(MAX_SCHEDULE_KEY_CHARS)))

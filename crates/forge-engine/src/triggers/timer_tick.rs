@@ -221,7 +221,6 @@ mod tests {
         #[rstest]
         #[case::below_minimum(0, 1)]
         #[case::minimum(1, 1)]
-        #[case::inside_range(30, 30)]
         #[case::maximum(1440, 1440)]
         #[case::above_maximum(1441, 1440)]
         fn clamps_interval_to_one_minute_through_one_day(

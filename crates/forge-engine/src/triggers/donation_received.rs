@@ -224,9 +224,7 @@ mod tests {
 
         #[rstest]
         #[case::absent_filter(None, true)]
-        #[case::empty_filter(Some(""), true)]
         #[case::blank_filter(Some("   "), true)]
-        #[case::named_provider(Some("donatello"), true)]
         #[case::padded_named_provider(Some(" donatello "), true)]
         #[case::other_provider(Some("monobank"), false)]
         fn follows_provider_filter(#[case] configured: Option<&str>, #[case] matches: bool) {

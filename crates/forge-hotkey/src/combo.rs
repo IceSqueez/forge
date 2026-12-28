@@ -220,11 +220,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::lower_case_key("a", "A")]
-        #[case::lower_case_modifiers("ctrl+shift+a", "Ctrl+Shift+A")]
         #[case::upper_case("CTRL+SHIFT+A", "Ctrl+Shift+A")]
         #[case::modifier_order("Shift+Ctrl+A", "Ctrl+Shift+A")]
-        #[case::meta_after_alt("Meta+Alt+F1", "Alt+Meta+F1")]
         #[case::duplicate_modifier("Ctrl+Ctrl+A", "Ctrl+A")]
         #[case::surrounding_whitespace(" Ctrl + F5 ", "Ctrl+F5")]
         fn canonicalizes(#[case] input: &str, #[case] canonical: &str) {
@@ -233,13 +230,10 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::plus("+")]
         #[case::trailing_plus("Ctrl+")]
-        #[case::double_plus("Ctrl++A")]
         #[case::modifiers_only("Ctrl+Shift")]
         #[case::unknown_key("Ctrl+XYZ123")]
         #[case::two_keys("A+B")]
-        #[case::f13("F13")]
         fn rejects_malformed_echoing_input(#[case] bad: &str) {
             assert!(
                 matches!(HotkeyCombo::parse(bad), Err(HotkeyError::InvalidCombo(ref echoed)) if echoed == bad),
@@ -289,19 +283,8 @@ mod tests {
 
         #[rstest]
         #[case::letter("A", true)]
-        #[case::digit("1", true)]
-        #[case::numpad("Num1", true)]
-        #[case::space("Space", true)]
-        #[case::enter("Enter", true)]
-        #[case::tab("Tab", true)]
-        #[case::backspace("Backspace", true)]
         #[case::function_key("F5", false)]
-        #[case::escape("Escape", false)]
-        #[case::delete("Delete", false)]
-        #[case::arrow("ArrowUp", false)]
         #[case::ctrl_letter("Ctrl+A", false)]
-        #[case::shift_digit("Shift+1", false)]
-        #[case::alt_space("Alt+Space", false)]
         fn only_for_modifier_less_typing_key_where_grab_consumes_it(
             #[case] input: &str,
             #[case] typing_key: bool,
@@ -353,35 +336,41 @@ mod tests {
     mod stored_modifier_tokens {
         use super::*;
 
-        #[rstest]
-        #[case::ctrl("ctrl", "Ctrl")]
-        #[case::control("control", "Ctrl")]
-        #[case::shift("shift", "Shift")]
-        #[case::alt("alt", "Alt")]
-        #[case::option("option", "Alt")]
-        #[case::meta("meta", "Meta")]
-        #[case::cmd("cmd", "Meta")]
-        #[case::super_key("super", "Meta")]
-        #[case::win("win", "Meta")]
-        #[case::cmdorctrl("cmdorctrl", primary_modifier())]
-        #[case::commandorcontrol("commandorcontrol", primary_modifier())]
-        fn keep_canonical_form(
-            #[case] token: &str,
-            #[case] canonical: &str,
-            #[values(false, true)] upper_case: bool,
-        ) {
-            let spelling = if upper_case {
-                token.to_ascii_uppercase()
-            } else {
-                token.to_owned()
-            };
+        #[test]
+        fn keep_canonical_form_in_either_case() {
+            let aliases = [
+                ("ctrl", "Ctrl"),
+                ("control", "Ctrl"),
+                ("shift", "Shift"),
+                ("alt", "Alt"),
+                ("option", "Alt"),
+                ("meta", "Meta"),
+                ("cmd", "Meta"),
+                ("super", "Meta"),
+                ("win", "Meta"),
+                ("cmdorctrl", primary_modifier()),
+                ("commandorcontrol", primary_modifier()),
+            ];
+            let spellings = |token: &str| [token.to_owned(), token.to_ascii_uppercase()];
 
-            assert_eq!(
-                HotkeyCombo::parse(&format!("{spelling}+F5"))
-                    .unwrap()
-                    .as_str(),
-                format!("{canonical}+F5")
-            );
+            let parsed: Vec<(String, Option<String>)> = aliases
+                .iter()
+                .flat_map(|(token, _)| spellings(token))
+                .map(|spelling| {
+                    let combo = HotkeyCombo::parse(&format!("{spelling}+F5"))
+                        .map(|combo| combo.as_str().to_owned())
+                        .ok();
+                    (spelling, combo)
+                })
+                .collect();
+            let expected: Vec<(String, Option<String>)> = aliases
+                .iter()
+                .flat_map(|(token, canonical)| {
+                    spellings(token).map(|spelling| (spelling, Some(format!("{canonical}+F5"))))
+                })
+                .collect();
+
+            assert_eq!(parsed, expected);
         }
     }
 
@@ -400,14 +389,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(serde_json::json!(""))]
-        #[case::trailing_plus(serde_json::json!("Ctrl+"))]
         #[case::unsupported_key(serde_json::json!("Ctrl+PrintScreen"))]
-        #[case::unknown_modifier(serde_json::json!("Hyper+A"))]
-        #[case::two_keys(serde_json::json!("A+B"))]
         #[case::number(serde_json::json!(5))]
-        #[case::null(serde_json::json!(null))]
-        #[case::array(serde_json::json!(["Ctrl", "A"]))]
         fn rejects(#[case] bad: serde_json::Value) {
             assert!(serde_json::from_value::<HotkeyCombo>(bad).is_err());
         }

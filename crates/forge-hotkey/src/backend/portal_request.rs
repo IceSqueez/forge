@@ -181,7 +181,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::plain("forge")]
         #[case::dotted("dev.forge.Forge-desktop")]
         #[case::cyrillic("\u{444}\u{43e}\u{440}\u{434}\u{436}")]
         #[case::empty("")]

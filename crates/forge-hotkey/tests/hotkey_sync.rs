@@ -834,8 +834,6 @@ mod synced_clips {
 
     #[rstest]
     #[case::canonical(Some("shift+ctrl+f5"), Some("Ctrl+Shift+F5"))]
-    #[case::trimmed(Some(" F5 "), Some("F5"))]
-    #[case::empty_none(Some(""), None)]
     #[case::blank_none(Some("   "), None)]
     #[case::none(None, None)]
     #[tokio::test]

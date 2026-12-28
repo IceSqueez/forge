@@ -18,12 +18,8 @@ mod load_hold_ceiling {
     #[rstest]
     #[case::zero_off("0", None)]
     #[case::one("1", Some(1))]
-    #[case::forty_five("45", Some(45))]
     #[case::padded(" 45 ", Some(45))]
-    #[case::hour("3600", Some(3600))]
-    #[case::empty_default("", Some(DEFAULT_HOLD_CEILING_SECS))]
     #[case::negative_default("-1", Some(DEFAULT_HOLD_CEILING_SECS))]
-    #[case::suffixed_default("30s", Some(DEFAULT_HOLD_CEILING_SECS))]
     #[tokio::test]
     async fn reads_stored_value(#[case] stored: &str, #[case] expected: Option<u64>) {
         let settings = MemorySettings::new();

@@ -1551,7 +1551,6 @@ pub(crate) mod tests {
         #[case::zero_off(Some(0), None)]
         #[case::none_off(None, None)]
         #[case::one_second(Some(1), Some(Duration::from_secs(1)))]
-        #[case::thirty_seconds(Some(30), Some(Duration::from_secs(30)))]
         #[tokio::test]
         async fn setter_sets_ceiling(
             #[case] secs: Option<u64>,

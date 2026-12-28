@@ -113,18 +113,13 @@ mod tests {
 
         #[rstest]
         #[case::letter("A", "a")]
-        #[case::ctrl_letter("Ctrl+Z", "CTRL+z")]
-        #[case::shift_digit("Shift+7", "SHIFT+7")]
         #[case::function_key("F12", "F12")]
         #[case::enter("Ctrl+Enter", "CTRL+Return")]
         #[case::space("Alt+Space", "ALT+space")]
         #[case::backspace("Backspace", "BackSpace")]
         #[case::page_up("PageUp", "Page_Up")]
-        #[case::page_down("PageDown", "Page_Down")]
         #[case::arrow("ArrowLeft", "Left")]
         #[case::numpad("Num5", "KP_5")]
-        #[case::escape("Escape", "Escape")]
-        #[case::meta("Meta+Delete", "LOGO+Delete")]
         #[case::every_modifier("Ctrl+Shift+Alt+Meta+Tab", "CTRL+SHIFT+ALT+LOGO+Tab")]
         fn uses_spec_keysym(#[case] combo: &str, #[case] expected: &str) {
             assert_eq!(

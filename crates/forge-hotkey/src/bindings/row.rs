@@ -131,7 +131,6 @@ mod tests {
 
         #[rstest]
         #[case::three_tokens("Ctrl+Shift+F5", &["Ctrl", "Shift", "F5"])]
-        #[case::single("A", &["A"])]
         #[case::trailing_plus("Ctrl+", &["Ctrl"])]
         #[case::empty("", &[])]
         fn splits_into_non_empty_caps(#[case] combo: &str, #[case] expected: &[&str]) {

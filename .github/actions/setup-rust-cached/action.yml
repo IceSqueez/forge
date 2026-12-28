@@ -1,5 +1,5 @@
 name: Setup Rust with cache
-description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies (CI test jobs and manual runs), lint, clippy and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
+description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies, written only by the CI cache job; lint, clippy and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
 
 inputs:
   shared-key:
@@ -10,6 +10,11 @@ inputs:
     description: "Whether to save a new cache entry after this run. Set to 'false' on workflows that should READ the cache but not write new entries (e.g. pull-request runs and manual workflow_dispatch runs that would otherwise bloat storage with per-PR or per-run caches)."
     required: false
     default: 'true'
+
+outputs:
+  cache-hit:
+    description: "'true' when a cache entry with exactly this key was restored."
+    value: ${{ steps.rust-cache.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -34,6 +39,12 @@ runs:
       uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       with:
         components: rustfmt,clippy
-        cache-shared-key: ${{ inputs.shared-key }}-${{ steps.root-manifest.outputs.hash }}
+        cache: false
+
+    - name: Restore Rust cache
+      id: rust-cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.shared-key }}-${{ steps.root-manifest.outputs.hash }}
         cache-on-failure: 'false'
-        cache-save-if: ${{ inputs.save-if }}
+        save-if: ${{ inputs.save-if }}

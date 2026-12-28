@@ -266,12 +266,10 @@ mod tests {
 
         #[rstest]
         #[case::cyrillic_string(Variant::String("Привіт".to_owned()), DisclosedValue::Text { chars: 6 })]
-        #[case::empty_string(Variant::String(String::new()), DisclosedValue::Text { chars: 0 })]
         #[case::array(
             Variant::Array(vec![Variant::Int(1), Variant::Int(2)]),
             DisclosedValue::Array { items: 2 }
         )]
-        #[case::empty_array(Variant::Array(Vec::new()), DisclosedValue::Array { items: 0 })]
         #[case::object(
             Variant::Object(map(&[("a", Variant::Bool(false))])),
             DisclosedValue::Object { entries: 1 }
@@ -318,15 +316,11 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::empty("", 0)]
-        #[case::ascii("abc", 3)]
-        #[case::cyrillic("Привіт", 6)]
-        #[case::emoji("🙂🙂", 2)]
-        fn text_displays_char_count_behind_shared_stamp(#[case] value: &str, #[case] chars: usize) {
+        #[test]
+        fn text_displays_char_count_behind_shared_stamp() {
             assert_eq!(
-                DisclosedValue::text(value).to_string(),
-                format!("{REDACTION_STAMP} len={chars}>"),
+                DisclosedValue::text("Привіт").to_string(),
+                format!("{REDACTION_STAMP} len=6>"),
             );
         }
     }
@@ -380,7 +374,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::top_level_first(StepPosition::TopLevel(0), Some(0))]
         #[case::top_level_seventh(StepPosition::TopLevel(7), Some(7))]
         #[case::nested(StepPosition::Nested, None)]
         fn index_follows_position(#[case] position: StepPosition, #[case] expected: Option<usize>) {

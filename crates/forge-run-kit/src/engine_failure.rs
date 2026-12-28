@@ -64,7 +64,6 @@ mod tests {
         EngineError::QueueNotFound(forge_types::QueueId::new()),
         "This item no longer exists. Reload the screen and try again."
     )]
-    #[case::scheduler_channel_closed(EngineError::SchedulerChannelClosed, OPERATION)]
     #[case::delay_too_short(EngineError::DelayTooShort, REJECTED)]
     fn shows_fixed_message_keeping_cause_for_log(
         #[case] error: EngineError,

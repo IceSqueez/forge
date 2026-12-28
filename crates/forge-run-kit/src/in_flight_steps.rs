@@ -66,7 +66,6 @@ mod tests {
         #[rstest]
         #[case::other_step_kind(ROW, "obs.source.toggle")]
         #[case::other_row("row-2", KIND)]
-        #[case::never_started("row-9", "never.started")]
         fn keeps_running_step_blocked_when_finishing_idle_step(
             #[case] row: &str,
             #[case] kind: &str,

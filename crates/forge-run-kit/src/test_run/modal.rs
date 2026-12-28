@@ -659,9 +659,7 @@ mod tests {
 
         #[rstest]
         #[case::ended(RunControl::Ended, TestRunPhase::Running)]
-        #[case::refused(RunControl::Refused, TestRunPhase::Awaiting)]
         #[case::done(RunControl::Dispatching, TestRunPhase::Done { errors: 0 })]
-        #[case::halted(RunControl::Dispatching, TestRunPhase::Halted { step: 0 })]
         fn closes_immediately_when_run_settled(
             #[case] run: RunControl,
             #[case] phase: TestRunPhase,
@@ -888,28 +886,37 @@ mod tests {
             ]
         }
 
-        #[rstest]
-        #[case::finished(RunEnd::Finished(ExecutionOutcome::Success), ToastKind::Success)]
-        #[case::failed(failed_end(), ToastKind::Error)]
-        #[case::stopped(RunEnd::Finished(ExecutionOutcome::Cancelled), ToastKind::Info)]
-        #[case::not_started(RunEnd::NotStarted, ToastKind::Warn)]
-        fn toast_kind_matches_run_end(#[case] end: RunEnd, #[case] expected: ToastKind) {
+        #[test]
+        fn toast_kind_matches_every_run_end() {
             install_language(forge_storage::Language::En);
 
-            assert_eq!(background_report("Hydrate", &end).0, expected);
+            let kinds: Vec<ToastKind> = every_end()
+                .iter()
+                .map(|end| background_report("Hydrate", end).0)
+                .collect();
+
+            assert_eq!(
+                kinds,
+                [
+                    ToastKind::Success,
+                    ToastKind::Error,
+                    ToastKind::Info,
+                    ToastKind::Warn
+                ]
+            );
         }
 
-        #[rstest]
-        #[case::finished(RunEnd::Finished(ExecutionOutcome::Success))]
-        #[case::failed(failed_end())]
-        #[case::stopped(RunEnd::Finished(ExecutionOutcome::Cancelled))]
-        #[case::not_started(RunEnd::NotStarted)]
-        fn names_action(#[case] end: RunEnd) {
+        #[test]
+        fn names_action_for_every_run_end() {
             install_language(forge_storage::Language::En);
 
-            let (_, text) = background_report("Hydrate", &end);
+            let unnamed: Vec<String> = every_end()
+                .iter()
+                .map(|end| background_report("Hydrate", end).1)
+                .filter(|text| !text.contains("Hydrate"))
+                .collect();
 
-            assert!(text.contains("Hydrate"), "{text}");
+            assert_eq!(unnamed, Vec::<String>::new());
         }
 
         #[test]

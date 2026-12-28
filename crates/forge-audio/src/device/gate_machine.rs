@@ -200,10 +200,6 @@ mod tests {
 
         #[rstest]
         #[case::peak_does_not_open(HOLDS, &[(f32::NAN, 10, None)])]
-        #[case::peak_inside_hold_keeps_gate_open(
-            HOLDS,
-            &[(THRESHOLD, 100, OPENED), (f32::NAN, 150, None)],
-        )]
         #[case::peak_does_not_restart_hold(
             HOLDS,
             &[

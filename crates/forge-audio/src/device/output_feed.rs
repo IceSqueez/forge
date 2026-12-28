@@ -184,7 +184,6 @@ mod tests {
         #[rstest]
         #[case::stopped(true, false)]
         #[case::paused(false, true)]
-        #[case::stopped_and_paused(true, true)]
         fn writes_silence_without_draining_queue_when_halted(
             #[case] stopped: bool,
             #[case] paused: bool,

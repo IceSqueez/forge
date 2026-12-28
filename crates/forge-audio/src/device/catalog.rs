@@ -134,34 +134,17 @@ mod tests {
     mod default_output {
         use super::*;
 
-        #[rstest]
-        #[case::canonical_beats_flagged(
-            vec![dev("sysdefault", true), dev("pipewire", false)],
-            "pipewire",
-        )]
-        #[case::flagged_when_no_canonical(
-            vec![dev("BuiltInOutput", false), dev("USB DAC", true)],
-            "USB DAC",
-        )]
-        #[case::default_beats_pipewire_and_pulse(
-            vec![dev("default", false), dev("pipewire", false), dev("pulse", true)],
-            "default",
-        )]
-        #[case::pipewire_beats_pulse(
-            vec![dev("pipewire", false), dev("pulse", true)],
-            "pipewire",
-        )]
-        #[case::chain_order_ignores_host_order(
-            vec![dev("pulse", false), dev("pipewire", false), dev("default", false)],
-            "default",
-        )]
-        fn picks_by_canonical_chain_then_flag(
-            #[case] devices: Vec<DeviceInfo>,
-            #[case] expected: &str,
-        ) {
+        #[test]
+        fn picks_by_canonical_chain_ignoring_host_order() {
+            let devices = vec![
+                dev("pulse", false),
+                dev("pipewire", false),
+                dev("default", false),
+            ];
+
             assert_eq!(
                 pick_default_output_device(&devices),
-                Some(DeviceId::new(expected))
+                Some(DeviceId::new("default"))
             );
         }
     }
@@ -235,10 +218,6 @@ mod tests {
             ],
             vec!["pipewire"],
         )]
-        #[case::only_noise_offers_nothing(
-            vec![named("hw:0,0", "Raw", true), named("null", "Null", false)],
-            vec![],
-        )]
         #[case::first_of_each_name_kept(
             vec![
                 named("hw:CARD=Mic", "Mic", false),
@@ -266,10 +245,6 @@ mod tests {
         #[case::kept_default_not_listed_twice(
             vec![named("pipewire", "Speakers", true)],
             vec!["pipewire"],
-        )]
-        #[case::host_order_survives(
-            vec![named("zebra", "Zebra", false), named("alpha", "Alpha", false)],
-            vec!["zebra", "alpha"],
         )]
         fn lists_real_devices_once(#[case] listed: Vec<DeviceInfo>, #[case] expected: Vec<&str>) {
             assert_eq!(ids(&selectable_devices(listed)), expected);

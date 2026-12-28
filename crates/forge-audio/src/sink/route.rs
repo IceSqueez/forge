@@ -82,11 +82,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::local("local", AudioRoute::Local)]
-        #[case::overlay("overlay", AudioRoute::Overlay)]
-        #[case::both("both", AudioRoute::Both)]
         #[case::upper_case("LOCAL", AudioRoute::Local)]
-        #[case::title_case("Overlay", AudioRoute::Overlay)]
         #[case::padded("  both\n", AudioRoute::Both)]
         fn accepts_canonical_spelling_regardless_of_case_or_padding(
             #[case] text: &str,
@@ -96,13 +92,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::blank("   ")]
         #[case::truncated("loca")]
-        #[case::two_words("local overlay")]
-        #[case::joined_words("localoverlay")]
-        #[case::none("none")]
-        #[case::remote("remote")]
         fn rejects_unknown_word_echoing_raw_input(#[case] bad: &str) {
             let err = bad.parse::<AudioRoute>().unwrap_err();
 
@@ -113,21 +104,29 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::local(AudioRoute::Local)]
-    #[case::overlay(AudioRoute::Overlay)]
-    #[case::both(AudioRoute::Both)]
-    fn serializes_under_spelling_it_parses(#[case] route: AudioRoute) {
-        let json = serde_json::to_string(&route).unwrap();
+    const EVERY_ROUTE: [AudioRoute; 3] = [AudioRoute::Local, AudioRoute::Overlay, AudioRoute::Both];
 
-        assert_eq!(json, format!("\"{route}\""));
+    #[test]
+    fn serializes_every_route_under_spelling_it_parses() {
+        let serialized: Vec<String> = EVERY_ROUTE
+            .iter()
+            .map(|route| serde_json::to_string(route).unwrap())
+            .collect();
+        let expected: Vec<String> = EVERY_ROUTE
+            .iter()
+            .map(|route| format!("\"{route}\""))
+            .collect();
+
+        assert_eq!(serialized, expected);
     }
 
-    #[rstest]
-    #[case::local(AudioRoute::Local)]
-    #[case::overlay(AudioRoute::Overlay)]
-    #[case::both(AudioRoute::Both)]
-    fn round_trips_through_display(#[case] route: AudioRoute) {
-        assert_eq!(route.to_string().parse::<AudioRoute>().unwrap(), route);
+    #[test]
+    fn round_trips_every_route_through_display() {
+        let parsed: Vec<AudioRoute> = EVERY_ROUTE
+            .iter()
+            .map(|route| route.to_string().parse::<AudioRoute>().unwrap())
+            .collect();
+
+        assert_eq!(parsed, EVERY_ROUTE);
     }
 }

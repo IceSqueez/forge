@@ -54,8 +54,6 @@ impl RemoteFailure {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rstest::rstest;
-
     use super::*;
 
     const REFUSAL_REASON: &str = "autoplay blocked";
@@ -99,17 +97,18 @@ mod tests {
             assert_eq!(message.detail().map(|d| d.as_str()), Some(REFUSAL_REASON));
         }
 
-        #[rstest]
-        #[case::empty_page_refusal(RemoteFailure::PageRefused(String::new()))]
-        #[case::clip_not_offered(RemoteFailure::ClipNotOffered)]
-        #[case::not_delivered(RemoteFailure::NotDelivered)]
-        #[case::not_pending(RemoteFailure::NotPending)]
-        #[case::never_fetched(RemoteFailure::NeverFetched)]
-        #[case::no_verdict(RemoteFailure::NoVerdict)]
-        #[case::withdrawn(RemoteFailure::Withdrawn)]
-        #[case::server_stopped(RemoteFailure::ServerStopped)]
-        fn is_absent_without_upstream_reason(#[case] failure: RemoteFailure) {
-            assert!(failure.message().detail().is_none());
+        #[test]
+        fn is_absent_without_upstream_reason() {
+            let with_detail: Vec<RemoteFailure> = every_failure()
+                .into_iter()
+                .map(|failure| match failure {
+                    RemoteFailure::PageRefused(_) => RemoteFailure::PageRefused(String::new()),
+                    other => other,
+                })
+                .filter(|failure| failure.message().detail().is_some())
+                .collect();
+
+            assert!(with_detail.is_empty(), "{with_detail:?}");
         }
     }
 }

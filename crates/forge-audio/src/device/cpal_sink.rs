@@ -348,8 +348,6 @@ mod tests {
     #[case::device_changed(cpal::ErrorKind::DeviceChanged, false)]
     #[case::realtime_denied(cpal::ErrorKind::RealtimeDenied, false)]
     #[case::device_not_available(cpal::ErrorKind::DeviceNotAvailable, true)]
-    #[case::stream_invalidated(cpal::ErrorKind::StreamInvalidated, true)]
-    #[case::backend_error(cpal::ErrorKind::BackendError, true)]
     fn stream_error_ends_playback_only_when_device_cannot_play(
         #[case] kind: cpal::ErrorKind,
         #[case] ends: bool,

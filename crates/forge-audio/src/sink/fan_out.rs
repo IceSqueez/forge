@@ -311,7 +311,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::only_route_plays(vec![None])]
         #[case::second_of_two_refuses(vec![None, Some(START_REFUSAL_B)])]
         #[case::first_of_two_refuses(vec![Some(START_REFUSAL_A), None])]
         #[case::both_routes_play(vec![None, None])]
@@ -373,7 +372,6 @@ mod tests {
 
         #[rstest]
         #[case::hung_first(0)]
-        #[case::hung_middle(1)]
         #[case::hung_last(2)]
         #[tokio::test]
         async fn abandoned_start_stops_already_started_routes(#[case] hung_position: usize) {

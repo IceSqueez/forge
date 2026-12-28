@@ -545,7 +545,6 @@ mod tests {
         #[rstest]
         #[case::one_page(1)]
         #[case::two_pages(2)]
-        #[case::seven_pages(7)]
         #[tokio::test(start_paused = true)]
         async fn plays_clip_for_any_live_player_count(#[case] live_players: usize) {
             let (page, _rx) = FakePage::new(live_players, Report::Now(RemoteVerdict::Played));

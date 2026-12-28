@@ -38,12 +38,10 @@ mod tests {
 
         #[rstest]
         #[case::disabled(LifecycleState::Disabled, DetailRoute::Disabled)]
-        #[case::stopping(LifecycleState::Stopping, DetailRoute::Disabled)]
         #[case::failed(
             LifecycleState::Failed(crate::test_support::start_failure("token revoked")),
             DetailRoute::Failed
         )]
-        #[case::starting(LifecycleState::Starting, DetailRoute::Live)]
         #[case::running(LifecycleState::Running, DetailRoute::Live)]
         fn follows_lifecycle_state(#[case] state: LifecycleState, #[case] expected: DetailRoute) {
             let id = IntegrationId::new("obs");

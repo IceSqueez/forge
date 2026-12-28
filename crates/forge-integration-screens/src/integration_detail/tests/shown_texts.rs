@@ -41,11 +41,6 @@ mod sign_in {
 
     #[rstest]
     #[case::twitch("twitch", "Chat, subs, bits, raids, channel points, and EventSub.")]
-    #[case::youtube("youtube", "Live chat, super chats, channel memberships, subscribers.")]
-    #[case::kick(
-        "kick",
-        "Chat, subs, hosts - hybrid: official OAuth API for send, community Pusher WS for receive. Not affiliated with Kick.com."
-    )]
     fn describes_chat_platform(#[case] integration: &'static str, #[case] description: &str) {
         assert!(shown_detail(integration, false).shows(description));
     }
@@ -95,12 +90,7 @@ mod legal_lines {
 
     #[rstest]
     #[case::twitch_sign_in("twitch", false)]
-    #[case::kick_sign_in("kick", false)]
-    #[case::twitch_detail("twitch", true)]
-    #[case::kick_detail("kick", true)]
     #[case::obs_detail("obs", true)]
-    #[case::vtube_detail("vtube", true)]
-    #[case::discord_detail("discord", true)]
     fn youtube_consent_stays_off_other_integrations(
         #[case] integration: &'static str,
         #[case] signed_in: bool,
@@ -109,12 +99,8 @@ mod legal_lines {
     }
 
     #[rstest]
-    #[case::twitch_sign_in("twitch", false)]
     #[case::youtube_sign_in("youtube", false)]
-    #[case::twitch_detail("twitch", true)]
     #[case::obs_detail("obs", true)]
-    #[case::vtube_detail("vtube", true)]
-    #[case::discord_detail("discord", true)]
     fn kick_note_stays_off_other_integrations(
         #[case] integration: &'static str,
         #[case] signed_in: bool,

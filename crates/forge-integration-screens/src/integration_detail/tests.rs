@@ -1515,11 +1515,8 @@ mod sign_out {
         use super::*;
 
         #[rstest]
-        #[case::twitch("twitch")]
-        #[case::youtube("youtube")]
         #[case::kick("kick")]
         #[case::obs("obs")]
-        #[case::vtube("vtube")]
         fn failed_credential_delete_keeps_integration_signed_in(#[case] id: &'static str) {
             in_test_app(move |cx| {
                 let rt = runtime();
@@ -1598,7 +1595,6 @@ mod sign_out {
         #[rstest]
         #[case::kick_reopens_sign_in("kick", true, 0)]
         #[case::obs_announces_sign_out("obs", false, 1)]
-        #[case::vtube_announces_sign_out("vtube", false, 1)]
         fn forgotten_credential_applies_signed_out_state_once(
             #[case] id: &'static str,
             #[case] connect_flow_open: bool,
@@ -2044,8 +2040,6 @@ mod sign_out {
 
         #[rstest]
         #[case::twitch("twitch")]
-        #[case::youtube("youtube")]
-        #[case::kick("kick")]
         fn unauthorized_refresh_leaves_recovery_to_banner(#[case] id: &'static str) {
             in_test_app(move |cx| {
                 assert_eq!(

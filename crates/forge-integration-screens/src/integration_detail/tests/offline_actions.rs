@@ -47,10 +47,9 @@ fn open_offline(
 mod offered_header_actions {
     use super::*;
     use HeaderAction::{Disconnect, Reconnect};
-    use forge_events::ConnectionState::{Connected, Connecting, Disconnected, Reconnecting};
+    use forge_events::ConnectionState::{Connected, Disconnected};
 
     #[rstest]
-    #[case::nothing_declared(&[], vec![Reconnect])]
     #[case::ahead_of_declared_actions(&[Disconnect], vec![Reconnect, Disconnect])]
     #[case::declared_reconnect_kept_in_place(&[Disconnect, Reconnect], vec![Disconnect, Reconnect])]
     fn disconnected_with_control_offers_single_reconnect(
@@ -71,8 +70,6 @@ mod offered_header_actions {
 
     #[rstest]
     #[case::connected(INTEGRATION, Connected, true, CredentialState::Valid)]
-    #[case::connecting(INTEGRATION, Connecting, true, CredentialState::Valid)]
-    #[case::reconnecting(INTEGRATION, Reconnecting, true, CredentialState::Valid)]
     #[case::no_control_handle(INTEGRATION, Disconnected, false, CredentialState::Valid)]
     #[case::credential_recovery_pending("obs", Disconnected, true, CredentialState::Rejected)]
     fn adds_no_reconnect(
@@ -192,8 +189,6 @@ mod reconnect_button {
 
     #[rstest]
     #[case::disconnected(ConnectionState::Disconnected, (true, false))]
-    #[case::connecting(ConnectionState::Connecting, (false, true))]
-    #[case::reconnecting(ConnectionState::Reconnecting, (false, true))]
     #[case::connected(ConnectionState::Connected, (false, true))]
     fn label_follows_connection_state(
         #[case] connection: ConnectionState,

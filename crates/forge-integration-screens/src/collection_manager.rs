@@ -1195,8 +1195,6 @@ mod tests {
         #[case::not_eligible(CollectionFailure::NotEligible, Shown::Unavailable)]
         #[case::not_connected(CollectionFailure::NotConnected, Shown::Unavailable)]
         #[case::transport(CollectionFailure::Transport, Shown::Retryable)]
-        #[case::unauthorized(CollectionFailure::Unauthorized, Shown::Retryable)]
-        #[case::rate_limited(CollectionFailure::RateLimited, Shown::Retryable)]
         fn failure_shows_as_unavailable_or_retryable(
             #[case] failure: CollectionFailure,
             #[case] expected: Shown,

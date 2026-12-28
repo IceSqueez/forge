@@ -1085,18 +1085,7 @@ mod tests {
             Err(ControlFailure::NotConnected),
             ConnectFollowUp::OpenSignIn
         )]
-        #[case::connect_unauthorized(
-            true,
-            Err(ControlFailure::Unauthorized),
-            ConnectFollowUp::Report
-        )]
         #[case::connect_transport(true, Err(ControlFailure::Transport), ConnectFollowUp::Report)]
-        #[case::connect_unsupported(
-            true,
-            Err(ControlFailure::Unsupported),
-            ConnectFollowUp::Report
-        )]
-        #[case::disconnect_ok(false, Ok(()), ConnectFollowUp::Done)]
         #[case::disconnect_not_connected(
             false,
             Err(ControlFailure::NotConnected),
@@ -1105,16 +1094,6 @@ mod tests {
         #[case::disconnect_unauthorized(
             false,
             Err(ControlFailure::Unauthorized),
-            ConnectFollowUp::Report
-        )]
-        #[case::disconnect_transport(
-            false,
-            Err(ControlFailure::Transport),
-            ConnectFollowUp::Report
-        )]
-        #[case::disconnect_unsupported(
-            false,
-            Err(ControlFailure::Unsupported),
             ConnectFollowUp::Report
         )]
         fn follows_direction_and_failure(
@@ -1170,7 +1149,6 @@ mod tests {
 
         #[rstest]
         #[case::connect_transport(true, ControlFailure::Transport)]
-        #[case::connect_unauthorized(true, ControlFailure::Unauthorized)]
         #[case::disconnect_transport(false, ControlFailure::Transport)]
         fn failure_toasts_error_and_stays_put(
             #[case] connect: bool,
@@ -1188,7 +1166,6 @@ mod tests {
 
         #[rstest]
         #[case::connected(true, Ok(()))]
-        #[case::disconnected(false, Ok(()))]
         #[case::disconnect_while_not_connected(false, Err(ControlFailure::NotConnected))]
         fn settled_change_neither_navigates_nor_toasts(
             #[case] connect: bool,

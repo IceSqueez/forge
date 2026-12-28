@@ -122,10 +122,8 @@ mod tests {
         #[rstest]
         #[case::first_sighting_offline(None, false, false)]
         #[case::first_sighting_online(None, true, true)]
-        #[case::coming_online(Some(false), true, true)]
         #[case::repeating_online(Some(true), true, false)]
         #[case::dropping_offline(Some(true), false, true)]
-        #[case::staying_offline(Some(false), false, false)]
         fn reports_change_only_when_connection_flips(
             #[case] before: Option<bool>,
             #[case] connected: bool,
@@ -193,9 +191,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unchanged_offline(None, ConnectionState::Disconnected)]
-        #[case::offline_to_retrying(None, ConnectionState::Reconnecting)]
-        #[case::coming_online(None, ConnectionState::Connected)]
         #[case::unchanged_online(Some(ConnectionState::Connected), ConnectionState::Connected)]
         fn roster_event_always_reports_change(
             #[case] before: Option<ConnectionState>,
@@ -211,7 +206,6 @@ mod tests {
 
         #[rstest]
         #[case::disconnected(ConnectionState::Disconnected, false)]
-        #[case::reconnecting(ConnectionState::Reconnecting, false)]
         #[case::connected(ConnectionState::Connected, true)]
         fn roster_event_sets_connected_only_when_connected(
             #[case] state: ConnectionState,

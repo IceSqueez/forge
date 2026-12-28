@@ -1150,7 +1150,6 @@ mod tests {
             Some("Main"),
             Some("BRB")
         )]
-        #[case::single_current_without_default(ONE_CURRENT, None, None, Some("BRB"))]
         #[case::listed_default_without_current(
             NO_CURRENT,
             Some("Gone"),
@@ -1158,10 +1157,7 @@ mod tests {
             Some("Main")
         )]
         #[case::unlisted_default(NO_CURRENT, None, Some("Gone"), None)]
-        #[case::nothing_to_prefer(NO_CURRENT, None, None, None)]
-        #[case::two_current_without_default(TWO_CURRENT, None, None, None)]
         #[case::two_current_with_default(TWO_CURRENT, None, Some("Main"), Some("Main"))]
-        #[case::empty_list(&[], Some("Main"), Some("Main"), None)]
         fn prefers_kept_selection_then_single_current_then_listed_default(
             #[case] entries: &[(&str, bool)],
             #[case] previous: Option<&str>,

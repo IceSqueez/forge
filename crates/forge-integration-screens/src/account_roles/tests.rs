@@ -494,18 +494,19 @@ mod rendering {
         shown(bot_roles, move |mounted, cx| mounted.publish(cx, status))
     }
 
-    #[rstest]
-    #[case::title(role_text(BOT, "title"))]
-    #[case::header_status(role_text(BOT, "absent"))]
-    #[case::intro(role_text(BOT, "intro"))]
-    #[case::sign_in_button(role_text(BOT, "sign in"))]
-    fn absent_role_shows_its_sign_in_card(#[case] text: String) {
+    #[test]
+    fn absent_role_shows_its_sign_in_card() {
         let shown = shown(
             || signing_in_roles(DeviceCodeEnding::AwaitingCancel),
             |_, _| {},
         );
+        let missing: Vec<String> = ["title", "absent", "intro", "sign in"]
+            .into_iter()
+            .map(|key| role_text(BOT, key))
+            .filter(|text| !shown.shows(text))
+            .collect();
 
-        assert!(shown.shows(&text), "{text}: {:?}", shown.lines());
+        assert_eq!(missing, Vec::<String>::new(), "{:?}", shown.lines());
     }
 
     #[test]
@@ -524,18 +525,23 @@ mod rendering {
         assert!(shown.shows(&text), "{text}: {:?}", shown.lines());
     }
 
-    #[rstest]
-    #[case::header_status(role_text(BOT, "reauth status"))]
-    #[case::detail(role_text(BOT, "reauth detail"))]
-    #[case::fallback(FALLBACK.to_owned())]
-    #[case::action(role_text(BOT, "reauth action"))]
-    fn reauth_required_role_shows_recovery_card(#[case] text: String) {
+    #[test]
+    fn reauth_required_role_shows_recovery_card() {
         let shown = shown(
             || signing_in_roles(DeviceCodeEnding::AwaitingCancel),
             |mounted, cx| mounted.publish(cx, role_status(reauth_required(Some(FALLBACK)))),
         );
+        let missing: Vec<String> = [
+            role_text(BOT, "reauth status"),
+            role_text(BOT, "reauth detail"),
+            FALLBACK.to_owned(),
+            role_text(BOT, "reauth action"),
+        ]
+        .into_iter()
+        .filter(|text| !shown.shows(text))
+        .collect();
 
-        assert!(shown.shows(&text), "{text}: {:?}", shown.lines());
+        assert_eq!(missing, Vec::<String>::new(), "{:?}", shown.lines());
     }
 
     #[rstest]
@@ -659,11 +665,8 @@ mod rendering {
         assert!(shown.shows(&refused), "{:?}", shown.lines());
     }
 
-    #[rstest]
-    #[case::label("Sent as")]
-    #[case::account("@streamer")]
-    #[case::role("streamer account")]
-    fn sender_line_shows_who_chat_goes_out_as(#[case] text: &'static str) {
+    #[test]
+    fn sender_line_shows_who_chat_goes_out_as() {
         let shown = shown(bot_roles, |mounted, cx| {
             mounted.roles.publish(|snapshot| {
                 snapshot.sender = Some(AccountSenderLine {
@@ -674,8 +677,12 @@ mod rendering {
             });
             cx.run_until_parked();
         });
+        let missing: Vec<&str> = ["Sent as", "@streamer", "streamer account"]
+            .into_iter()
+            .filter(|text| !shown.shows(text))
+            .collect();
 
-        assert!(shown.shows(text), "{text}: {:?}", shown.lines());
+        assert_eq!(missing, Vec::<&str>::new(), "{:?}", shown.lines());
     }
 }
 

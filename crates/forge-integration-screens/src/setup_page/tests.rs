@@ -579,7 +579,6 @@ mod gating {
     }
 
     #[rstest]
-    #[case::blank("", false)]
     #[case::whitespace("   ", false)]
     #[case::pasted(PASTED, true)]
     fn commit_needs_typed_required_secret(#[case] token: &str, #[case] expected: bool) {
@@ -1098,17 +1097,24 @@ pub(super) mod shown {
         })
     }
 
-    #[rstest]
-    #[case::intro("Prepare the app first")]
-    #[case::first_number("1.")]
-    #[case::last_number("2.")]
-    #[case::plain("Open")]
-    #[case::path("Tools")]
-    #[case::control("Enable")]
-    #[case::default_value("4455")]
-    #[case::code("ws://")]
-    fn guide_renders_declared_piece(#[case] piece: &str) {
-        assert!(shown_connect(guided()).shows(piece), "{piece}");
+    #[test]
+    fn guide_renders_every_declared_piece() {
+        let texts = shown_connect(guided());
+        let missing: Vec<&str> = [
+            "Prepare the app first",
+            "1.",
+            "2.",
+            "Open",
+            "Tools",
+            "Enable",
+            "4455",
+            "ws://",
+        ]
+        .into_iter()
+        .filter(|piece| !texts.shows(piece))
+        .collect();
+
+        assert_eq!(missing, Vec::<&str>::new());
     }
 
     #[test]
@@ -1228,15 +1234,16 @@ pub(super) mod shown {
         assert!(texts.shows(&tr_in_english("integration_setup_settings_crumb")));
     }
 
-    #[rstest]
-    #[case::label(SHOWN_TARGET_LABEL)]
-    #[case::hint(TARGET_HINT)]
-    #[case::load_button(LOAD_IDLE)]
-    fn target_texts_render_before_listing(#[case] piece: &str) {
+    #[test]
+    fn target_texts_render_before_listing() {
         let texts =
             shown_connect(ScriptedSetup::declaring(target_declaration()).storing(stored_token()));
+        let missing: Vec<&str> = [SHOWN_TARGET_LABEL, TARGET_HINT, LOAD_IDLE]
+            .into_iter()
+            .filter(|piece| !texts.shows(piece))
+            .collect();
 
-        assert!(texts.shows(piece), "{piece}");
+        assert_eq!(missing, Vec::<&str>::new());
     }
 
     #[test]

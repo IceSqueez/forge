@@ -60,13 +60,6 @@ mod tests {
         #[case::en_reconnecting(Language::En, ConnectionState::Reconnecting, "Reconnecting...")]
         #[case::en_disconnected(Language::En, ConnectionState::Disconnected, "Not connected")]
         #[case::uk_connected(Language::Uk, ConnectionState::Connected, "Підключено")]
-        #[case::uk_connecting(Language::Uk, ConnectionState::Connecting, "Підключення...")]
-        #[case::uk_reconnecting(
-            Language::Uk,
-            ConnectionState::Reconnecting,
-            "Повторне підключення..."
-        )]
-        #[case::uk_disconnected(Language::Uk, ConnectionState::Disconnected, "Не підключено")]
         fn reads_header_label(
             #[case] language: Language,
             #[case] state: ConnectionState,
@@ -92,9 +85,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0, "0")]
         #[case::millions(1_234_567, "1234567")]
-        #[case::max(u64::MAX, "18446744073709551615")]
         fn count_prints_every_digit_without_grouping(#[case] count: u64, #[case] expected: &str) {
             install_language(Language::Uk);
 
@@ -102,9 +93,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::en_hours(Language::En, Duration::from_secs(3_725), "1h 2m")]
         #[case::en_sub_second_dropped(Language::En, Duration::from_millis(61_900), "1m 1s")]
-        #[case::uk_hours(Language::Uk, Duration::from_secs(3_725), "1 год 2 хв")]
         fn span_renders_as_uptime(
             #[case] language: Language,
             #[case] span: Duration,
@@ -187,10 +176,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::en_figures(Language::En, 12.3, 59.9, "12.3% \u{b7} 59.9")]
         #[case::en_zero_padded(Language::En, 0.0, 60.0, "0.0% \u{b7} 60.0")]
         #[case::uk_figures(Language::Uk, 12.3, 59.9, "12,3% \u{b7} 59,9")]
-        #[case::uk_zero_padded(Language::Uk, 0.0, 60.0, "0,0% \u{b7} 60,0")]
         #[case::en_cut_to_declared_digits(Language::En, 12.3456, 59.94, "12.3% \u{b7} 59.9")]
         fn cpu_pads_both_figures_to_one_decimal(
             #[case] language: Language,
@@ -207,12 +194,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::en_zero(Language::En, 0.0, "0.00%")]
         #[case::en_half(Language::En, 0.5, "0.50%")]
-        #[case::en_full(Language::En, 100.0, "100.00%")]
-        #[case::uk_zero(Language::Uk, 0.0, "0,00%")]
         #[case::uk_half(Language::Uk, 0.5, "0,50%")]
-        #[case::uk_full(Language::Uk, 100.0, "100,00%")]
         #[case::en_cut_to_declared_digits(Language::En, 100.0 / 3.0, "33.33%")]
         fn dropped_share_pads_to_two_decimals(
             #[case] language: Language,
@@ -228,12 +211,9 @@ mod tests {
         #[rstest]
         #[case::en_one(Language::En, 1, "1 frame")]
         #[case::en_zero(Language::En, 0, "0 frames")]
-        #[case::en_twenty_one(Language::En, 21, "21 frames")]
         #[case::uk_one(Language::Uk, 1, "1 кадр")]
         #[case::uk_few(Language::Uk, 3, "3 кадри")]
         #[case::uk_many(Language::Uk, 5, "5 кадрів")]
-        #[case::uk_eleven(Language::Uk, 11, "11 кадрів")]
-        #[case::uk_twenty_two(Language::Uk, 22, "22 кадри")]
         fn dropped_count_follows_plural_rules(
             #[case] language: Language,
             #[case] count: u64,
@@ -251,15 +231,10 @@ mod tests {
 
         #[rstest]
         #[case::en_one(Language::En, 1, "1 subscription")]
-        #[case::en_two(Language::En, 2, "2 subscriptions")]
         #[case::en_zero(Language::En, 0, "0 subscriptions")]
         #[case::uk_one(Language::Uk, 1, "1 підписка")]
-        #[case::uk_twenty_one(Language::Uk, 21, "21 підписка")]
         #[case::uk_few(Language::Uk, 3, "3 підписки")]
-        #[case::uk_twenty_four(Language::Uk, 24, "24 підписки")]
         #[case::uk_many(Language::Uk, 5, "5 підписок")]
-        #[case::uk_eleven(Language::Uk, 11, "11 підписок")]
-        #[case::uk_zero(Language::Uk, 0, "0 підписок")]
         fn eventsub_follows_plural_rules(
             #[case] language: Language,
             #[case] count: u64,

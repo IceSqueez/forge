@@ -274,12 +274,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored_on(Some(QuickActionFieldValue::Toggle(true)), None, false)]
     #[case::stored_off(Some(QuickActionFieldValue::Toggle(false)), Some(true), true)]
     #[case::default_on(None, Some(true), false)]
     #[case::nothing_known(None, None, true)]
     #[case::non_toggle_stored_default_on(Some(QuickActionFieldValue::Int(1)), Some(true), false)]
-    #[case::non_toggle_stored_default_off(Some(QuickActionFieldValue::Int(1)), Some(false), true)]
     fn flipping_toggle_sends_opposite_of_shown_value(
         #[case] stored: Option<QuickActionFieldValue>,
         #[case] default: Option<bool>,

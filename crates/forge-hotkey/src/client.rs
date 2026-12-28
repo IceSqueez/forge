@@ -259,32 +259,6 @@ impl HotkeyClient {
     pub fn last_synthesized_release(&self) -> Option<time::OffsetDateTime> {
         self.health.state.lock_recover().last_synthesized_release_at
     }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_test(backend_tier: BackendTier) -> Arc<Self> {
-        use crate::backend::tests::MockPortalBackend;
-        use forge_events::test_support::NullPublisher;
-
-        let (backend, _tx) = MockPortalBackend::new();
-        let (control_tx, _control_rx) = mpsc::channel::<SupervisorCommand>(8);
-
-        Arc::new(Self {
-            id: crate::HOTKEY_INTEGRATION.id,
-            config: HotkeyConfig::default(),
-            backend: Arc::new(backend),
-            registrations: RwLock::new(Registrations::default()),
-            refused: Mutex::new(Vec::new()),
-            id_counter: AtomicU32::new(1),
-            publisher: Arc::new(NullPublisher),
-            health: HealthHub::new(),
-            backend_tier,
-            enabled: Arc::new(AtomicBool::new(true)),
-            hold: HoldLedger::new(HotkeyConfig::default().hold_ceiling_secs),
-            control_tx,
-            registration_serial: tokio::sync::Mutex::new(()),
-            tasks: TaskOwner::new(),
-        })
-    }
 }
 
 async fn select_and_start(

@@ -50,8 +50,6 @@ pub use auth::{
 };
 pub use bot_account::{BotUnavailable, TwitchBotAccount};
 pub use builtin::TwitchIntegrationBundle;
-#[cfg(any(test, feature = "test-support"))]
-pub use builtin::{BroadcasterTierWatch, ChatSessionWatch};
 pub use chat::{TwitchChat, TwitchChatHandle, send_chat};
 pub use config::{ChatSessionConfig, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
 pub use credentials::TWITCH_CREDENTIAL_ID;

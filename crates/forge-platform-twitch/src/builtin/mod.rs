@@ -47,28 +47,6 @@ const EVENTSUB_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_EVE
 const API_CALLS_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_API_CALLS);
 const VIEWER_POLL_INTERVAL: Duration = Duration::from_secs(60);
 
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Clone)]
-pub struct BroadcasterTierWatch(watch::Receiver<BroadcasterTier>);
-
-#[cfg(any(test, feature = "test-support"))]
-impl BroadcasterTierWatch {
-    pub async fn wait_for(&mut self, accepted: impl Fn(BroadcasterTier) -> bool) -> bool {
-        self.0.wait_for(|tier| accepted(*tier)).await.is_ok()
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Clone)]
-pub struct ChatSessionWatch(watch::Receiver<ChatSessionState>);
-
-#[cfg(any(test, feature = "test-support"))]
-impl ChatSessionWatch {
-    pub async fn wait_for(&mut self, accepted: impl Fn(ChatSessionState) -> bool) -> bool {
-        self.0.wait_for(|state| accepted(*state)).await.is_ok()
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 enum ViewerPollState {
     #[default]
@@ -380,16 +358,6 @@ impl TwitchIntegrationBundle {
 
     pub fn tier(&self) -> BroadcasterTier {
         *self.tier.borrow()
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn tier_changes(&self) -> BroadcasterTierWatch {
-        BroadcasterTierWatch(self.tier.subscribe())
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn chat_session_changes(&self) -> ChatSessionWatch {
-        ChatSessionWatch(self.state_rx.clone())
     }
 
     fn spawn_viewer_poll(bundle: &Arc<Self>, transport: Arc<dyn HelixTransport>) {

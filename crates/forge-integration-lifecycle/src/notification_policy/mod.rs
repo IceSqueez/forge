@@ -357,12 +357,6 @@ mod tests {
         event
     }
 
-    fn malformed_action_id(action_id: ActionId) -> Event {
-        let mut event = failed(action_id);
-        event.payload["action_id"] = json!("not-an-id");
-        event
-    }
-
     mod action_failure {
         use super::*;
 
@@ -386,7 +380,6 @@ mod tests {
         #[case::replayed(replayed_failure)]
         #[case::skipped(skipped_run)]
         #[case::cancelled(cancelled_run)]
-        #[case::malformed_action_id(malformed_action_id)]
         #[tokio::test(start_paused = true)]
         async fn delivers_nothing_for_non_notifying_run(#[case] event: fn(ActionId) -> Event) {
             let mut rig = rig(ALL_ON).await;

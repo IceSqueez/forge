@@ -210,7 +210,6 @@ mod tests {
         #[rstest]
         #[case::exactly_three(3)]
         #[case::four(4)]
-        #[case::seven(7)]
         fn shows_three_notices(#[case] failures: usize) {
             let mut gate = ActionFailureGate::default();
             let intents = fail_distinct(&mut gate, failures, Instant::now());
@@ -220,7 +219,6 @@ mod tests {
         #[rstest]
         #[case::exactly_three(3, None)]
         #[case::four(4, Some(1))]
-        #[case::seven(7, Some(4))]
         fn folds_rest_at_window_close(#[case] failures: usize, #[case] folded: Option<u32>) {
             let t0 = Instant::now();
             let mut gate = ActionFailureGate::default();

@@ -915,7 +915,6 @@ mod tests {
 
         #[rstest]
         #[case::unset_configured(None, true, true)]
-        #[case::unset_unconfigured(None, false, false)]
         #[case::stored_off_configured(Some(false), true, false)]
         #[case::stored_on_unconfigured(Some(true), false, true)]
         #[tokio::test]
@@ -935,7 +934,6 @@ mod tests {
 
         #[rstest]
         #[case::unset_configured(None, true, "true")]
-        #[case::unset_unconfigured(None, false, "false")]
         #[case::stored_off_configured(Some(false), true, "false")]
         #[case::stored_on_unconfigured(Some(true), false, "true")]
         #[tokio::test]

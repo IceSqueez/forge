@@ -23,10 +23,17 @@ runs:
           libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libgl1-mesa-dev libx11-dev \
           libasound2-dev libdbus-1-dev libfontconfig1-dev pkg-config
 
+    - name: Hash root manifest without release version
+      id: root-manifest
+      shell: bash
+      run: |
+        hash=$(sed '/^\[workspace\.package\]/,/^\[/{/^version *=/d;}' Cargo.toml | git hash-object --stdin | cut -c1-16)
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
     - name: Install Rust toolchain
       uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       with:
         components: rustfmt,clippy
-        cache-shared-key: ${{ inputs.shared-key }}-${{ hashFiles('Cargo.toml') }}
+        cache-shared-key: ${{ inputs.shared-key }}-${{ steps.root-manifest.outputs.hash }}
         cache-on-failure: 'false'
         cache-save-if: ${{ inputs.save-if }}

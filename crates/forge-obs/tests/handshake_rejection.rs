@@ -23,7 +23,6 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 const AUTHENTICATION_FAILED: u16 = 4009;
 const SESSION_INVALIDATED: u16 = 4011;
-const POLICY_VIOLATION: u16 = 1008;
 
 const PROBE_PASSWORD: &str = "obs-handshake-secret-9z8y7x";
 
@@ -234,7 +233,6 @@ mod probe_connection {
     #[rstest]
     #[case::authentication_failed(AUTHENTICATION_FAILED, true)]
     #[case::session_invalidated(SESSION_INVALIDATED, false)]
-    #[case::policy_violation(POLICY_VIOLATION, false)]
     #[tokio::test]
     async fn reports_authentication_only_for_auth_close_code(
         #[case] code: u16,

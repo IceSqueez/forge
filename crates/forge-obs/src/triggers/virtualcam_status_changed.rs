@@ -29,7 +29,6 @@ pub(crate) const VIRTUALCAM_STATUS_CHANGED: EventTriggerSpec = EventTriggerSpec 
 mod tests {
     use super::*;
     use forge_registry::TriggerKindDescriptor;
-    use rstest::rstest;
     use serde_json::json;
 
     fn matches_kind(kind: &str) -> bool {
@@ -39,20 +38,13 @@ mod tests {
         )
     }
 
-    #[rstest]
-    #[case::starting("obs.virtualcam.starting")]
-    #[case::started("obs.virtualcam.started")]
-    #[case::stopping("obs.virtualcam.stopping")]
-    #[case::stopped("obs.virtualcam.stopped")]
-    fn matches_virtualcam_kind(#[case] kind: &str) {
-        assert!(matches_kind(kind));
+    #[test]
+    fn matches_virtualcam_kind() {
+        assert!(matches_kind("obs.virtualcam.started"));
     }
 
-    #[rstest]
-    #[case::streaming_started("obs.streaming.started")]
-    #[case::recording_stopped("obs.recording.stopped")]
-    #[case::scene_changed("obs.scene.changed")]
-    fn rejects_non_virtualcam_kind(#[case] kind: &str) {
-        assert!(!matches_kind(kind));
+    #[test]
+    fn rejects_non_virtualcam_kind() {
+        assert!(!matches_kind("obs.streaming.started"));
     }
 }

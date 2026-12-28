@@ -178,20 +178,45 @@ async fn wait_for_mutes(recorder: &Recorder, count: usize) {
 mod editor_lists {
     use super::*;
 
-    #[rstest]
-    #[case::scene_names(SCENE_NAMES, vec!["Main", "Broken", "Outro"])]
-    #[case::source_names(SOURCE_NAMES, vec!["Main Camera", "Broken Camera", "Outro Camera"])]
-    #[case::input_names(
-        INPUT_NAMES,
-        vec!["Main Camera", "Broken Camera", "Outro Camera", "Mic", "Desktop Audio"]
-    )]
-    #[case::audio_inputs(AUDIO_INPUTS, vec!["Mic", "Desktop Audio"])]
-    #[case::audio_input_names(AUDIO_INPUT_NAMES, vec!["Mic", "Desktop Audio"])]
     #[tokio::test]
-    async fn resolve_names_when_connected(#[case] list: &str, #[case] expected: Vec<&str>) {
+    async fn resolve_names_when_connected() {
         let (_fake, client) = loaded_studio(healthy_studio, SCENE_NAMES).await;
+        let lists = [
+            SCENE_NAMES,
+            SOURCE_NAMES,
+            INPUT_NAMES,
+            AUDIO_INPUTS,
+            AUDIO_INPUT_NAMES,
+        ];
 
-        assert_eq!(names(&client, list).await, expected);
+        let mut resolved_names = Vec::new();
+        for list in lists {
+            resolved_names.push((list, names(&client, list).await));
+        }
+
+        let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(
+            resolved_names,
+            vec![
+                (SCENE_NAMES, owned(&["Main", "Broken", "Outro"])),
+                (
+                    SOURCE_NAMES,
+                    owned(&["Main Camera", "Broken Camera", "Outro Camera"])
+                ),
+                (
+                    INPUT_NAMES,
+                    owned(&[
+                        "Main Camera",
+                        "Broken Camera",
+                        "Outro Camera",
+                        "Mic",
+                        "Desktop Audio"
+                    ])
+                ),
+                (AUDIO_INPUTS, owned(&["Mic", "Desktop Audio"])),
+                (AUDIO_INPUT_NAMES, owned(&["Mic", "Desktop Audio"])),
+            ]
+        );
     }
 
     #[rstest]

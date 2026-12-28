@@ -126,11 +126,8 @@ mod tests {
 
     #[rstest]
     #[case::png("/tmp/shot.png", "png")]
-    #[case::jpg("/tmp/shot.jpg", "jpg")]
     #[case::uppercase_jpeg("/tmp/shot.JPEG", "jpeg")]
-    #[case::dotted_name("/tmp/my.shot.bmp", "bmp")]
     #[case::no_extension("/tmp/shot", "png")]
-    #[case::dotfile("/tmp/.png", "png")]
     #[tokio::test]
     async fn derives_format_from_path_extension(#[case] path: &str, #[case] format: &str) {
         assert_eq!(

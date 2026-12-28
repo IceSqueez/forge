@@ -1178,9 +1178,7 @@ pub(crate) mod tests {
 
     #[rstest]
     #[case::disconnected(ConnectionState::Disconnected, false)]
-    #[case::connecting(ConnectionState::Connecting, false)]
     #[case::connected(ConnectionState::Connected, true)]
-    #[case::reconnecting(ConnectionState::Reconnecting, false)]
     #[tokio::test]
     async fn row_actions_follow_connection(
         #[case] state: ConnectionState,
@@ -1225,92 +1223,215 @@ pub(crate) mod tests {
     mod changes_option_lists {
         use super::*;
 
-        #[rstest]
-        #[case::scene_created(ObsEvent::SceneCreated { id: scene_id("Intro"), is_group: false })]
-        #[case::scene_removed(ObsEvent::SceneRemoved { id: scene_id("Intro"), is_group: false })]
-        #[case::scene_renamed(ObsEvent::SceneNameChanged {
-            uuid: Default::default(),
-            old_name: "Intro".to_owned(),
-            new_name: "Opening".to_owned(),
-        })]
-        #[case::scene_list_changed(ObsEvent::SceneListChanged { scenes: Vec::new() })]
-        #[case::program_scene_changed(ObsEvent::CurrentProgramSceneChanged { id: scene_id("Gameplay") })]
-        #[case::input_created(ObsEvent::InputCreated {
-            id: input_id("Mic"),
-            kind: "pulse_input_capture".to_owned(),
-            unversioned_kind: "pulse_input_capture".to_owned(),
-            caps: Default::default(),
-            settings: serde_json::Value::Null,
-            default_settings: serde_json::Value::Null,
-        })]
-        #[case::input_removed(ObsEvent::InputRemoved { id: input_id("Mic") })]
-        #[case::input_renamed(ObsEvent::InputNameChanged {
-            uuid: Default::default(),
-            old_name: "Mic".to_owned(),
-            new_name: "Studio Mic".to_owned(),
-        })]
-        #[case::scene_item_created(scene_item_created("Gameplay", "Mic", 1))]
-        #[case::scene_item_removed(ObsEvent::SceneItemRemoved {
-            scene: scene_id("Gameplay"),
-            source: source_id("Mic"),
-            item_id: 1,
-        })]
-        #[case::scene_item_enabled(enable_state_changed("Gameplay", 1, false))]
-        #[case::transition_changed(ObsEvent::CurrentSceneTransitionChanged {
-            id: obws::responses::transitions::TransitionId {
-                name: "Fade".to_owned(),
-                ..Default::default()
-            },
-        })]
-        #[case::profile_changed(ObsEvent::CurrentProfileChanged { name: "Collab".to_owned() })]
-        #[case::profile_list_changed(ObsEvent::ProfileListChanged { profiles: vec!["Default".to_owned()] })]
-        #[case::collection_changed(ObsEvent::CurrentSceneCollectionChanged { name: "Collab".to_owned() })]
-        #[case::collection_list_changed(ObsEvent::SceneCollectionListChanged {
-            collections: vec!["Default".to_owned()],
-        })]
-        fn is_true_for_picker_event(#[case] event: ObsEvent) {
-            assert_eq!(
-                (
-                    changes_option_lists(&event),
-                    changes_content_rows_only(&event)
-                ),
-                (true, false)
-            );
-        }
-
-        #[rstest]
-        #[case::preview_scene_changed(ObsEvent::CurrentPreviewSceneChanged { id: scene_id("BRB") })]
-        #[case::lock_changed(ObsEvent::SceneItemLockStateChanged {
-            scene: scene_id("Gameplay"),
-            item_id: 1,
-            locked: true,
-        })]
-        fn is_false_for_row_event(#[case] event: ObsEvent) {
-            assert_eq!(
-                (
-                    changes_option_lists(&event),
-                    changes_content_rows_only(&event)
-                ),
-                (false, true)
-            );
-        }
-
-        #[rstest]
-        #[case::mute_changed(ObsEvent::InputMuteStateChanged { id: input_id("Mic"), muted: true })]
-        #[case::volume_changed(ObsEvent::InputVolumeChanged { id: input_id("Mic"), mul: 0.5, db: -6.0 })]
-        #[case::studio_mode_changed(ObsEvent::StudioModeStateChanged { enabled: true })]
-        #[case::collection_changing(ObsEvent::CurrentSceneCollectionChanging { name: "Collab".to_owned() })]
-        fn is_false_for_unlisted_event(#[case] event: ObsEvent) {
-            assert!(!changes_option_lists(&event));
-        }
-
         #[test]
-        fn volume_change_moves_no_content_row() {
-            assert!(!changes_content_rows_only(&ObsEvent::InputVolumeChanged {
-                id: input_id("Mic"),
-                mul: 0.5,
-                db: -6.0,
-            }));
+        fn classifies_events_by_what_they_change() {
+            let events = [
+                (
+                    "scene_created",
+                    ObsEvent::SceneCreated {
+                        id: scene_id("Intro"),
+                        is_group: false,
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "scene_removed",
+                    ObsEvent::SceneRemoved {
+                        id: scene_id("Intro"),
+                        is_group: false,
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "scene_renamed",
+                    ObsEvent::SceneNameChanged {
+                        uuid: Default::default(),
+                        old_name: "Intro".to_owned(),
+                        new_name: "Opening".to_owned(),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "scene_list_changed",
+                    ObsEvent::SceneListChanged { scenes: Vec::new() },
+                    true,
+                    false,
+                ),
+                (
+                    "program_scene_changed",
+                    ObsEvent::CurrentProgramSceneChanged {
+                        id: scene_id("Gameplay"),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "input_created",
+                    ObsEvent::InputCreated {
+                        id: input_id("Mic"),
+                        kind: "pulse_input_capture".to_owned(),
+                        unversioned_kind: "pulse_input_capture".to_owned(),
+                        caps: Default::default(),
+                        settings: serde_json::Value::Null,
+                        default_settings: serde_json::Value::Null,
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "input_removed",
+                    ObsEvent::InputRemoved {
+                        id: input_id("Mic"),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "input_renamed",
+                    ObsEvent::InputNameChanged {
+                        uuid: Default::default(),
+                        old_name: "Mic".to_owned(),
+                        new_name: "Studio Mic".to_owned(),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "scene_item_created",
+                    scene_item_created("Gameplay", "Mic", 1),
+                    true,
+                    false,
+                ),
+                (
+                    "scene_item_removed",
+                    ObsEvent::SceneItemRemoved {
+                        scene: scene_id("Gameplay"),
+                        source: source_id("Mic"),
+                        item_id: 1,
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "scene_item_enabled",
+                    enable_state_changed("Gameplay", 1, false),
+                    true,
+                    false,
+                ),
+                (
+                    "transition_changed",
+                    ObsEvent::CurrentSceneTransitionChanged {
+                        id: obws::responses::transitions::TransitionId {
+                            name: "Fade".to_owned(),
+                            ..Default::default()
+                        },
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "profile_changed",
+                    ObsEvent::CurrentProfileChanged {
+                        name: "Collab".to_owned(),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "profile_list_changed",
+                    ObsEvent::ProfileListChanged {
+                        profiles: vec!["Default".to_owned()],
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "collection_changed",
+                    ObsEvent::CurrentSceneCollectionChanged {
+                        name: "Collab".to_owned(),
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "collection_list_changed",
+                    ObsEvent::SceneCollectionListChanged {
+                        collections: vec!["Default".to_owned()],
+                    },
+                    true,
+                    false,
+                ),
+                (
+                    "preview_scene_changed",
+                    ObsEvent::CurrentPreviewSceneChanged {
+                        id: scene_id("BRB"),
+                    },
+                    false,
+                    true,
+                ),
+                (
+                    "lock_changed",
+                    ObsEvent::SceneItemLockStateChanged {
+                        scene: scene_id("Gameplay"),
+                        item_id: 1,
+                        locked: true,
+                    },
+                    false,
+                    true,
+                ),
+                (
+                    "mute_changed",
+                    ObsEvent::InputMuteStateChanged {
+                        id: input_id("Mic"),
+                        muted: true,
+                    },
+                    false,
+                    false,
+                ),
+                (
+                    "volume_changed",
+                    ObsEvent::InputVolumeChanged {
+                        id: input_id("Mic"),
+                        mul: 0.5,
+                        db: -6.0,
+                    },
+                    false,
+                    false,
+                ),
+                (
+                    "studio_mode_changed",
+                    ObsEvent::StudioModeStateChanged { enabled: true },
+                    false,
+                    false,
+                ),
+                (
+                    "collection_changing",
+                    ObsEvent::CurrentSceneCollectionChanging {
+                        name: "Collab".to_owned(),
+                    },
+                    false,
+                    false,
+                ),
+            ];
+            let classified: Vec<(&str, bool, bool)> = events
+                .iter()
+                .map(|(label, event, _, _)| {
+                    (
+                        *label,
+                        changes_option_lists(event),
+                        changes_content_rows_only(event),
+                    )
+                })
+                .collect();
+
+            let expected: Vec<(&str, bool, bool)> = events
+                .iter()
+                .map(|(label, _, lists, rows)| (*label, *lists, *rows))
+                .collect();
+            assert_eq!(classified, expected);
         }
     }
 

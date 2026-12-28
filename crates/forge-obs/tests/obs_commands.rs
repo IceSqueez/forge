@@ -214,59 +214,156 @@ fn rejecting(seen: Seen<'_>) -> Reply {
 mod commands {
     use super::*;
 
-    #[rstest]
-    #[case::set_current_program_scene(command(|c| c.set_scene(SCENE)), "SetCurrentProgramScene", json!({ "sceneName": SCENE }))]
-    #[case::set_current_preview_scene(command(|c| c.set_preview_scene(SCENE)), "SetCurrentPreviewScene", json!({ "sceneName": SCENE }))]
-    #[case::set_scene_item_enabled(command(|c| c.set_source_visible(SCENE, SOURCE, false)), "SetSceneItemEnabled", json!({
-                "sceneName": SCENE,
-                "sceneItemId": SNAPSHOT_ITEM_ID,
-                "sceneItemEnabled": false,
-            }))]
-    #[case::set_scene_item_locked(command(|c| c.set_source_locked(SCENE, SOURCE, true)), "SetSceneItemLocked", json!({
-                "sceneName": SCENE,
-                "sceneItemId": SNAPSHOT_ITEM_ID,
-                "sceneItemLocked": true,
-            }))]
-    #[case::set_input_mute(command(|c| c.set_input_mute(INPUT, true)), "SetInputMute", json!({ "inputName": INPUT, "inputMuted": true }))]
-    #[case::set_input_volume(command(|c| c.set_input_volume_db(INPUT, VOLUME_DB)), "SetInputVolume", json!({ "inputName": INPUT, "inputVolumeDb": VOLUME_DB }))]
-    #[case::set_current_scene_transition(command(|c| c.set_current_scene_transition(TRANSITION)), "SetCurrentSceneTransition", json!({ "transitionName": TRANSITION }))]
-    #[case::send_stream_caption(command(|c| c.send_stream_caption(CAPTION)), "SendStreamCaption", json!({ "captionText": CAPTION }))]
-    #[case::set_studio_mode_enabled(command(|c| c.set_studio_mode(true)), "SetStudioModeEnabled", json!({ "studioModeEnabled": true }))]
-    #[case::set_source_filter_enabled(command(|c| c.set_source_filter_enabled(SOURCE, FILTER, true)), "SetSourceFilterEnabled", json!({ "sourceName": SOURCE, "filterName": FILTER, "filterEnabled": true }))]
-    #[case::press_input_properties_button(command(|c| c.refresh_browser_source(INPUT)), "PressInputPropertiesButton", json!({ "inputName": INPUT, "propertyName": REFRESH_BUTTON }))]
-    #[case::trigger_media_input_action(command(|c| c.restart_media_input(INPUT)), "TriggerMediaInputAction", json!({ "inputName": INPUT, "mediaAction": MEDIA_RESTART }))]
-    #[case::save_source_screenshot(command(|c| c.save_source_screenshot(SOURCE, SCREENSHOT_PATH, SCREENSHOT_FORMAT)), "SaveSourceScreenshot", json!({
-                "sourceName": SOURCE,
-                "imageFormat": SCREENSHOT_FORMAT,
-                "imageFilePath": SCREENSHOT_PATH,
-            }))]
-    #[case::set_record_directory(command(|c| c.set_record_directory(RECORD_DIRECTORY)), "SetRecordDirectory", json!({ "recordDirectory": RECORD_DIRECTORY }))]
-    #[case::set_current_profile(command(|c| c.set_current_profile(PROFILE)), "SetCurrentProfile", json!({ "profileName": PROFILE }))]
-    #[case::set_current_scene_collection(command(|c| c.set_current_scene_collection(COLLECTION)), "SetCurrentSceneCollection", json!({ "sceneCollectionName": COLLECTION }))]
-    #[case::start_record(command(|c| c.start_record()), "StartRecord", Value::Null)]
-    #[case::stop_record(command(|c| c.stop_record()), "StopRecord", Value::Null)]
-    #[case::pause_record(command(|c| c.pause_record()), "PauseRecord", Value::Null)]
-    #[case::resume_record(command(|c| c.resume_record()), "ResumeRecord", Value::Null)]
-    #[case::toggle_record_pause(command(|c| c.toggle_record_pause()), "ToggleRecordPause", Value::Null)]
-    #[case::start_stream(command(|c| c.start_stream()), "StartStream", Value::Null)]
-    #[case::stop_stream(command(|c| c.stop_stream()), "StopStream", Value::Null)]
-    #[case::start_replay_buffer(command(|c| c.start_replay_buffer()), "StartReplayBuffer", Value::Null)]
-    #[case::stop_replay_buffer(command(|c| c.stop_replay_buffer()), "StopReplayBuffer", Value::Null)]
-    #[case::save_replay_buffer(command(|c| c.save_replay_buffer()), "SaveReplayBuffer", Value::Null)]
-    #[case::trigger_studio_mode_transition(command(|c| c.trigger_studio_transition()), "TriggerStudioModeTransition", Value::Null)]
-    #[case::start_virtual_cam(command(|c| c.start_virtual_cam()), "StartVirtualCam", Value::Null)]
-    #[case::stop_virtual_cam(command(|c| c.stop_virtual_cam()), "StopVirtualCam", Value::Null)]
     #[tokio::test]
-    async fn send_documented_request(
-        #[case] send: Command,
-        #[case] request_type: &str,
-        #[case] expected_data: Value,
-    ) {
+    async fn send_documented_request() {
+        let commands: [(Command, &str, Value); 29] = [
+            (
+                command(|c| c.set_scene(SCENE)),
+                "SetCurrentProgramScene",
+                json!({ "sceneName": SCENE }),
+            ),
+            (
+                command(|c| c.set_preview_scene(SCENE)),
+                "SetCurrentPreviewScene",
+                json!({ "sceneName": SCENE }),
+            ),
+            (
+                command(|c| c.set_source_visible(SCENE, SOURCE, false)),
+                "SetSceneItemEnabled",
+                json!({
+                    "sceneName": SCENE,
+                    "sceneItemId": SNAPSHOT_ITEM_ID,
+                    "sceneItemEnabled": false,
+                }),
+            ),
+            (
+                command(|c| c.set_source_locked(SCENE, SOURCE, true)),
+                "SetSceneItemLocked",
+                json!({
+                    "sceneName": SCENE,
+                    "sceneItemId": SNAPSHOT_ITEM_ID,
+                    "sceneItemLocked": true,
+                }),
+            ),
+            (
+                command(|c| c.set_input_mute(INPUT, true)),
+                "SetInputMute",
+                json!({ "inputName": INPUT, "inputMuted": true }),
+            ),
+            (
+                command(|c| c.set_input_volume_db(INPUT, VOLUME_DB)),
+                "SetInputVolume",
+                json!({ "inputName": INPUT, "inputVolumeDb": VOLUME_DB }),
+            ),
+            (
+                command(|c| c.set_current_scene_transition(TRANSITION)),
+                "SetCurrentSceneTransition",
+                json!({ "transitionName": TRANSITION }),
+            ),
+            (
+                command(|c| c.send_stream_caption(CAPTION)),
+                "SendStreamCaption",
+                json!({ "captionText": CAPTION }),
+            ),
+            (
+                command(|c| c.set_studio_mode(true)),
+                "SetStudioModeEnabled",
+                json!({ "studioModeEnabled": true }),
+            ),
+            (
+                command(|c| c.set_source_filter_enabled(SOURCE, FILTER, true)),
+                "SetSourceFilterEnabled",
+                json!({ "sourceName": SOURCE, "filterName": FILTER, "filterEnabled": true }),
+            ),
+            (
+                command(|c| c.refresh_browser_source(INPUT)),
+                "PressInputPropertiesButton",
+                json!({ "inputName": INPUT, "propertyName": REFRESH_BUTTON }),
+            ),
+            (
+                command(|c| c.restart_media_input(INPUT)),
+                "TriggerMediaInputAction",
+                json!({ "inputName": INPUT, "mediaAction": MEDIA_RESTART }),
+            ),
+            (
+                command(|c| c.save_source_screenshot(SOURCE, SCREENSHOT_PATH, SCREENSHOT_FORMAT)),
+                "SaveSourceScreenshot",
+                json!({
+                    "sourceName": SOURCE,
+                    "imageFormat": SCREENSHOT_FORMAT,
+                    "imageFilePath": SCREENSHOT_PATH,
+                }),
+            ),
+            (
+                command(|c| c.set_record_directory(RECORD_DIRECTORY)),
+                "SetRecordDirectory",
+                json!({ "recordDirectory": RECORD_DIRECTORY }),
+            ),
+            (
+                command(|c| c.set_current_profile(PROFILE)),
+                "SetCurrentProfile",
+                json!({ "profileName": PROFILE }),
+            ),
+            (
+                command(|c| c.set_current_scene_collection(COLLECTION)),
+                "SetCurrentSceneCollection",
+                json!({ "sceneCollectionName": COLLECTION }),
+            ),
+            (command(|c| c.start_record()), "StartRecord", Value::Null),
+            (command(|c| c.stop_record()), "StopRecord", Value::Null),
+            (command(|c| c.pause_record()), "PauseRecord", Value::Null),
+            (command(|c| c.resume_record()), "ResumeRecord", Value::Null),
+            (
+                command(|c| c.toggle_record_pause()),
+                "ToggleRecordPause",
+                Value::Null,
+            ),
+            (command(|c| c.start_stream()), "StartStream", Value::Null),
+            (command(|c| c.stop_stream()), "StopStream", Value::Null),
+            (
+                command(|c| c.start_replay_buffer()),
+                "StartReplayBuffer",
+                Value::Null,
+            ),
+            (
+                command(|c| c.stop_replay_buffer()),
+                "StopReplayBuffer",
+                Value::Null,
+            ),
+            (
+                command(|c| c.save_replay_buffer()),
+                "SaveReplayBuffer",
+                Value::Null,
+            ),
+            (
+                command(|c| c.trigger_studio_transition()),
+                "TriggerStudioModeTransition",
+                Value::Null,
+            ),
+            (
+                command(|c| c.start_virtual_cam()),
+                "StartVirtualCam",
+                Value::Null,
+            ),
+            (
+                command(|c| c.stop_virtual_cam()),
+                "StopVirtualCam",
+                Value::Null,
+            ),
+        ];
         let (fake, client) = answering_session().await;
 
-        let ((), sent) = sole_request_data(&fake, request_type, send(&client)).await;
+        let mut sent = Vec::new();
+        for (send, request_type, _) in &commands {
+            let ((), data) = sole_request_data(&fake, request_type, send(&client)).await;
+            sent.push((*request_type, data));
+        }
 
-        assert_eq!(sent, expected_data);
+        let expected: Vec<(&str, Value)> = commands
+            .into_iter()
+            .map(|(_, request_type, data)| (request_type, data))
+            .collect();
+        assert_eq!(sent, expected);
     }
 }
 
@@ -460,36 +557,77 @@ mod set_input_volume {
 mod rejections {
     use super::*;
 
-    #[rstest]
-    #[case::set_current_program_scene(command(|c| c.set_scene(SCENE)), "SetCurrentProgramScene")]
-    #[case::set_scene_item_enabled(command(|c| c.set_source_visible(SCENE, SOURCE, true)), "SetSceneItemEnabled")]
-    #[case::get_scene_item_id(command(|c| c.set_source_visible(SCENE, "Overlay", true)), "GetSceneItemId")]
-    #[case::set_input_volume(command(|c| c.set_input_volume_db(INPUT, VOLUME_DB)), "SetInputVolume")]
-    #[case::set_current_profile(command(|c| c.set_current_profile(PROFILE)), "SetCurrentProfile")]
-    #[case::set_current_scene_collection(command(|c| c.set_current_scene_collection(COLLECTION)), "SetCurrentSceneCollection")]
-    #[case::start_stream(command(|c| c.start_stream()), "StartStream")]
-    #[case::save_replay_buffer(command(|c| c.save_replay_buffer()), "SaveReplayBuffer")]
-    #[case::start_virtual_cam(command(|c| c.start_virtual_cam()), "StartVirtualCam")]
-    #[case::set_source_filter_enabled(command(|c| c.set_source_filter_enabled(SOURCE, FILTER, true)), "SetSourceFilterEnabled")]
-    #[case::trigger_media_input_action(command(|c| c.restart_media_input(INPUT)), "TriggerMediaInputAction")]
-    #[case::save_source_screenshot(command(|c| c.save_source_screenshot(SOURCE, SCREENSHOT_PATH, SCREENSHOT_FORMAT)), "SaveSourceScreenshot")]
-    #[case::set_current_scene_transition(command(|c| c.set_current_scene_transition(TRANSITION)), "SetCurrentSceneTransition")]
-    #[case::send_stream_caption(command(|c| c.send_stream_caption(CAPTION)), "SendStreamCaption")]
-    #[case::get_record_status(command(|c| Box::pin(async move { c.get_record_status().await.map(|_| ()) })), "GetRecordStatus")]
-    #[case::get_input_settings(command(|c| Box::pin(async move { c.get_input_settings(INPUT).await.map(|_| ()) })), "GetInputSettings")]
     #[tokio::test]
-    async fn name_failing_request(#[case] send: Command, #[case] expected_request: &str) {
+    async fn name_failing_request() {
+        let commands: [(Command, &str); 16] = [
+            (command(|c| c.set_scene(SCENE)), "SetCurrentProgramScene"),
+            (
+                command(|c| c.set_source_visible(SCENE, SOURCE, true)),
+                "SetSceneItemEnabled",
+            ),
+            (
+                command(|c| c.set_source_visible(SCENE, "Overlay", true)),
+                "GetSceneItemId",
+            ),
+            (
+                command(|c| c.set_input_volume_db(INPUT, VOLUME_DB)),
+                "SetInputVolume",
+            ),
+            (
+                command(|c| c.set_current_profile(PROFILE)),
+                "SetCurrentProfile",
+            ),
+            (
+                command(|c| c.set_current_scene_collection(COLLECTION)),
+                "SetCurrentSceneCollection",
+            ),
+            (command(|c| c.start_stream()), "StartStream"),
+            (command(|c| c.save_replay_buffer()), "SaveReplayBuffer"),
+            (command(|c| c.start_virtual_cam()), "StartVirtualCam"),
+            (
+                command(|c| c.set_source_filter_enabled(SOURCE, FILTER, true)),
+                "SetSourceFilterEnabled",
+            ),
+            (
+                command(|c| c.restart_media_input(INPUT)),
+                "TriggerMediaInputAction",
+            ),
+            (
+                command(|c| c.save_source_screenshot(SOURCE, SCREENSHOT_PATH, SCREENSHOT_FORMAT)),
+                "SaveSourceScreenshot",
+            ),
+            (
+                command(|c| c.set_current_scene_transition(TRANSITION)),
+                "SetCurrentSceneTransition",
+            ),
+            (
+                command(|c| c.send_stream_caption(CAPTION)),
+                "SendStreamCaption",
+            ),
+            (
+                command(|c| Box::pin(async move { c.get_record_status().await.map(|_| ()) })),
+                "GetRecordStatus",
+            ),
+            (
+                command(|c| Box::pin(async move { c.get_input_settings(INPUT).await.map(|_| ()) })),
+                "GetInputSettings",
+            ),
+        ];
         let (_fake, client) = session_answering(rejecting).await;
 
-        let outcome = send(&client).await;
+        let mut named = Vec::new();
+        for (send, _) in &commands {
+            named.push(match send(&client).await {
+                Err(ObsError::Request { request_type, .. }) => Some(request_type),
+                _ => None,
+            });
+        }
 
-        assert!(
-            matches!(
-                &outcome,
-                Err(ObsError::Request { request_type, .. }) if request_type == expected_request
-            ),
-            "{outcome:?}"
-        );
+        let expected: Vec<Option<String>> = commands
+            .into_iter()
+            .map(|(_, request_type)| Some(request_type.to_owned()))
+            .collect();
+        assert_eq!(named, expected);
     }
 
     #[rstest]

@@ -190,53 +190,140 @@ mod tests {
     mod declared_kind {
         use super::*;
 
-        #[rstest]
-        #[case::connection_connected(&connection_connected::CONNECTION_CONNECTED, "obs.connection.connected")]
-        #[case::connection_disconnected(&connection_disconnected::CONNECTION_DISCONNECTED, "obs.connection.disconnected")]
-        #[case::connection_auth_failed(&connection_auth_failed::CONNECTION_AUTH_FAILED, "obs.connection.auth_failed")]
-        #[case::scene_created(&scene_created::SCENE_CREATED, "obs.scene.created")]
-        #[case::scene_removed(&scene_removed::SCENE_REMOVED, "obs.scene.removed")]
-        #[case::scene_renamed(&scene_renamed::SCENE_RENAMED, "obs.scene.renamed")]
-        #[case::scene_list_changed(&scene_list_changed::SCENE_LIST_CHANGED, "obs.scene.list_changed")]
-        #[case::collection_changing(&scene_collection_changing::SCENE_COLLECTION_CHANGING, "obs.collection.changing")]
-        #[case::collection_changed(&scene_collection_changed::SCENE_COLLECTION_CHANGED, "obs.collection.changed")]
-        #[case::collection_list_changed(&collection_list_changed::COLLECTION_LIST_CHANGED, "obs.collection.list_changed")]
-        #[case::profile_current_changed(&profile_current_changed::PROFILE_CURRENT_CHANGED, "obs.profile.current_changed")]
-        #[case::profile_list_changed(&profile_list_changed::PROFILE_LIST_CHANGED, "obs.profile.list_changed")]
-        #[case::audio_mute_changed(&audio_source_mute_changed::AUDIO_SOURCE_MUTE_CHANGED, "obs.audio.source_mute_changed")]
-        #[case::audio_volume_changed(&audio_source_volume_changed::AUDIO_SOURCE_VOLUME_CHANGED, "obs.audio.source_volume_changed")]
-        #[case::audio_balance_changed(&audio_source_balance_changed::AUDIO_SOURCE_BALANCE_CHANGED, "obs.audio.source_balance_changed")]
-        #[case::audio_sync_offset_changed(&audio_source_sync_offset_changed::AUDIO_SOURCE_SYNC_OFFSET_CHANGED, "obs.audio.source_sync_offset_changed")]
-        #[case::streaming_starting(&stream_starting::STREAM_STARTING, "obs.streaming.starting")]
-        #[case::streaming_started(&lifecycle::STREAMING_STARTED, "obs.streaming.started")]
-        #[case::streaming_stopping(&lifecycle::STREAMING_STOPPING, "obs.streaming.stopping")]
-        #[case::streaming_stopped(&lifecycle::STREAMING_STOPPED, "obs.streaming.stopped")]
-        #[case::recording_starting(&record_starting::RECORD_STARTING, "obs.recording.starting")]
-        #[case::recording_started(&lifecycle::RECORDING_STARTED, "obs.recording.started")]
-        #[case::recording_stopping(&lifecycle::RECORDING_STOPPING, "obs.recording.stopping")]
-        #[case::recording_stopped(&lifecycle::RECORDING_STOPPED, "obs.recording.stopped")]
-        #[case::recording_paused(&lifecycle::RECORDING_PAUSED, "obs.recording.paused")]
-        #[case::recording_resumed(&lifecycle::RECORDING_RESUMED, "obs.recording.resumed")]
-        #[case::recording_file_changed(&record_file_changed::RECORD_FILE_CHANGED, "obs.recording.file_changed")]
-        #[case::input_created(&source_input_created::SOURCE_INPUT_CREATED, "obs.source.input_created")]
-        #[case::input_removed(&source_input_removed::SOURCE_INPUT_REMOVED, "obs.source.input_removed")]
-        #[case::input_renamed(&source_input_renamed::SOURCE_INPUT_RENAMED, "obs.source.input_renamed")]
-        #[case::scene_item_created(&source_scene_item_created::SOURCE_SCENE_ITEM_CREATED, "obs.source.scene_item_created")]
-        #[case::scene_item_removed(&source_scene_item_removed::SOURCE_SCENE_ITEM_REMOVED, "obs.source.scene_item_removed")]
-        #[case::lock_changed(&source_scene_item_lock_changed::SOURCE_SCENE_ITEM_LOCK_CHANGED, "obs.source.lock_changed")]
-        #[case::visibility_changed(&source_scene_item_visibility_changed::SOURCE_SCENE_ITEM_VISIBILITY_CHANGED, "obs.source.visibility_changed")]
-        #[case::studio_enabled(&studio_enabled::STUDIO_ENABLED, "obs.studio.enabled")]
-        #[case::studio_disabled(&lifecycle::STUDIO_DISABLED, "obs.studio.disabled")]
-        #[case::transition_started(&transition_started::TRANSITION_STARTED, "obs.transition.started")]
-        #[case::transition_ended(&lifecycle::TRANSITION_ENDED, "obs.transition.ended")]
-        #[case::transition_video_ended(&lifecycle::TRANSITION_VIDEO_ENDED, "obs.transition.video_ended")]
-        #[case::filter_created(&filter_created::FILTER_CREATED, "obs.filter.created")]
-        #[case::filter_removed(&filter_removed::FILTER_REMOVED, "obs.filter.removed")]
-        #[case::filter_enabled_changed(&filter_enabled_changed::FILTER_ENABLED_CHANGED, "obs.filter.enabled_changed")]
-        #[case::virtualcam_started(&virtualcam_started::VIRTUALCAM_STARTED, "obs.virtualcam.started")]
-        #[case::virtualcam_stopped(&virtualcam_stopped::VIRTUALCAM_STOPPED, "obs.virtualcam.stopped")]
-        fn matches_own_kind(#[case] spec: &EventTriggerSpec, #[case] kind: &str) {
-            assert!(spec.matches_trigger(&TriggerConfig::new(), &event(kind, json!({}))));
+        #[test]
+        fn every_trigger_matches_its_own_kind() {
+            let specs: [(&EventTriggerSpec, &str); 44] = [
+                (
+                    &connection_connected::CONNECTION_CONNECTED,
+                    "obs.connection.connected",
+                ),
+                (
+                    &connection_disconnected::CONNECTION_DISCONNECTED,
+                    "obs.connection.disconnected",
+                ),
+                (
+                    &connection_auth_failed::CONNECTION_AUTH_FAILED,
+                    "obs.connection.auth_failed",
+                ),
+                (&scene_created::SCENE_CREATED, "obs.scene.created"),
+                (&scene_removed::SCENE_REMOVED, "obs.scene.removed"),
+                (&scene_renamed::SCENE_RENAMED, "obs.scene.renamed"),
+                (
+                    &scene_list_changed::SCENE_LIST_CHANGED,
+                    "obs.scene.list_changed",
+                ),
+                (
+                    &scene_collection_changing::SCENE_COLLECTION_CHANGING,
+                    "obs.collection.changing",
+                ),
+                (
+                    &scene_collection_changed::SCENE_COLLECTION_CHANGED,
+                    "obs.collection.changed",
+                ),
+                (
+                    &collection_list_changed::COLLECTION_LIST_CHANGED,
+                    "obs.collection.list_changed",
+                ),
+                (
+                    &profile_current_changed::PROFILE_CURRENT_CHANGED,
+                    "obs.profile.current_changed",
+                ),
+                (
+                    &profile_list_changed::PROFILE_LIST_CHANGED,
+                    "obs.profile.list_changed",
+                ),
+                (
+                    &audio_source_mute_changed::AUDIO_SOURCE_MUTE_CHANGED,
+                    "obs.audio.source_mute_changed",
+                ),
+                (
+                    &audio_source_volume_changed::AUDIO_SOURCE_VOLUME_CHANGED,
+                    "obs.audio.source_volume_changed",
+                ),
+                (
+                    &audio_source_balance_changed::AUDIO_SOURCE_BALANCE_CHANGED,
+                    "obs.audio.source_balance_changed",
+                ),
+                (
+                    &audio_source_sync_offset_changed::AUDIO_SOURCE_SYNC_OFFSET_CHANGED,
+                    "obs.audio.source_sync_offset_changed",
+                ),
+                (&stream_starting::STREAM_STARTING, "obs.streaming.starting"),
+                (&lifecycle::STREAMING_STARTED, "obs.streaming.started"),
+                (&lifecycle::STREAMING_STOPPING, "obs.streaming.stopping"),
+                (&lifecycle::STREAMING_STOPPED, "obs.streaming.stopped"),
+                (&record_starting::RECORD_STARTING, "obs.recording.starting"),
+                (&lifecycle::RECORDING_STARTED, "obs.recording.started"),
+                (&lifecycle::RECORDING_STOPPING, "obs.recording.stopping"),
+                (&lifecycle::RECORDING_STOPPED, "obs.recording.stopped"),
+                (&lifecycle::RECORDING_PAUSED, "obs.recording.paused"),
+                (&lifecycle::RECORDING_RESUMED, "obs.recording.resumed"),
+                (
+                    &record_file_changed::RECORD_FILE_CHANGED,
+                    "obs.recording.file_changed",
+                ),
+                (
+                    &source_input_created::SOURCE_INPUT_CREATED,
+                    "obs.source.input_created",
+                ),
+                (
+                    &source_input_removed::SOURCE_INPUT_REMOVED,
+                    "obs.source.input_removed",
+                ),
+                (
+                    &source_input_renamed::SOURCE_INPUT_RENAMED,
+                    "obs.source.input_renamed",
+                ),
+                (
+                    &source_scene_item_created::SOURCE_SCENE_ITEM_CREATED,
+                    "obs.source.scene_item_created",
+                ),
+                (
+                    &source_scene_item_removed::SOURCE_SCENE_ITEM_REMOVED,
+                    "obs.source.scene_item_removed",
+                ),
+                (
+                    &source_scene_item_lock_changed::SOURCE_SCENE_ITEM_LOCK_CHANGED,
+                    "obs.source.lock_changed",
+                ),
+                (
+                    &source_scene_item_visibility_changed::SOURCE_SCENE_ITEM_VISIBILITY_CHANGED,
+                    "obs.source.visibility_changed",
+                ),
+                (&studio_enabled::STUDIO_ENABLED, "obs.studio.enabled"),
+                (&lifecycle::STUDIO_DISABLED, "obs.studio.disabled"),
+                (
+                    &transition_started::TRANSITION_STARTED,
+                    "obs.transition.started",
+                ),
+                (&lifecycle::TRANSITION_ENDED, "obs.transition.ended"),
+                (
+                    &lifecycle::TRANSITION_VIDEO_ENDED,
+                    "obs.transition.video_ended",
+                ),
+                (&filter_created::FILTER_CREATED, "obs.filter.created"),
+                (&filter_removed::FILTER_REMOVED, "obs.filter.removed"),
+                (
+                    &filter_enabled_changed::FILTER_ENABLED_CHANGED,
+                    "obs.filter.enabled_changed",
+                ),
+                (
+                    &virtualcam_started::VIRTUALCAM_STARTED,
+                    "obs.virtualcam.started",
+                ),
+                (
+                    &virtualcam_stopped::VIRTUALCAM_STOPPED,
+                    "obs.virtualcam.stopped",
+                ),
+            ];
+            let unmatched: Vec<&str> = specs
+                .into_iter()
+                .filter(|(spec, kind)| {
+                    !spec.matches_trigger(&TriggerConfig::new(), &event(kind, json!({})))
+                })
+                .map(|(_, kind)| kind)
+                .collect();
+            assert_eq!(unmatched, Vec::<&str>::new());
         }
     }
 
@@ -251,189 +338,223 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::connection_disconnected(
-            &connection_disconnected::CONNECTION_DISCONNECTED,
-            json!({ "reason": "connection reset by peer", "detail": "os error 104" }),
-            vec![("obs.reason", text("connection reset by peer")), ("obs.detail", text("os error 104"))],
-        )]
-        #[case::connection_auth_failed(
-            &connection_auth_failed::CONNECTION_AUTH_FAILED,
-            json!({ "error_message": "authentication rejected" }),
-            vec![("obs.error_message", text("authentication rejected"))],
-        )]
-        #[case::scene_current_changed(
-            &scene_current_changed::SCENE_CURRENT_CHANGED,
-            json!({ "from_scene": "Menu", "to_scene": "Gameplay" }),
-            vec![("obs.scene", text("Gameplay")), ("obs.previous_scene", text("Menu"))],
-        )]
-        #[case::scene_preview_changed(
-            &scene_preview_changed::SCENE_PREVIEW_CHANGED,
-            json!({ "scene_name_old": "Menu", "scene_name_new": "Gameplay" }),
-            vec![("obs.scene", text("Gameplay")), ("obs.previous_scene", text("Menu"))],
-        )]
-        #[case::scene_created(
-            &scene_created::SCENE_CREATED,
-            json!({ "scene_name": "BRB" }),
-            vec![("obs.scene.name", text("BRB"))],
-        )]
-        #[case::scene_removed(
-            &scene_removed::SCENE_REMOVED,
-            json!({ "scene_name": "Intro" }),
-            vec![("obs.scene.name", text("Intro"))],
-        )]
-        #[case::scene_renamed(
-            &scene_renamed::SCENE_RENAMED,
-            json!({ "scene_name_old": "Old", "scene_name_new": "New" }),
-            vec![("obs.scene.name_old", text("Old")), ("obs.scene.name_new", text("New"))],
-        )]
-        #[case::scene_list_changed(
-            &scene_list_changed::SCENE_LIST_CHANGED,
-            json!({ "all_names": ["Menu", "Gameplay", "BRB"] }),
-            vec![("obs.scenes.names", texts(&["Menu", "Gameplay", "BRB"]))],
-        )]
-        #[case::collection_changing(
-            &scene_collection_changing::SCENE_COLLECTION_CHANGING,
-            json!({ "collection_name": "Stream" }),
-            vec![("obs.collection", text("Stream"))],
-        )]
-        #[case::collection_changed(
-            &scene_collection_changed::SCENE_COLLECTION_CHANGED,
-            json!({ "collection_name": "Stream" }),
-            vec![("obs.collection", text("Stream"))],
-        )]
-        #[case::collection_list_changed(
-            &collection_list_changed::COLLECTION_LIST_CHANGED,
-            json!({ "all_names": ["Main", "Alt"] }),
-            vec![("obs.collections.names", texts(&["Main", "Alt"]))],
-        )]
-        #[case::profile_current_changed(
-            &profile_current_changed::PROFILE_CURRENT_CHANGED,
-            json!({ "profile_name": "Streaming" }),
-            vec![("obs.profile.name", text("Streaming"))],
-        )]
-        #[case::profile_list_changed(
-            &profile_list_changed::PROFILE_LIST_CHANGED,
-            json!({ "all_names": ["Streaming", "Recording"] }),
-            vec![("obs.profiles.names", texts(&["Streaming", "Recording"]))],
-        )]
-        #[case::audio_mute_changed(
-            &audio_source_mute_changed::AUDIO_SOURCE_MUTE_CHANGED,
-            json!({ "source_name": "Mic", "is_muted": true }),
-            vec![("obs.source.name", text("Mic")), ("obs.source.is_muted", Variant::Bool(true))],
-        )]
-        #[case::audio_volume_changed(
-            &audio_source_volume_changed::AUDIO_SOURCE_VOLUME_CHANGED,
-            json!({ "source_name": "Mic", "volume_db": -12.5, "volume_multiplier": 0.25 }),
-            vec![
-                ("obs.source.name", text("Mic")),
-                ("obs.source.volume_db", Variant::Float(-12.5)),
-                ("obs.source.volume_multiplier", Variant::Float(0.25)),
-            ],
-        )]
-        #[case::audio_balance_changed(
-            &audio_source_balance_changed::AUDIO_SOURCE_BALANCE_CHANGED,
-            json!({ "source_name": "Mic", "balance": 0.75 }),
-            vec![("obs.source.name", text("Mic")), ("obs.source.balance", Variant::Float(0.75))],
-        )]
-        #[case::audio_sync_offset_changed(
-            &audio_source_sync_offset_changed::AUDIO_SOURCE_SYNC_OFFSET_CHANGED,
-            json!({ "source_name": "Mic", "sync_offset_ms": -120 }),
-            vec![("obs.source.name", text("Mic")), ("obs.source.sync_offset_ms", Variant::Int(-120))],
-        )]
-        #[case::recording_file_changed(
-            &record_file_changed::RECORD_FILE_CHANGED,
-            json!({ "output_path": "/rec/part2.mkv" }),
-            vec![("obs.record.output_path", text("/rec/part2.mkv"))],
-        )]
-        #[case::input_created(
-            &source_input_created::SOURCE_INPUT_CREATED,
-            json!({ "source_name": "Mic", "source_kind": "wasapi_input_capture" }),
-            vec![("obs.source.name", text("Mic")), ("obs.source.kind", text("wasapi_input_capture"))],
-        )]
-        #[case::input_removed(
-            &source_input_removed::SOURCE_INPUT_REMOVED,
-            json!({ "source_name": "Webcam" }),
-            vec![("obs.source.name", text("Webcam"))],
-        )]
-        #[case::input_renamed(
-            &source_input_renamed::SOURCE_INPUT_RENAMED,
-            json!({ "source_name_old": "Cam", "source_name_new": "Webcam" }),
-            vec![("obs.source.name_old", text("Cam")), ("obs.source.name_new", text("Webcam"))],
-        )]
-        #[case::scene_item_created(
-            &source_scene_item_created::SOURCE_SCENE_ITEM_CREATED,
-            json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 }),
-            vec![
-                ("obs.scene.name", text("Gameplay")),
-                ("obs.source.name", text("Webcam")),
-                ("obs.source.item_id", Variant::Int(42)),
-            ],
-        )]
-        #[case::scene_item_removed(
-            &source_scene_item_removed::SOURCE_SCENE_ITEM_REMOVED,
-            json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 }),
-            vec![
-                ("obs.scene.name", text("Gameplay")),
-                ("obs.source.name", text("Webcam")),
-                ("obs.source.item_id", Variant::Int(42)),
-            ],
-        )]
-        #[case::lock_changed(
-            &source_scene_item_lock_changed::SOURCE_SCENE_ITEM_LOCK_CHANGED,
-            json!({ "scene_name": "Main", "source_name": "Cam", "is_locked": true }),
-            vec![
-                ("obs.scene.name", text("Main")),
-                ("obs.source.name", text("Cam")),
-                ("obs.source.is_locked", Variant::Bool(true)),
-            ],
-        )]
-        #[case::visibility_changed(
-            &source_scene_item_visibility_changed::SOURCE_SCENE_ITEM_VISIBILITY_CHANGED,
-            json!({ "scene_name": "Main", "source_name": "Cam", "is_visible": true }),
-            vec![
-                ("obs.scene.name", text("Main")),
-                ("obs.source.name", text("Cam")),
-                ("obs.source.is_visible", Variant::Bool(true)),
-            ],
-        )]
-        #[case::transition_started(
-            &transition_started::TRANSITION_STARTED,
-            json!({ "transition_name": "Stinger" }),
-            vec![("obs.transition.name", text("Stinger"))],
-        )]
-        #[case::filter_created(
-            &filter_created::FILTER_CREATED,
-            json!({ "source_name": "Mic", "filter_name": "Noise Gate", "filter_kind": "noise_suppress_filter" }),
-            vec![
-                ("obs.source.name", text("Mic")),
-                ("obs.filter.name", text("Noise Gate")),
-                ("obs.filter.kind", text("noise_suppress_filter")),
-            ],
-        )]
-        #[case::filter_removed(
-            &filter_removed::FILTER_REMOVED,
-            json!({ "source_name": "Mic", "filter_name": "Noise Gate" }),
-            vec![("obs.source.name", text("Mic")), ("obs.filter.name", text("Noise Gate"))],
-        )]
-        #[case::filter_enabled_changed(
-            &filter_enabled_changed::FILTER_ENABLED_CHANGED,
-            json!({ "source_name": "Mic", "filter_name": "Noise Gate", "is_enabled": true }),
-            vec![
-                ("obs.source.name", text("Mic")),
-                ("obs.filter.name", text("Noise Gate")),
-                ("obs.filter.is_enabled", Variant::Bool(true)),
-            ],
-        )]
-        fn binds_payload_fields(
-            #[case] spec: &EventTriggerSpec,
-            #[case] payload: Value,
-            #[case] expected: Vec<(&str, Variant)>,
-        ) {
-            let stack = spec.build_arg_stack(&event(listened_kind(spec), payload));
-            for (name, value) in expected {
-                assert_eq!(stack.get(name), Some(&value), "{name}");
+        #[test]
+        fn binds_payload_fields_of_every_trigger() {
+            let triggers = [
+                (
+                    &connection_disconnected::CONNECTION_DISCONNECTED,
+                    json!({ "reason": "connection reset by peer", "detail": "os error 104" }),
+                    vec![
+                        ("obs.reason", text("connection reset by peer")),
+                        ("obs.detail", text("os error 104")),
+                    ],
+                ),
+                (
+                    &connection_auth_failed::CONNECTION_AUTH_FAILED,
+                    json!({ "error_message": "authentication rejected" }),
+                    vec![("obs.error_message", text("authentication rejected"))],
+                ),
+                (
+                    &scene_current_changed::SCENE_CURRENT_CHANGED,
+                    json!({ "from_scene": "Menu", "to_scene": "Gameplay" }),
+                    vec![
+                        ("obs.scene", text("Gameplay")),
+                        ("obs.previous_scene", text("Menu")),
+                    ],
+                ),
+                (
+                    &scene_preview_changed::SCENE_PREVIEW_CHANGED,
+                    json!({ "scene_name_old": "Menu", "scene_name_new": "Gameplay" }),
+                    vec![
+                        ("obs.scene", text("Gameplay")),
+                        ("obs.previous_scene", text("Menu")),
+                    ],
+                ),
+                (
+                    &scene_created::SCENE_CREATED,
+                    json!({ "scene_name": "BRB" }),
+                    vec![("obs.scene.name", text("BRB"))],
+                ),
+                (
+                    &scene_removed::SCENE_REMOVED,
+                    json!({ "scene_name": "Intro" }),
+                    vec![("obs.scene.name", text("Intro"))],
+                ),
+                (
+                    &scene_renamed::SCENE_RENAMED,
+                    json!({ "scene_name_old": "Old", "scene_name_new": "New" }),
+                    vec![
+                        ("obs.scene.name_old", text("Old")),
+                        ("obs.scene.name_new", text("New")),
+                    ],
+                ),
+                (
+                    &scene_list_changed::SCENE_LIST_CHANGED,
+                    json!({ "all_names": ["Menu", "Gameplay", "BRB"] }),
+                    vec![("obs.scenes.names", texts(&["Menu", "Gameplay", "BRB"]))],
+                ),
+                (
+                    &scene_collection_changing::SCENE_COLLECTION_CHANGING,
+                    json!({ "collection_name": "Stream" }),
+                    vec![("obs.collection", text("Stream"))],
+                ),
+                (
+                    &scene_collection_changed::SCENE_COLLECTION_CHANGED,
+                    json!({ "collection_name": "Stream" }),
+                    vec![("obs.collection", text("Stream"))],
+                ),
+                (
+                    &collection_list_changed::COLLECTION_LIST_CHANGED,
+                    json!({ "all_names": ["Main", "Alt"] }),
+                    vec![("obs.collections.names", texts(&["Main", "Alt"]))],
+                ),
+                (
+                    &profile_current_changed::PROFILE_CURRENT_CHANGED,
+                    json!({ "profile_name": "Streaming" }),
+                    vec![("obs.profile.name", text("Streaming"))],
+                ),
+                (
+                    &profile_list_changed::PROFILE_LIST_CHANGED,
+                    json!({ "all_names": ["Streaming", "Recording"] }),
+                    vec![("obs.profiles.names", texts(&["Streaming", "Recording"]))],
+                ),
+                (
+                    &audio_source_mute_changed::AUDIO_SOURCE_MUTE_CHANGED,
+                    json!({ "source_name": "Mic", "is_muted": true }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.source.is_muted", Variant::Bool(true)),
+                    ],
+                ),
+                (
+                    &audio_source_volume_changed::AUDIO_SOURCE_VOLUME_CHANGED,
+                    json!({ "source_name": "Mic", "volume_db": -12.5, "volume_multiplier": 0.25 }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.source.volume_db", Variant::Float(-12.5)),
+                        ("obs.source.volume_multiplier", Variant::Float(0.25)),
+                    ],
+                ),
+                (
+                    &audio_source_balance_changed::AUDIO_SOURCE_BALANCE_CHANGED,
+                    json!({ "source_name": "Mic", "balance": 0.75 }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.source.balance", Variant::Float(0.75)),
+                    ],
+                ),
+                (
+                    &audio_source_sync_offset_changed::AUDIO_SOURCE_SYNC_OFFSET_CHANGED,
+                    json!({ "source_name": "Mic", "sync_offset_ms": -120 }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.source.sync_offset_ms", Variant::Int(-120)),
+                    ],
+                ),
+                (
+                    &record_file_changed::RECORD_FILE_CHANGED,
+                    json!({ "output_path": "/rec/part2.mkv" }),
+                    vec![("obs.record.output_path", text("/rec/part2.mkv"))],
+                ),
+                (
+                    &source_input_created::SOURCE_INPUT_CREATED,
+                    json!({ "source_name": "Mic", "source_kind": "wasapi_input_capture" }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.source.kind", text("wasapi_input_capture")),
+                    ],
+                ),
+                (
+                    &source_input_removed::SOURCE_INPUT_REMOVED,
+                    json!({ "source_name": "Webcam" }),
+                    vec![("obs.source.name", text("Webcam"))],
+                ),
+                (
+                    &source_input_renamed::SOURCE_INPUT_RENAMED,
+                    json!({ "source_name_old": "Cam", "source_name_new": "Webcam" }),
+                    vec![
+                        ("obs.source.name_old", text("Cam")),
+                        ("obs.source.name_new", text("Webcam")),
+                    ],
+                ),
+                (
+                    &source_scene_item_created::SOURCE_SCENE_ITEM_CREATED,
+                    json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 }),
+                    vec![
+                        ("obs.scene.name", text("Gameplay")),
+                        ("obs.source.name", text("Webcam")),
+                        ("obs.source.item_id", Variant::Int(42)),
+                    ],
+                ),
+                (
+                    &source_scene_item_removed::SOURCE_SCENE_ITEM_REMOVED,
+                    json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 }),
+                    vec![
+                        ("obs.scene.name", text("Gameplay")),
+                        ("obs.source.name", text("Webcam")),
+                        ("obs.source.item_id", Variant::Int(42)),
+                    ],
+                ),
+                (
+                    &source_scene_item_lock_changed::SOURCE_SCENE_ITEM_LOCK_CHANGED,
+                    json!({ "scene_name": "Main", "source_name": "Cam", "is_locked": true }),
+                    vec![
+                        ("obs.scene.name", text("Main")),
+                        ("obs.source.name", text("Cam")),
+                        ("obs.source.is_locked", Variant::Bool(true)),
+                    ],
+                ),
+                (
+                    &source_scene_item_visibility_changed::SOURCE_SCENE_ITEM_VISIBILITY_CHANGED,
+                    json!({ "scene_name": "Main", "source_name": "Cam", "is_visible": true }),
+                    vec![
+                        ("obs.scene.name", text("Main")),
+                        ("obs.source.name", text("Cam")),
+                        ("obs.source.is_visible", Variant::Bool(true)),
+                    ],
+                ),
+                (
+                    &transition_started::TRANSITION_STARTED,
+                    json!({ "transition_name": "Stinger" }),
+                    vec![("obs.transition.name", text("Stinger"))],
+                ),
+                (
+                    &filter_created::FILTER_CREATED,
+                    json!({ "source_name": "Mic", "filter_name": "Noise Gate", "filter_kind": "noise_suppress_filter" }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.filter.name", text("Noise Gate")),
+                        ("obs.filter.kind", text("noise_suppress_filter")),
+                    ],
+                ),
+                (
+                    &filter_removed::FILTER_REMOVED,
+                    json!({ "source_name": "Mic", "filter_name": "Noise Gate" }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.filter.name", text("Noise Gate")),
+                    ],
+                ),
+                (
+                    &filter_enabled_changed::FILTER_ENABLED_CHANGED,
+                    json!({ "source_name": "Mic", "filter_name": "Noise Gate", "is_enabled": true }),
+                    vec![
+                        ("obs.source.name", text("Mic")),
+                        ("obs.filter.name", text("Noise Gate")),
+                        ("obs.filter.is_enabled", Variant::Bool(true)),
+                    ],
+                ),
+            ];
+            let mut mismatched = Vec::new();
+            for (spec, payload, expected) in triggers {
+                let stack = spec.build_arg_stack(&event(listened_kind(spec), payload));
+                for (name, value) in expected {
+                    if stack.get(name) != Some(&value) {
+                        mismatched.push((name, stack.get(name).cloned()));
+                    }
+                }
             }
+            assert_eq!(mismatched, Vec::new());
         }
 
         #[rstest]

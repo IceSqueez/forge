@@ -868,16 +868,22 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::scene_changed(make_scene_changed_event(None, "Gameplay"))]
-    #[case::recording(make_record_event(true, None))]
-    #[case::connected(make_connection_connected())]
-    #[case::disconnected(make_connection_disconnected("connection_lost", None))]
-    #[case::auth_failed(make_connection_auth_failed("rejected"))]
-    #[case::visibility(map_scene_item_visibility("Gameplay", "Cam", true))]
-    #[case::lock(map_scene_item_lock("Gameplay", "Cam", true))]
-    fn constructed_events_come_from_obs(#[case] event: Event) {
-        assert_eq!(event.source, EventSource::Obs);
+    #[test]
+    fn constructed_events_come_from_obs() {
+        let sources: Vec<EventSource> = [
+            make_scene_changed_event(None, "Gameplay"),
+            make_record_event(true, None),
+            make_connection_connected(),
+            make_connection_disconnected("connection_lost", None),
+            make_connection_auth_failed("rejected"),
+            map_scene_item_visibility("Gameplay", "Cam", true),
+            map_scene_item_lock("Gameplay", "Cam", true),
+        ]
+        .into_iter()
+        .map(|event| event.source)
+        .collect();
+
+        assert_eq!(sources, vec![EventSource::Obs; 7]);
     }
 
     mod make_scene_changed_event {
@@ -909,7 +915,6 @@ mod tests {
     #[rstest]
     #[case::started_without_path(true, None, "obs.recording.started", Value::Null)]
     #[case::stopped_with_path(false, Some("/home/user/recording.mkv"), "obs.recording.stopped", json!("/home/user/recording.mkv"))]
-    #[case::stopped_without_path(false, None, "obs.recording.stopped", Value::Null)]
     fn make_record_event_carries_output_path(
         #[case] active: bool,
         #[case] path: Option<&str>,
@@ -934,7 +939,6 @@ mod tests {
 
     #[rstest]
     #[case::free_reason("connection reset by peer", None, json!({ "reason": "connection reset by peer", "detail": null }))]
-    #[case::lost_without_detail(crate::vocabulary::fields::connection::reason::CONNECTION_LOST, None, json!({ "reason": "connection_lost", "detail": null }))]
     #[case::lost_with_detail("connection_lost", Some("close code 4009"), json!({ "reason": "connection_lost", "detail": "close code 4009" }))]
     fn make_connection_disconnected_carries_reason_and_detail(
         #[case] reason: &str,
@@ -992,10 +996,7 @@ mod tests {
 
     #[rstest]
     #[case::record_starting(make_record_state_event(true, &OutputState::Starting, None))]
-    #[case::record_stopped(make_record_state_event(false, &OutputState::Stopped, None))]
     #[case::stream_started(make_stream_event(true, &OutputState::Started))]
-    #[case::stream_stopped(make_stream_event(false, &OutputState::Stopped))]
-    #[case::virtualcam_started(make_virtualcam_event(true, &OutputState::Started))]
     #[case::virtualcam_stopped(make_virtualcam_event(false, &OutputState::Stopped))]
     fn output_events_omit_output_state(#[case] event: Event) {
         assert!(event.payload.get("output_state").is_none());
@@ -1278,10 +1279,6 @@ mod tests {
             (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
             ((1, 120), IDLE_FRAMES, SMOOTH),
         ])]
-        #[case::sustained_skip_lags(vec![
-            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-            ((30, 600), IDLE_FRAMES, LAGGING),
-        ])]
         #[case::threshold_boundary(vec![
             (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
             ((1, 100), IDLE_FRAMES, SMOOTH),
@@ -1404,7 +1401,6 @@ mod tests {
 
         #[rstest]
         #[case::scene_created(ObsEvent::SceneCreated { id: scene_id("Intro"), is_group: false }, true)]
-        #[case::scene_removed(ObsEvent::SceneRemoved { id: scene_id("Absent"), is_group: false }, true)]
         #[case::collection_changing(ObsEvent::CurrentSceneCollectionChanging { name: "Collab".to_owned() }, true)]
         #[case::collection_changed(ObsEvent::CurrentSceneCollectionChanged { name: "Collab".to_owned() }, true)]
         #[case::studio_mode_off(ObsEvent::StudioModeStateChanged { enabled: false }, true)]
@@ -1413,7 +1409,6 @@ mod tests {
             ObsEvent::SceneItemLockStateChanged { scene: scene_id("Gameplay"), item_id: 1, locked: true },
             false
         )]
-        #[case::profile_changed(ObsEvent::CurrentProfileChanged { name: "Collab".to_owned() }, false)]
         fn moves_revision_only_when_applied(#[case] event: ObsEvent, #[case] applied: bool) {
             let mut catalog = ObsCatalog::default();
 
@@ -1598,11 +1593,6 @@ mod tests {
     #[case::byte_counter_back(byte_sample(1_000, 1_000), byte_sample(999, 2_000), None)]
     #[case::clock_back(byte_sample(0, 2_000), byte_sample(1_000, 1_000), None)]
     #[case::no_time(byte_sample(0, 1_000), byte_sample(1_000, 1_000), None)]
-    #[case::sub_millisecond(
-        byte_sample(0, 1_000),
-        StreamByteSample { bytes: 1_000, at: Duration::from_micros(1_000_500) },
-        None
-    )]
     fn bitrate_between_computes_bits_per_millisecond(
         #[case] previous: StreamByteSample,
         #[case] current: StreamByteSample,

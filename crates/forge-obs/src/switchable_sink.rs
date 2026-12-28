@@ -268,7 +268,6 @@ impl ObsSink for SwitchableObsSink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rstest::rstest;
 
     enum Command {
         SetScene,
@@ -294,19 +293,26 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::set_scene(Command::SetScene)]
-    #[case::set_source_visible(Command::SetSourceVisible)]
-    #[case::set_source_locked(Command::SetSourceLocked)]
-    #[case::set_input_mute(Command::SetInputMute)]
-    #[case::start_record(Command::StartRecord)]
-    #[case::stop_record(Command::StopRecord)]
-    #[case::start_stream(Command::StartStream)]
-    #[case::stop_stream(Command::StopStream)]
     #[tokio::test]
-    async fn empty_sink_returns_not_connected(#[case] command: Command) {
-        let result = send(&SwitchableObsSink::new(), command).await;
+    async fn empty_sink_returns_not_connected() {
+        let sink = SwitchableObsSink::new();
+        let mut refused = Vec::new();
+        for command in [
+            Command::SetScene,
+            Command::SetSourceVisible,
+            Command::SetSourceLocked,
+            Command::SetInputMute,
+            Command::StartRecord,
+            Command::StopRecord,
+            Command::StartStream,
+            Command::StopStream,
+        ] {
+            refused.push(matches!(
+                send(&sink, command).await,
+                Err(ObsError::NotConnected)
+            ));
+        }
 
-        assert!(matches!(result, Err(ObsError::NotConnected)), "{result:?}");
+        assert_eq!(refused, vec![true; 8]);
     }
 }

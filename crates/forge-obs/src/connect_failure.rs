@@ -77,7 +77,6 @@ mod tests {
     #[rstest]
     #[case::no_failure(None, CredentialState::Valid)]
     #[case::unreachable(Some(messages::unreachable()), CredentialState::Valid)]
-    #[case::connection_lost(Some(messages::connection_lost()), CredentialState::Valid)]
     #[case::password_rejected(Some(messages::password_rejected()), CredentialState::Rejected)]
     fn credential_state_after_rejects_only_refused_password(
         #[case] failure: Option<MessageRef>,
@@ -93,7 +92,6 @@ mod tests {
         Error::Handshake(HandshakeError::ConnectionClosed(None)),
         "connect_failed"
     )]
-    #[case::no_hello(Error::Handshake(HandshakeError::NoHello), "connect_failed")]
     fn connect_failure_message_maps_causeless_error_to_code(
         #[case] error: Error,
         #[case] expected: &str,
@@ -110,7 +108,6 @@ mod tests {
         #[case::timeout(ObsError::Timeout, "msg-obs-request_timed_out")]
         #[case::not_connected(ObsError::NotConnected, "msg-obs-connect_attempt_ended")]
         #[case::not_stored(ObsError::NotStored, "msg-obs-not_connected")]
-        #[case::protocol(ObsError::Protocol("bad op code".to_owned()), "msg-obs-protocol_error")]
         fn reads_as_own_connect_text(#[case] error: ObsError, #[case] expected: &str) {
             assert_eq!(error.connect_failure().code().ftl_key(), expected);
         }

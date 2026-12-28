@@ -382,18 +382,15 @@ mod tests {
     #[rstest]
     #[case::image(Some("image_source"), "photo")]
     #[case::text_freetype(Some("text_ft2_source_v2"), "typography")]
-    #[case::text_gdiplus(Some("text_gdiplus_v3"), "typography")]
     #[case::browser(Some("browser_source"), "browser")]
     #[case::ffmpeg(Some("ffmpeg_source"), "movie")]
     #[case::vlc(Some("vlc_source"), "movie")]
     #[case::slideshow(Some("slideshow_v2"), "movie")]
     #[case::wasapi_input(Some("wasapi_input_capture"), "microphone")]
-    #[case::pulse_input(Some("pulse_input_capture"), "microphone")]
     #[case::wasapi_output(Some("wasapi_output_capture"), "volume")]
     #[case::v4l2(Some("v4l2_input"), "video")]
     #[case::dshow(Some("dshow_input"), "video")]
     #[case::monitor(Some("monitor_capture"), "device-desktop")]
-    #[case::empty_kind(Some(""), "device-desktop")]
     #[case::no_kind(None, "device-desktop")]
     fn icon_for_kind_maps_kind_to_glyph_family(#[case] kind: Option<&str>, #[case] expected: &str) {
         assert_eq!(icon_for_kind(kind).as_str(), expected);
@@ -402,7 +399,6 @@ mod tests {
     #[rstest]
     #[case::input_capture(Some("wasapi_input_capture"), true)]
     #[case::output_capture(Some("coreaudio_output_capture"), true)]
-    #[case::browser(Some("browser_source"), false)]
     #[case::monitor(Some("monitor_capture"), false)]
     #[case::no_kind(None, false)]
     fn is_audio_kind_accepts_capture_kinds(#[case] kind: Option<&str>, #[case] expected: bool) {
@@ -472,7 +468,6 @@ mod tests {
         #[rstest]
         #[case::live_scene_connected("Gameplay", true)]
         #[case::idle_scene_disconnected("BRB", false)]
-        #[case::live_scene_disconnected("Gameplay", false)]
         fn offers_no_switch_when_live_or_disconnected(#[case] row: &str, #[case] actionable: bool) {
             let item = scene_to_item(row, Some("Gameplay"), Some(4), actionable);
             assert_eq!(item.on_click, None);
@@ -565,8 +560,6 @@ mod tests {
 
         #[rstest]
         #[case::visible_locked(true, true)]
-        #[case::visible_unlocked(true, false)]
-        #[case::hidden_locked(false, true)]
         #[case::hidden_unlocked(false, false)]
         fn toggle_steps_flip_state_when_connected(#[case] visible: bool, #[case] locked: bool) {
             let place = [

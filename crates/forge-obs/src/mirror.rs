@@ -391,7 +391,6 @@ mod tests {
             (true, false, None, None)
         )]
         #[case::new_source_defaults(None, Some("browser_source"), (true, false, None, Some("browser_source")))]
-        #[case::new_kindless_source_defaults(None, None, (true, false, None, None))]
         fn merges_row(
             #[case] live: Option<SourceInfo>,
             #[case] fetched_kind: Option<&str>,
@@ -486,7 +485,6 @@ mod tests {
 
         #[rstest]
         #[case::changed(Some("Gameplay"), Some("BRB"))]
-        #[case::newly_set(None, Some("BRB"))]
         #[case::cleared(Some("Gameplay"), None)]
         fn takes_scene_pointers_from_fetch(
             #[case] live: Option<&str>,

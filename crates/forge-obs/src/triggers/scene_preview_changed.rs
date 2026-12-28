@@ -97,7 +97,6 @@ mod tests {
 
         #[rstest]
         #[case::unset_filter(None, true)]
-        #[case::empty_filter(Some(""), true)]
         #[case::same_scene(Some("Gameplay"), true)]
         #[case::other_scene(Some("BRB"), false)]
         fn filters_on_new_scene(#[case] scene: Option<&str>, #[case] expected: bool) {

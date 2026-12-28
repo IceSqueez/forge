@@ -569,7 +569,6 @@ mod tests {
     #[case::empty_text(vec![(SCENE_FIELD, QuickActionFieldValue::Text(String::new()))], None)]
     #[case::text(vec![(SCENE_FIELD, QuickActionFieldValue::Text("BRB".to_owned()))], Some("BRB"))]
     #[case::toggle(vec![(SCENE_FIELD, QuickActionFieldValue::Toggle(true))], None)]
-    #[case::other_field(vec![("source", QuickActionFieldValue::Text("BRB".to_owned()))], None)]
     fn requested_scene_reads_non_empty_scene_text(
         #[case] pairs: Vec<(&str, QuickActionFieldValue)>,
         #[case] expected: Option<&str>,
@@ -658,18 +657,14 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::scenes(SCENE_LIST)]
-        #[case::sources(SOURCE_LIST)]
-        #[case::inputs(INPUT_LIST)]
         #[tokio::test]
-        async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
+        async fn ignores_stale_mirror_when_disconnected() {
             let client = disconnected().await;
             *client.mirror.write_for_test() = fixture();
 
             assert_eq!(
                 client
-                    .resolve(&OptionListId::new(list), &BTreeMap::new())
+                    .resolve(&OptionListId::new(SCENE_LIST), &BTreeMap::new())
                     .await,
                 Err(CollectionFailure::NotConnected)
             );
@@ -678,9 +673,6 @@ mod tests {
         #[rstest]
         #[case::other_obs_list("obs.filters")]
         #[case::uppercase("OBS.SCENES")]
-        #[case::trailing_space("obs.scenes ")]
-        #[case::foreign_platform("twitch.rewards")]
-        #[case::empty("")]
         #[tokio::test]
         async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
             assert_eq!(

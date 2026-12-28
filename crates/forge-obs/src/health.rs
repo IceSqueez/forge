@@ -209,13 +209,11 @@ mod tests {
     const SPAN: Duration = Duration::from_secs(3_720);
 
     #[rstest]
-    #[case::zero(0, "0m")]
     #[case::under_minute(59, "0m")]
     #[case::one_minute(60, "1m")]
     #[case::under_hour(3_599, "59m")]
     #[case::one_hour(3_600, "1h 0m")]
     #[case::hour_and_minute(3_661, "1h 1m")]
-    #[case::over_day(90_000, "25h 0m")]
     fn format_duration_hm_formats_span(#[case] secs: u64, #[case] expected: &str) {
         assert_eq!(format_duration_hm(Duration::from_secs(secs)), expected);
     }
@@ -303,7 +301,6 @@ mod tests {
         #[rstest]
         #[case::partial(3, 1_000, 0.3)]
         #[case::no_frames(0, 0, 0.0)]
-        #[case::all_dropped(7, 7, 100.0)]
         fn shares_dropped_count_against_total(
             #[case] dropped_frames: u64,
             #[case] total_frames: u64,

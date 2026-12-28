@@ -36,7 +36,6 @@ pub(crate) const RECORD_STATUS_CHANGED: EventTriggerSpec = EventTriggerSpec {
 mod tests {
     use super::*;
     use forge_registry::TriggerKindDescriptor;
-    use rstest::rstest;
     use serde_json::json;
 
     fn matches_kind(kind: &str) -> bool {
@@ -46,21 +45,32 @@ mod tests {
         )
     }
 
-    #[rstest]
-    #[case::starting("obs.recording.starting")]
-    #[case::started("obs.recording.started")]
-    #[case::stopping("obs.recording.stopping")]
-    #[case::stopped("obs.recording.stopped")]
-    #[case::paused("obs.recording.paused")]
-    #[case::resumed("obs.recording.resumed")]
-    fn matches_lifecycle_kind(#[case] kind: &str) {
-        assert!(matches_kind(kind));
-    }
+    #[test]
+    fn matches_only_lifecycle_kinds() {
+        let matched: Vec<&str> = [
+            "obs.recording.starting",
+            "obs.recording.started",
+            "obs.recording.stopping",
+            "obs.recording.stopped",
+            "obs.recording.paused",
+            "obs.recording.resumed",
+            "obs.recording.file_changed",
+            "obs.scene.changed",
+        ]
+        .into_iter()
+        .filter(|kind| matches_kind(kind))
+        .collect();
 
-    #[rstest]
-    #[case::file_changed("obs.recording.file_changed")]
-    #[case::scene_changed("obs.scene.changed")]
-    fn rejects_non_lifecycle_kind(#[case] kind: &str) {
-        assert!(!matches_kind(kind));
+        assert_eq!(
+            matched,
+            [
+                "obs.recording.starting",
+                "obs.recording.started",
+                "obs.recording.stopping",
+                "obs.recording.stopped",
+                "obs.recording.paused",
+                "obs.recording.resumed",
+            ]
+        );
     }
 }

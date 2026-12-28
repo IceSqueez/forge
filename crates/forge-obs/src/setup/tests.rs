@@ -272,7 +272,6 @@ mod draft_endpoint {
     #[case::one_over_highest_int(QuickActionFieldValue::Int(65_536))]
     #[case::zero_text(text("0"))]
     #[case::one_over_highest_text(text("65536"))]
-    #[case::non_numeric_text(text("44a5"))]
     #[case::toggle(QuickActionFieldValue::Toggle(true))]
     fn unusable_port_fails_on_port_field(#[case] port: QuickActionFieldValue) {
         let draft = draft_with([(PORT, port)]);

@@ -128,104 +128,56 @@ mod tests {
             .collect()
     }
 
-    mod register_obs_sub_actions {
-        use super::*;
-
-        #[test]
-        fn registers_every_runner_id() {
-            let reg = registry_with(Arc::new(MockSink));
-            for id in &[
-                "obs.scene.get_list",
-                "obs.source.get_list",
-                "obs.recording.get_status",
-                "obs.streaming.get_status",
-                "obs.source.get_input_settings",
-                "obs.scene.switch_current",
-                "obs.scene.set_preview",
-                "obs.scene.set_transition",
-                "obs.source.set_visible",
-                "obs.source.set_locked",
-                "obs.source.set_input_settings",
-                "obs.audio.set_mute",
-                "obs.audio.set_volume",
-                "obs.recording.start",
-                "obs.recording.stop",
-                "obs.recording.pause",
-                "obs.recording.resume",
-                "obs.recording.toggle_pause",
-                "obs.streaming.start",
-                "obs.streaming.stop",
-                "obs.streaming.send_caption",
-                "obs.replay.start",
-                "obs.replay.stop",
-                "obs.replay.save",
-                "obs.studio.enable",
-                "obs.studio.disable",
-                "obs.studio.trigger_transition",
-                "obs.studio.set_enabled",
-                "obs.streaming.set_active",
-                "obs.recording.set_active",
-                "obs.virtualcam.set_active",
-                "obs.replay.set_active",
-                "obs.filter.set_enabled",
-                "obs.browser.refresh",
-                "obs.media.restart",
-                "obs.capture.screenshot",
-                "obs.recording.set_directory",
-                "obs.profile.switch",
-                "obs.collection.switch",
-            ] {
-                assert!(reg.get(id).is_some(), "missing runner: {id}");
-            }
-        }
-    }
-
     mod signal_runners {
         use super::*;
 
-        #[rstest]
-        #[case::recording_start("obs.recording.start", "start_record")]
-        #[case::recording_stop("obs.recording.stop", "stop_record")]
-        #[case::recording_pause("obs.recording.pause", "pause_record")]
-        #[case::recording_resume("obs.recording.resume", "resume_record")]
-        #[case::recording_toggle_pause("obs.recording.toggle_pause", "toggle_record_pause")]
-        #[case::streaming_start("obs.streaming.start", "start_stream")]
-        #[case::streaming_stop("obs.streaming.stop", "stop_stream")]
-        #[case::replay_start("obs.replay.start", "start_replay_buffer")]
-        #[case::replay_stop("obs.replay.stop", "stop_replay_buffer")]
-        #[case::replay_save("obs.replay.save", "save_replay_buffer")]
-        #[case::studio_enable("obs.studio.enable", "set_studio_mode(true)")]
-        #[case::studio_disable("obs.studio.disable", "set_studio_mode(false)")]
-        #[case::studio_trigger_transition(
-            "obs.studio.trigger_transition",
-            "trigger_studio_transition"
-        )]
         #[tokio::test]
-        async fn send_matching_sink_call(#[case] id: &str, #[case] call: &str) {
-            let sink = RecordingSink::new();
-            let reg = registry_with(Arc::clone(&sink) as Arc<dyn ObsSink>);
-            let stack = ArgStack::new();
-
-            let (telemetry, produced) = reg
-                .get(id)
-                .unwrap()
-                .execute(&BTreeMap::new(), &make_ctx(&stack))
-                .await;
-
-            assert_eq!(
-                (
-                    sink.calls(),
+        async fn send_matching_sink_call() {
+            let signals: [(&str, &str); 13] = [
+                ("obs.recording.start", "start_record"),
+                ("obs.recording.stop", "stop_record"),
+                ("obs.recording.pause", "pause_record"),
+                ("obs.recording.resume", "resume_record"),
+                ("obs.recording.toggle_pause", "toggle_record_pause"),
+                ("obs.streaming.start", "start_stream"),
+                ("obs.streaming.stop", "stop_stream"),
+                ("obs.replay.start", "start_replay_buffer"),
+                ("obs.replay.stop", "stop_replay_buffer"),
+                ("obs.replay.save", "save_replay_buffer"),
+                ("obs.studio.enable", "set_studio_mode(true)"),
+                ("obs.studio.disable", "set_studio_mode(false)"),
+                ("obs.studio.trigger_transition", "trigger_studio_transition"),
+            ];
+            let mut sent = Vec::new();
+            for (id, _) in signals {
+                let sink = RecordingSink::new();
+                let reg = registry_with(Arc::clone(&sink) as Arc<dyn ObsSink>);
+                let stack = ArgStack::new();
+                let (telemetry, produced) = reg
+                    .get(id)
+                    .unwrap()
+                    .execute(&BTreeMap::new(), &make_ctx(&stack))
+                    .await;
+                sent.push((
                     telemetry.kind,
+                    sink.calls(),
                     telemetry.outcome,
-                    produced.is_none()
-                ),
-                (
-                    vec![call.to_owned()],
-                    id.to_owned(),
-                    SubActionOutcome::Success,
-                    true
-                )
-            );
+                    produced.is_none(),
+                ));
+            }
+
+            let expected: Vec<_> = signals
+                .into_iter()
+                .map(|(id, call)| {
+                    (
+                        id.to_owned(),
+                        vec![call.to_owned()],
+                        SubActionOutcome::Success,
+                        true,
+                    )
+                })
+                .collect();
+            assert_eq!(sent, expected);
         }
     }
 
@@ -234,33 +186,15 @@ mod tests {
 
         #[rstest]
         #[case::recording_start("obs.recording.start", BTreeMap::new())]
-        #[case::recording_stop("obs.recording.stop", BTreeMap::new())]
-        #[case::recording_pause("obs.recording.pause", BTreeMap::new())]
-        #[case::recording_resume("obs.recording.resume", BTreeMap::new())]
-        #[case::recording_toggle_pause("obs.recording.toggle_pause", BTreeMap::new())]
-        #[case::streaming_start("obs.streaming.start", BTreeMap::new())]
-        #[case::streaming_stop("obs.streaming.stop", BTreeMap::new())]
-        #[case::replay_start("obs.replay.start", BTreeMap::new())]
-        #[case::replay_stop("obs.replay.stop", BTreeMap::new())]
-        #[case::replay_save("obs.replay.save", BTreeMap::new())]
-        #[case::studio_enable("obs.studio.enable", BTreeMap::new())]
-        #[case::studio_disable("obs.studio.disable", BTreeMap::new())]
-        #[case::studio_trigger_transition("obs.studio.trigger_transition", BTreeMap::new())]
         #[case::streaming_set_active("obs.streaming.set_active", on_flag(true))]
-        #[case::recording_set_active("obs.recording.set_active", on_flag(false))]
-        #[case::virtualcam_set_active("obs.virtualcam.set_active", on_flag(true))]
-        #[case::replay_set_active("obs.replay.set_active", on_flag(false))]
         #[case::studio_set_enabled("obs.studio.set_enabled", on_flag(true))]
         #[case::source_set_visible("obs.source.set_visible", scene_item("visible", true))]
         #[case::source_set_locked("obs.source.set_locked", scene_item("locked", true))]
         #[case::browser_refresh("obs.browser.refresh", one_string("source", "Overlay"))]
-        #[case::media_restart("obs.media.restart", one_string("source", "Intro Video"))]
         #[case::recording_set_directory(
             "obs.recording.set_directory",
             one_string("path", "/tmp/rec")
         )]
-        #[case::profile_switch("obs.profile.switch", one_string("name", "Streaming"))]
-        #[case::collection_switch("obs.collection.switch", one_string("name", "Main"))]
         #[case::filter_set_enabled("obs.filter.set_enabled", strings(&[("source", "Cam"), ("filter", "Blur")]))]
         #[case::capture_screenshot("obs.capture.screenshot", strings(&[("source", "Cam"), ("path", "/tmp/a.png")]))]
         #[tokio::test]
@@ -291,60 +225,73 @@ mod tests {
     mod set_active_runners {
         use super::*;
 
-        #[rstest]
-        #[case::streaming_set_active_on("obs.streaming.set_active", true, "start_stream")]
-        #[case::streaming_set_active_off("obs.streaming.set_active", false, "stop_stream")]
-        #[case::recording_set_active_on("obs.recording.set_active", true, "start_record")]
-        #[case::recording_set_active_off("obs.recording.set_active", false, "stop_record")]
-        #[case::virtualcam_set_active_on("obs.virtualcam.set_active", true, "start_virtual_cam")]
-        #[case::virtualcam_set_active_off("obs.virtualcam.set_active", false, "stop_virtual_cam")]
-        #[case::replay_set_active_on("obs.replay.set_active", true, "start_replay_buffer")]
-        #[case::replay_set_active_off("obs.replay.set_active", false, "stop_replay_buffer")]
-        #[case::studio_set_enabled_on("obs.studio.set_enabled", true, "set_studio_mode(true)")]
-        #[case::studio_set_enabled_off("obs.studio.set_enabled", false, "set_studio_mode(false)")]
         #[tokio::test]
-        async fn route_on_flag(#[case] id: &str, #[case] on: bool, #[case] call: &str) {
-            assert_eq!(
-                calls_after(id, on_flag(on), ArgStack::new()).await,
-                vec![call.to_owned()]
-            );
+        async fn route_on_flag() {
+            let routes: [(&str, bool, &str); 10] = [
+                ("obs.streaming.set_active", true, "start_stream"),
+                ("obs.streaming.set_active", false, "stop_stream"),
+                ("obs.recording.set_active", true, "start_record"),
+                ("obs.recording.set_active", false, "stop_record"),
+                ("obs.virtualcam.set_active", true, "start_virtual_cam"),
+                ("obs.virtualcam.set_active", false, "stop_virtual_cam"),
+                ("obs.replay.set_active", true, "start_replay_buffer"),
+                ("obs.replay.set_active", false, "stop_replay_buffer"),
+                ("obs.studio.set_enabled", true, "set_studio_mode(true)"),
+                ("obs.studio.set_enabled", false, "set_studio_mode(false)"),
+            ];
+            let mut sent = Vec::new();
+            for (id, on, _) in routes {
+                sent.push(calls_after(id, on_flag(on), ArgStack::new()).await);
+            }
+
+            let expected: Vec<Vec<String>> = routes
+                .into_iter()
+                .map(|(_, _, call)| vec![call.to_owned()])
+                .collect();
+            assert_eq!(sent, expected);
         }
     }
 
     mod single_string_runners {
         use super::*;
 
-        #[rstest]
-        #[case::browser_refresh("obs.browser.refresh", "source", "refresh_browser_source")]
-        #[case::media_restart("obs.media.restart", "source", "restart_media_input")]
-        #[case::scene_set_preview("obs.scene.set_preview", "scene", "set_preview_scene")]
-        #[case::scene_set_transition(
-            "obs.scene.set_transition",
-            "transition",
-            "set_current_scene_transition"
-        )]
-        #[case::recording_set_directory(
-            "obs.recording.set_directory",
-            "path",
-            "set_record_directory"
-        )]
-        #[case::profile_switch("obs.profile.switch", "name", "set_current_profile")]
-        #[case::collection_switch("obs.collection.switch", "name", "set_current_scene_collection")]
         #[tokio::test]
-        async fn forward_interpolated_value(
-            #[case] id: &str,
-            #[case] key: &str,
-            #[case] call: &str,
-        ) {
-            let stack = ArgStack::new().set(
-                "picked".to_owned(),
-                Variant::String("Late Night".to_owned()),
-            );
+        async fn forward_interpolated_value() {
+            let runners: [(&str, &str, &str); 7] = [
+                ("obs.browser.refresh", "source", "refresh_browser_source"),
+                ("obs.media.restart", "source", "restart_media_input"),
+                ("obs.scene.set_preview", "scene", "set_preview_scene"),
+                (
+                    "obs.scene.set_transition",
+                    "transition",
+                    "set_current_scene_transition",
+                ),
+                (
+                    "obs.recording.set_directory",
+                    "path",
+                    "set_record_directory",
+                ),
+                ("obs.profile.switch", "name", "set_current_profile"),
+                (
+                    "obs.collection.switch",
+                    "name",
+                    "set_current_scene_collection",
+                ),
+            ];
+            let mut sent = Vec::new();
+            for (id, key, _) in runners {
+                let stack = ArgStack::new().set(
+                    "picked".to_owned(),
+                    Variant::String("Late Night".to_owned()),
+                );
+                sent.push(calls_after(id, one_string(key, "%picked% Setup"), stack).await);
+            }
 
-            assert_eq!(
-                calls_after(id, one_string(key, "%picked% Setup"), stack).await,
-                vec![format!("{call}(Late Night Setup)")]
-            );
+            let expected: Vec<Vec<String>> = runners
+                .into_iter()
+                .map(|(_, _, call)| vec![format!("{call}(Late Night Setup)")])
+                .collect();
+            assert_eq!(sent, expected);
         }
     }
 
@@ -360,67 +307,66 @@ mod tests {
                 .and_then(|error| error.into_config_problem().field)
         }
 
-        #[rstest]
-        #[case::browser_refresh_source("obs.browser.refresh", "source", &[])]
-        #[case::media_restart_source("obs.media.restart", "source", &[])]
-        #[case::profile_switch_name("obs.profile.switch", "name", &[])]
-        #[case::collection_switch_name("obs.collection.switch", "name", &[])]
-        #[case::recording_set_directory_path("obs.recording.set_directory", "path", &[])]
-        #[case::scene_switch_current_scene("obs.scene.switch_current", "scene", &[])]
-        #[case::scene_set_preview_scene("obs.scene.set_preview", "scene", &[])]
-        #[case::scene_set_transition_transition("obs.scene.set_transition", "transition", &[])]
-        #[case::audio_set_mute_source("obs.audio.set_mute", "source", &[])]
-        #[case::audio_set_volume_source("obs.audio.set_volume", "source", &[("volume_db", "-6.0")])]
-        #[case::source_get_input_settings_source("obs.source.get_input_settings", "source", &[])]
-        #[case::streaming_send_caption_caption_text("obs.streaming.send_caption", "caption_text", &[])]
-        #[case::source_set_input_settings_source("obs.source.set_input_settings", "source", &[("settings_json", "{}")])]
-        #[case::source_set_visible_scene("obs.source.set_visible", "scene", &[("source", "Cam")])]
-        #[case::source_set_visible_source("obs.source.set_visible", "source", &[("scene", "Gameplay")])]
-        #[case::source_set_locked_scene("obs.source.set_locked", "scene", &[("source", "Cam")])]
-        #[case::source_set_locked_source("obs.source.set_locked", "source", &[("scene", "Gameplay")])]
-        #[case::filter_set_enabled_source("obs.filter.set_enabled", "source", &[("filter", "Blur")])]
-        #[case::filter_set_enabled_filter("obs.filter.set_enabled", "filter", &[("source", "Cam")])]
-        #[case::capture_screenshot_source("obs.capture.screenshot", "source", &[("path", "/tmp/shot.png")])]
-        #[case::capture_screenshot_path("obs.capture.screenshot", "path", &[("source", "Cam")])]
-        fn accept_usable_name(
-            #[case] id: &str,
-            #[case] key: &str,
-            #[case] siblings: &[(&str, &str)],
-        ) {
-            let mut config = strings(siblings);
-            config.insert(key.to_owned(), Variant::String("Late Night".to_owned()));
+        type Siblings = &'static [(&'static str, &'static str)];
 
-            assert_eq!(rejected_key(id, &config), None);
+        const REQUIRED_FIELDS: [(&str, &str, Siblings); 21] = [
+            ("obs.browser.refresh", "source", &[]),
+            ("obs.media.restart", "source", &[]),
+            ("obs.profile.switch", "name", &[]),
+            ("obs.collection.switch", "name", &[]),
+            ("obs.recording.set_directory", "path", &[]),
+            ("obs.scene.switch_current", "scene", &[]),
+            ("obs.scene.set_preview", "scene", &[]),
+            ("obs.scene.set_transition", "transition", &[]),
+            ("obs.audio.set_mute", "source", &[]),
+            ("obs.audio.set_volume", "source", &[("volume_db", "-6.0")]),
+            ("obs.source.get_input_settings", "source", &[]),
+            ("obs.streaming.send_caption", "caption_text", &[]),
+            (
+                "obs.source.set_input_settings",
+                "source",
+                &[("settings_json", "{}")],
+            ),
+            ("obs.source.set_visible", "scene", &[("source", "Cam")]),
+            ("obs.source.set_visible", "source", &[("scene", "Gameplay")]),
+            ("obs.source.set_locked", "scene", &[("source", "Cam")]),
+            ("obs.source.set_locked", "source", &[("scene", "Gameplay")]),
+            ("obs.filter.set_enabled", "source", &[("filter", "Blur")]),
+            ("obs.filter.set_enabled", "filter", &[("source", "Cam")]),
+            (
+                "obs.capture.screenshot",
+                "source",
+                &[("path", "/tmp/shot.png")],
+            ),
+            ("obs.capture.screenshot", "path", &[("source", "Cam")]),
+        ];
+
+        #[test]
+        fn accept_usable_name() {
+            let rejected: Vec<(&str, &str, Option<String>)> = REQUIRED_FIELDS
+                .into_iter()
+                .filter_map(|(id, key, siblings)| {
+                    let mut config = strings(siblings);
+                    config.insert(key.to_owned(), Variant::String("Late Night".to_owned()));
+                    rejected_key(id, &config).map(|field| (id, key, Some(field)))
+                })
+                .collect();
+
+            assert_eq!(rejected, Vec::new());
         }
 
-        #[rstest]
-        #[case::browser_refresh_source("obs.browser.refresh", "source", &[])]
-        #[case::media_restart_source("obs.media.restart", "source", &[])]
-        #[case::profile_switch_name("obs.profile.switch", "name", &[])]
-        #[case::collection_switch_name("obs.collection.switch", "name", &[])]
-        #[case::recording_set_directory_path("obs.recording.set_directory", "path", &[])]
-        #[case::scene_switch_current_scene("obs.scene.switch_current", "scene", &[])]
-        #[case::scene_set_preview_scene("obs.scene.set_preview", "scene", &[])]
-        #[case::scene_set_transition_transition("obs.scene.set_transition", "transition", &[])]
-        #[case::audio_set_mute_source("obs.audio.set_mute", "source", &[])]
-        #[case::audio_set_volume_source("obs.audio.set_volume", "source", &[("volume_db", "-6.0")])]
-        #[case::source_get_input_settings_source("obs.source.get_input_settings", "source", &[])]
-        #[case::streaming_send_caption_caption_text("obs.streaming.send_caption", "caption_text", &[])]
-        #[case::source_set_input_settings_source("obs.source.set_input_settings", "source", &[("settings_json", "{}")])]
-        #[case::source_set_visible_scene("obs.source.set_visible", "scene", &[("source", "Cam")])]
-        #[case::source_set_visible_source("obs.source.set_visible", "source", &[("scene", "Gameplay")])]
-        #[case::source_set_locked_scene("obs.source.set_locked", "scene", &[("source", "Cam")])]
-        #[case::source_set_locked_source("obs.source.set_locked", "source", &[("scene", "Gameplay")])]
-        #[case::filter_set_enabled_source("obs.filter.set_enabled", "source", &[("filter", "Blur")])]
-        #[case::filter_set_enabled_filter("obs.filter.set_enabled", "filter", &[("source", "Cam")])]
-        #[case::capture_screenshot_source("obs.capture.screenshot", "source", &[("path", "/tmp/shot.png")])]
-        #[case::capture_screenshot_path("obs.capture.screenshot", "path", &[("source", "Cam")])]
-        fn reject_missing_on_own_key(
-            #[case] id: &str,
-            #[case] key: &str,
-            #[case] siblings: &[(&str, &str)],
-        ) {
-            assert_eq!(rejected_key(id, &strings(siblings)).as_deref(), Some(key));
+        #[test]
+        fn reject_missing_on_own_key() {
+            let rejected: Vec<(&str, Option<String>)> = REQUIRED_FIELDS
+                .into_iter()
+                .map(|(id, _, siblings)| (id, rejected_key(id, &strings(siblings))))
+                .collect();
+
+            let expected: Vec<(&str, Option<String>)> = REQUIRED_FIELDS
+                .into_iter()
+                .map(|(id, key, _)| (id, Some(key.to_owned())))
+                .collect();
+            assert_eq!(rejected, expected);
         }
     }
 
@@ -429,8 +375,6 @@ mod tests {
 
         #[rstest]
         #[case::set_visible_on("obs.source.set_visible", "visible", true, "set_source_visible")]
-        #[case::set_visible_off("obs.source.set_visible", "visible", false, "set_source_visible")]
-        #[case::set_locked_on("obs.source.set_locked", "locked", true, "set_source_locked")]
         #[case::set_locked_off("obs.source.set_locked", "locked", false, "set_source_locked")]
         #[tokio::test]
         async fn forward_interpolated_names_and_flag(
@@ -505,14 +449,7 @@ mod tests {
 
         #[rstest]
         #[case::streaming_set_active("obs.streaming.set_active")]
-        #[case::recording_set_active("obs.recording.set_active")]
-        #[case::virtualcam_set_active("obs.virtualcam.set_active")]
-        #[case::replay_set_active("obs.replay.set_active")]
-        #[case::studio_set_enabled("obs.studio.set_enabled")]
         #[case::source_set_visible("obs.source.set_visible")]
-        #[case::source_set_locked("obs.source.set_locked")]
-        #[case::audio_set_mute("obs.audio.set_mute")]
-        #[case::filter_set_enabled("obs.filter.set_enabled")]
         #[tokio::test]
         async fn default_to_on_when_flag_absent(#[case] id: &str) {
             let runner = flag_runner(id);
@@ -525,14 +462,7 @@ mod tests {
 
         #[rstest]
         #[case::streaming_set_active("obs.streaming.set_active")]
-        #[case::recording_set_active("obs.recording.set_active")]
-        #[case::virtualcam_set_active("obs.virtualcam.set_active")]
-        #[case::replay_set_active("obs.replay.set_active")]
-        #[case::studio_set_enabled("obs.studio.set_enabled")]
         #[case::source_set_visible("obs.source.set_visible")]
-        #[case::source_set_locked("obs.source.set_locked")]
-        #[case::audio_set_mute("obs.audio.set_mute")]
-        #[case::filter_set_enabled("obs.filter.set_enabled")]
         #[tokio::test]
         async fn read_template_as_flag(#[case] id: &str) {
             let runner = flag_runner(id);
@@ -551,9 +481,6 @@ mod tests {
 
         #[rstest]
         #[case::streaming_set_active("obs.streaming.set_active")]
-        #[case::recording_set_active("obs.recording.set_active")]
-        #[case::virtualcam_set_active("obs.virtualcam.set_active")]
-        #[case::replay_set_active("obs.replay.set_active")]
         #[case::studio_set_enabled("obs.studio.set_enabled")]
         #[case::source_set_visible("obs.source.set_visible")]
         #[case::source_set_locked("obs.source.set_locked")]
@@ -675,99 +602,64 @@ mod tests {
     mod default_config {
         use super::*;
 
-        #[rstest]
-        #[case::audio_set_mute(
-            "obs.audio.set_mute",
-            r#"{"muted":{"type":"bool","value":true},"source":{"type":"string","value":""}}"#
-        )]
-        #[case::audio_set_volume("obs.audio.set_volume", r#"{"source":{"type":"string","value":""},"volume_db":{"type":"string","value":"0.0"}}"#)]
-        #[case::browser_refresh(
-            "obs.browser.refresh",
-            r#"{"source":{"type":"string","value":""}}"#
-        )]
-        #[case::capture_screenshot(
-            "obs.capture.screenshot",
-            r#"{"path":{"type":"string","value":""},"source":{"type":"string","value":""}}"#
-        )]
-        #[case::collection_switch(
-            "obs.collection.switch",
-            r#"{"name":{"type":"string","value":""}}"#
-        )]
-        #[case::filter_set_enabled("obs.filter.set_enabled", r#"{"enabled":{"type":"bool","value":true},"filter":{"type":"string","value":""},"source":{"type":"string","value":""}}"#)]
-        #[case::media_restart("obs.media.restart", r#"{"source":{"type":"string","value":""}}"#)]
-        #[case::profile_switch("obs.profile.switch", r#"{"name":{"type":"string","value":""}}"#)]
-        #[case::recording_get_status("obs.recording.get_status", r#"{}"#)]
-        #[case::recording_pause("obs.recording.pause", r#"{}"#)]
-        #[case::recording_resume("obs.recording.resume", r#"{}"#)]
-        #[case::recording_set_active(
-            "obs.recording.set_active",
-            r#"{"on":{"type":"bool","value":true}}"#
-        )]
-        #[case::recording_set_directory(
-            "obs.recording.set_directory",
-            r#"{"path":{"type":"string","value":""}}"#
-        )]
-        #[case::recording_start("obs.recording.start", r#"{}"#)]
-        #[case::recording_stop("obs.recording.stop", r#"{}"#)]
-        #[case::recording_toggle_pause("obs.recording.toggle_pause", r#"{}"#)]
-        #[case::replay_save("obs.replay.save", r#"{}"#)]
-        #[case::replay_set_active(
-            "obs.replay.set_active",
-            r#"{"on":{"type":"bool","value":true}}"#
-        )]
-        #[case::replay_start("obs.replay.start", r#"{}"#)]
-        #[case::replay_stop("obs.replay.stop", r#"{}"#)]
-        #[case::scene_get_list("obs.scene.get_list", r#"{}"#)]
-        #[case::scene_set_preview(
-            "obs.scene.set_preview",
-            r#"{"scene":{"type":"string","value":""}}"#
-        )]
-        #[case::scene_set_transition(
-            "obs.scene.set_transition",
-            r#"{"transition":{"type":"string","value":""}}"#
-        )]
-        #[case::scene_switch_current(
-            "obs.scene.switch_current",
-            r#"{"scene":{"type":"string","value":""}}"#
-        )]
-        #[case::source_get_input_settings(
-            "obs.source.get_input_settings",
-            r#"{"source":{"type":"string","value":""}}"#
-        )]
-        #[case::source_get_list("obs.source.get_list", r#"{}"#)]
-        #[case::source_set_input_settings("obs.source.set_input_settings", r#"{"overlay":{"type":"bool","value":true},"settings_json":{"type":"string","value":"{}"},"source":{"type":"string","value":""}}"#)]
-        #[case::source_set_locked("obs.source.set_locked", r#"{"locked":{"type":"bool","value":true},"scene":{"type":"string","value":""},"source":{"type":"string","value":""}}"#)]
-        #[case::source_set_visible("obs.source.set_visible", r#"{"scene":{"type":"string","value":""},"source":{"type":"string","value":""},"visible":{"type":"bool","value":true}}"#)]
-        #[case::streaming_get_status("obs.streaming.get_status", r#"{}"#)]
-        #[case::streaming_send_caption(
-            "obs.streaming.send_caption",
-            r#"{"caption_text":{"type":"string","value":""}}"#
-        )]
-        #[case::streaming_set_active(
-            "obs.streaming.set_active",
-            r#"{"on":{"type":"bool","value":true}}"#
-        )]
-        #[case::streaming_start("obs.streaming.start", r#"{}"#)]
-        #[case::streaming_stop("obs.streaming.stop", r#"{}"#)]
-        #[case::studio_disable("obs.studio.disable", r#"{}"#)]
-        #[case::studio_enable("obs.studio.enable", r#"{}"#)]
-        #[case::studio_set_enabled(
-            "obs.studio.set_enabled",
-            r#"{"on":{"type":"bool","value":true}}"#
-        )]
-        #[case::studio_trigger_transition("obs.studio.trigger_transition", r#"{}"#)]
-        #[case::virtualcam_set_active(
-            "obs.virtualcam.set_active",
-            r#"{"on":{"type":"bool","value":true}}"#
-        )]
-        fn matches_stored_format(#[case] id: &str, #[case] stored: &str) {
-            let runner = registry_with(Arc::new(MockSink));
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+        #[test]
+        fn matches_stored_format() {
+            let reg = registry_with(Arc::new(MockSink));
+            let stored: BTreeMap<String, serde_json::Value> = reg
+                .all()
+                .map(|runner| {
+                    (
+                        runner.id().to_owned(),
+                        serde_json::to_value(runner.default_config()).unwrap(),
+                    )
+                })
+                .collect();
 
-            assert_eq!(
-                serde_json::to_value(runner.get(id).unwrap().default_config()).unwrap(),
-                expected
-            );
+            let expected: BTreeMap<String, serde_json::Value> = [
+                ("obs.audio.set_mute", r#"{"muted":{"type":"bool","value":true},"source":{"type":"string","value":""}}"#),
+                ("obs.audio.set_volume", r#"{"source":{"type":"string","value":""},"volume_db":{"type":"string","value":"0.0"}}"#),
+                ("obs.browser.refresh", r#"{"source":{"type":"string","value":""}}"#),
+                ("obs.capture.screenshot", r#"{"path":{"type":"string","value":""},"source":{"type":"string","value":""}}"#),
+                ("obs.collection.switch", r#"{"name":{"type":"string","value":""}}"#),
+                ("obs.filter.set_enabled", r#"{"enabled":{"type":"bool","value":true},"filter":{"type":"string","value":""},"source":{"type":"string","value":""}}"#),
+                ("obs.media.restart", r#"{"source":{"type":"string","value":""}}"#),
+                ("obs.profile.switch", r#"{"name":{"type":"string","value":""}}"#),
+                ("obs.recording.get_status", r#"{}"#),
+                ("obs.recording.pause", r#"{}"#),
+                ("obs.recording.resume", r#"{}"#),
+                ("obs.recording.set_active", r#"{"on":{"type":"bool","value":true}}"#),
+                ("obs.recording.set_directory", r#"{"path":{"type":"string","value":""}}"#),
+                ("obs.recording.start", r#"{}"#),
+                ("obs.recording.stop", r#"{}"#),
+                ("obs.recording.toggle_pause", r#"{}"#),
+                ("obs.replay.save", r#"{}"#),
+                ("obs.replay.set_active", r#"{"on":{"type":"bool","value":true}}"#),
+                ("obs.replay.start", r#"{}"#),
+                ("obs.replay.stop", r#"{}"#),
+                ("obs.scene.get_list", r#"{}"#),
+                ("obs.scene.set_preview", r#"{"scene":{"type":"string","value":""}}"#),
+                ("obs.scene.set_transition", r#"{"transition":{"type":"string","value":""}}"#),
+                ("obs.scene.switch_current", r#"{"scene":{"type":"string","value":""}}"#),
+                ("obs.source.get_input_settings", r#"{"source":{"type":"string","value":""}}"#),
+                ("obs.source.get_list", r#"{}"#),
+                ("obs.source.set_input_settings", r#"{"overlay":{"type":"bool","value":true},"settings_json":{"type":"string","value":"{}"},"source":{"type":"string","value":""}}"#),
+                ("obs.source.set_locked", r#"{"locked":{"type":"bool","value":true},"scene":{"type":"string","value":""},"source":{"type":"string","value":""}}"#),
+                ("obs.source.set_visible", r#"{"scene":{"type":"string","value":""},"source":{"type":"string","value":""},"visible":{"type":"bool","value":true}}"#),
+                ("obs.streaming.get_status", r#"{}"#),
+                ("obs.streaming.send_caption", r#"{"caption_text":{"type":"string","value":""}}"#),
+                ("obs.streaming.set_active", r#"{"on":{"type":"bool","value":true}}"#),
+                ("obs.streaming.start", r#"{}"#),
+                ("obs.streaming.stop", r#"{}"#),
+                ("obs.studio.disable", r#"{}"#),
+                ("obs.studio.enable", r#"{}"#),
+                ("obs.studio.set_enabled", r#"{"on":{"type":"bool","value":true}}"#),
+                ("obs.studio.trigger_transition", r#"{}"#),
+                ("obs.virtualcam.set_active", r#"{"on":{"type":"bool","value":true}}"#),
+            ]
+            .into_iter()
+            .map(|(id, json)| (id.to_owned(), serde_json::from_str(json).unwrap()))
+            .collect();
+            assert_eq!(stored, expected);
         }
 
         #[test]

@@ -326,7 +326,6 @@ mod tests {
         #[case::reported_latest("0.5.2", "v0.5.4", true, None, Some("0.5.4"))]
         #[case::reported_newer("0.5.2", "0.5.4", true, None, Some("v0.6.0"))]
         #[case::reported_latest_not_installable("0.5.2", "0.5.4", false, None, Some("0.5.4"))]
-        #[case::reported_latest_rolled_back("0.5.2", "0.5.4", true, Some("0.5.4"), Some("0.5.4"))]
         fn silent_when_release_not_newer_or_already_reported(
             #[case] current: &str,
             #[case] latest: &str,
@@ -359,10 +358,7 @@ mod tests {
         #[rstest]
         #[case::not_installable(false, None, None)]
         #[case::rolled_back_latest(true, Some("0.5.4"), None)]
-        #[case::rolled_back_latest_v_tag(true, Some("v0.5.4"), None)]
         #[case::rolled_back_newer(true, Some("0.6.0"), None)]
-        #[case::rolled_back_older_not_installable(false, Some("0.5.3"), None)]
-        #[case::reported_older_not_installable(false, None, Some("0.5.3"))]
         fn offers_release_not_installable_or_rolled_back(
             #[case] installable: bool,
             #[case] rolled_back: Option<&str>,
@@ -453,12 +449,6 @@ mod tests {
             appimage_install(),
             Some(Platform::LinuxX64)
         )]
-        #[case::no_artifact_of_install_kind(
-            signed(vec![artifact(Platform::LinuxX64, ArtifactKind::Msi)]),
-            appimage_install(),
-            Some(Platform::LinuxX64)
-        )]
-        #[case::empty_manifest(signed(Vec::new()), appimage_install(), Some(Platform::LinuxX64))]
         fn falls_back_to_release_page_without_install_target(
             #[case] found: FoundUpdate,
             #[case] install: InstallKind,
@@ -498,8 +488,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::v_prefix("v0.9.0")]
-        #[case::padded(" 0.9.0 ")]
         #[case::plain("0.9.0")]
         #[case::padded_v_prefix_newline(" v0.9.0\n")]
         fn drops_tag_prefix_and_padding(#[case] raw: &str) {

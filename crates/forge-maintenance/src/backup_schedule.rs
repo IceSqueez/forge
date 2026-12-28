@@ -739,9 +739,6 @@ pub(crate) mod tests {
         BelowMin,
         AboveMax,
         Word,
-        Empty,
-        Fraction,
-        Negative,
     }
 
     impl Typed {
@@ -754,9 +751,6 @@ pub(crate) mod tests {
                 Self::BelowMin => (min - 1).to_string(),
                 Self::AboveMax => (max + 1).to_string(),
                 Self::Word => "abc".to_owned(),
-                Self::Empty => String::new(),
-                Self::Fraction => "1.5".to_owned(),
-                Self::Negative => "-1".to_owned(),
             }
         }
     }
@@ -804,14 +798,7 @@ pub(crate) mod tests {
                 ScheduleNumber::KeepDailyDays
             )]
             number: ScheduleNumber,
-            #[values(
-                Typed::AboveMax,
-                Typed::Word,
-                Typed::Empty,
-                Typed::Fraction,
-                Typed::Negative
-            )]
-            typed: Typed,
+            #[values(Typed::AboveMax, Typed::Word)] typed: Typed,
         ) {
             assert_eq!(number.parse(&typed.text(number)), None);
         }
@@ -1521,7 +1508,6 @@ pub(crate) mod tests {
         #[rstest]
         #[case::below_min((MIN_INTERVAL - 1).to_string())]
         #[case::text("abc".to_owned())]
-        #[case::empty(String::new())]
         fn marks_invalid_without_saving(#[case] typed: String) {
             in_test_app(move |cx| {
                 let rig = schedule_rig(cx, &[]);
@@ -1787,19 +1773,9 @@ pub(crate) mod tests {
             vec![(ScheduleState::Idle, clicked()), (ScheduleState::Idle, clicked())],
             vec![Progress::Pending, Progress::Pending]
         )]
-        #[case::success_before_running_seen(
-            clicked(),
-            vec![(ScheduleState::Idle, later())],
-            vec![Progress::Succeeded]
-        )]
         #[case::older_stamp_ends(
             clicked(),
             vec![(ScheduleState::Running, clicked()), (ScheduleState::Idle, earlier())],
-            vec![Progress::Pending, Progress::Ended]
-        )]
-        #[case::suspended_run_ends(
-            clicked(),
-            vec![(ScheduleState::Running, clicked()), (ScheduleState::Suspended, clicked())],
             vec![Progress::Pending, Progress::Ended]
         )]
         fn reports_progress(

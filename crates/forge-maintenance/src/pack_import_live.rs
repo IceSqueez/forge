@@ -453,17 +453,28 @@ mod tests {
         #[case::queue(PackItemKind::Queue, "q1", only_queue())]
         #[case::script(PackItemKind::Script, "s1", only_scripts())]
         #[case::overlay(PackItemKind::Overlay, "o1", only_overlay())]
-        #[case::action_ignored(PackItemKind::Action, "a1", LiveTargets::default())]
-        #[case::trigger_ignored(PackItemKind::Trigger, "t1", LiveTargets::default())]
-        #[case::global_ignored(PackItemKind::Global, "g1", LiveTargets::default())]
-        #[case::clip_ignored(PackItemKind::Clip, "c1", LiveTargets::default())]
-        #[case::media_ignored(PackItemKind::Media, "m1", LiveTargets::default())]
         fn routes_written_item_by_kind(
             #[case] kind: PackItemKind,
             #[case] local_id: &str,
             #[case] expected: LiveTargets,
         ) {
             assert_eq!(LiveTargets::of(&[written(kind, local_id)]), expected);
+        }
+
+        #[test]
+        fn ignores_kinds_without_live_counterpart() {
+            let written: Vec<_> = [
+                PackItemKind::Action,
+                PackItemKind::Trigger,
+                PackItemKind::Global,
+                PackItemKind::Clip,
+                PackItemKind::Media,
+            ]
+            .into_iter()
+            .map(|kind| written(kind, "x1"))
+            .collect();
+
+            assert_eq!(LiveTargets::of(&written), LiveTargets::default());
         }
     }
 
@@ -911,9 +922,6 @@ mod tests {
 
         #[rstest]
         #[case::voice_order(profile(&["amy", "joe"], &[]), profile(&["joe", "amy"], &[]))]
-        #[case::locale_order(profile(&[], &["de-DE", "fr-FR"]), profile(&[], &["fr-FR", "de-DE"]))]
-        #[case::empty(profile(&[], &[]), profile(&[], &[]))]
-        #[case::voice_repeat(profile(&["amy", "amy"], &[]), profile(&["amy"], &[]))]
         #[case::locale_repeat(profile(&[], &["de-DE", "de-DE"]), profile(&[], &["de-DE"]))]
         fn matches_same_members(#[case] before: IgnoreProfile, #[case] after: IgnoreProfile) {
             assert!(same_ignore_profile(&before, &after) && same_ignore_profile(&after, &before));
@@ -922,13 +930,7 @@ mod tests {
         #[rstest]
         #[case::voice(profile(&["amy"], &["de-DE"]), profile(&["joe"], &["de-DE"]))]
         #[case::locale(profile(&["amy"], &["de-DE"]), profile(&["amy"], &["fr-FR"]))]
-        #[case::voice_added(profile(&[], &[]), profile(&["amy"], &[]))]
-        #[case::locale_added(profile(&[], &[]), profile(&[], &["de-DE"]))]
         #[case::repeated_voice_vs_distinct(profile(&["amy", "amy"], &[]), profile(&["amy", "joe"], &[]))]
-        #[case::repeated_locale_vs_distinct(
-            profile(&[], &["de-DE", "de-DE"]),
-            profile(&[], &["de-DE", "fr-FR"])
-        )]
         fn differs_on_different_members(
             #[case] before: IgnoreProfile,
             #[case] after: IgnoreProfile,

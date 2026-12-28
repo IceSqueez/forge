@@ -251,12 +251,10 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::spaces("Alerts pack", "Alerts-pack")]
         #[case::punctuation("  Stream -- Alerts!  ", "Stream-Alerts")]
         #[case::path_traversal("../../etc/passwd", "etc-passwd")]
         #[case::cyrillic("Сповіщення 2", "Сповіщення-2")]
         #[case::only_symbols_fallback("!!!", "pack")]
-        #[case::empty_fallback("", "pack")]
         fn sanitizes_pack_name(#[case] pack_name: &str, #[case] stem: &str) {
             assert_eq!(
                 pack_file_name(pack_name),

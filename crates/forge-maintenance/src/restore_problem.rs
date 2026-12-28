@@ -190,25 +190,43 @@ mod tests {
     mod of {
         use super::*;
 
-        #[rstest]
-        #[case::damaged(TransferError::Damaged { reason: "truncated".to_owned() })]
-        #[case::unsafe_entry(TransferError::UnsafeEntry {
-            path: "../escape".to_owned(),
-            reason: "parent component",
-        })]
-        #[case::entry_too_large(TransferError::EntryTooLarge {
-            path: "forge/forge.db".to_owned(),
-            size: 2,
-            limit: 1,
-        })]
-        #[case::archive_too_large(TransferError::ArchiveTooLarge { limit: 1 })]
-        #[case::too_many_entries(TransferError::TooManyEntries { limit: 1 })]
-        #[case::digest_mismatch(TransferError::DigestMismatch { path: "forge/forge.db".to_owned() })]
-        #[case::contents_mismatch(TransferError::ContentsMismatch { path: "forge/media".to_owned() })]
-        #[case::missing_database(TransferError::MissingDatabase)]
-        #[case::excessive_work_factor(TransferError::ExcessiveWorkFactor { required: 30, cap: 20 })]
-        fn reports_integrity_failure_as_damaged(#[case] error: TransferError) {
-            assert_eq!(RestoreProblem::of(&error), RestoreProblem::Damaged);
+        #[test]
+        fn reports_integrity_failure_as_damaged() {
+            let errors = [
+                TransferError::Damaged {
+                    reason: "truncated".to_owned(),
+                },
+                TransferError::UnsafeEntry {
+                    path: "../escape".to_owned(),
+                    reason: "parent component",
+                },
+                TransferError::EntryTooLarge {
+                    path: "forge/forge.db".to_owned(),
+                    size: 2,
+                    limit: 1,
+                },
+                TransferError::ArchiveTooLarge { limit: 1 },
+                TransferError::TooManyEntries { limit: 1 },
+                TransferError::DigestMismatch {
+                    path: "forge/forge.db".to_owned(),
+                },
+                TransferError::ContentsMismatch {
+                    path: "forge/media".to_owned(),
+                },
+                TransferError::MissingDatabase,
+                TransferError::ExcessiveWorkFactor {
+                    required: 30,
+                    cap: 20,
+                },
+            ];
+
+            for error in errors {
+                assert_eq!(
+                    RestoreProblem::of(&error),
+                    RestoreProblem::Damaged,
+                    "{error:?}"
+                );
+            }
         }
 
         #[rstest]

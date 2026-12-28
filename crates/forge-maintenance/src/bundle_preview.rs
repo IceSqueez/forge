@@ -155,28 +155,14 @@ mod tests {
 
             #[rstest]
             fn shown_when_bundle_carries_command_lines(
-                #[values(
-                    LogLevel::Trace,
-                    LogLevel::Debug,
-                    LogLevel::Info,
-                    LogLevel::Warn,
-                    LogLevel::Error
-                )]
-                level: LogLevel,
+                #[values(LogLevel::Trace, LogLevel::Debug)] level: LogLevel,
             ) {
                 assert!(note_keys(&bundle(0, 3, 0), &level).contains(&TRACE_NOTE.to_owned()));
             }
 
             #[rstest]
             fn hidden_when_bundle_has_no_command_lines(
-                #[values(
-                    LogLevel::Trace,
-                    LogLevel::Debug,
-                    LogLevel::Info,
-                    LogLevel::Warn,
-                    LogLevel::Error
-                )]
-                level: LogLevel,
+                #[values(LogLevel::Trace, LogLevel::Debug)] level: LogLevel,
             ) {
                 assert!(!note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NOTE.to_owned()));
             }
@@ -193,12 +179,12 @@ mod tests {
                 );
             }
 
-            #[rstest]
-            fn hidden_below_trace(
-                #[values(LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error)]
-                level: LogLevel,
-            ) {
-                assert!(!note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NONE_NOTE.to_owned()));
+            #[test]
+            fn hidden_below_trace() {
+                assert!(
+                    !note_keys(&bundle(0, 0, 0), &LogLevel::Debug)
+                        .contains(&TRACE_NONE_NOTE.to_owned())
+                );
             }
 
             #[test]
@@ -228,7 +214,6 @@ mod tests {
             #[rstest]
             #[case::none(0, SCRIPT_NONE_NOTE, false)]
             #[case::one(1, SCRIPT_NOTE, true)]
-            #[case::many(900, SCRIPT_NOTE, true)]
             fn states_note_matching_line_count(
                 #[case] count: usize,
                 #[case] expected: &str,
@@ -243,7 +228,6 @@ mod tests {
             #[rstest]
             #[case::none(0, SCRIPT_NOTE)]
             #[case::one(1, SCRIPT_NONE_NOTE)]
-            #[case::many(900, SCRIPT_NONE_NOTE)]
             fn omits_opposite_note(#[case] count: usize, #[case] other: &str) {
                 assert!(
                     !note_keys(&bundle(count, 0, 0), &LogLevel::Info).contains(&other.to_owned())

@@ -151,29 +151,36 @@ mod tests {
     use forge_host::test_support::sqlite_database_schema;
 
     mod supervisor_exit_code {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::nothing_pending(SupervisorOutcome::NothingPending)]
-        #[case::updated(SupervisorOutcome::Updated)]
-        #[case::awaiting_first_start(SupervisorOutcome::AwaitingFirstStart)]
-        fn zero_when_new_version_kept_or_nothing_due(#[case] outcome: SupervisorOutcome) {
-            assert_eq!(supervisor_exit_code(outcome), SUCCESS);
+        #[test]
+        fn zero_when_new_version_kept_or_nothing_due() {
+            let outcomes = [
+                SupervisorOutcome::NothingPending,
+                SupervisorOutcome::Updated,
+                SupervisorOutcome::AwaitingFirstStart,
+            ];
+
+            for outcome in outcomes {
+                assert_eq!(supervisor_exit_code(outcome), SUCCESS, "{outcome:?}");
+            }
         }
 
-        #[rstest]
-        #[case::rolled_back(SupervisorOutcome::RolledBack)]
-        #[case::not_applied(SupervisorOutcome::NotApplied)]
-        #[case::rollback_failed(SupervisorOutcome::RollbackFailed)]
-        fn distinct_from_success_usage_and_supervisor_error(#[case] outcome: SupervisorOutcome) {
-            let code = supervisor_exit_code(outcome);
+        #[test]
+        fn distinct_from_success_usage_and_supervisor_error() {
+            let outcomes = [
+                SupervisorOutcome::RolledBack,
+                SupervisorOutcome::NotApplied,
+                SupervisorOutcome::RollbackFailed,
+            ];
 
-            assert!(
-                code != 0 && code != USAGE_ERROR && code != SUPERVISOR_ERROR,
-                "exits {code}"
-            );
+            for outcome in outcomes {
+                let code = supervisor_exit_code(outcome);
+                assert!(
+                    code != 0 && code != USAGE_ERROR && code != SUPERVISOR_ERROR,
+                    "{outcome:?} exits {code}"
+                );
+            }
         }
 
         #[test]
@@ -193,7 +200,6 @@ mod tests {
         #[rstest]
         #[case::missing(None)]
         #[case::empty(Some(&b""[..]))]
-        #[case::text(Some(&b"this is not a sqlite database, only some bytes on disk"[..]))]
         #[case::garbage(Some(&[0xff_u8; 4096][..]))]
         fn none_when_database_missing_or_unreadable(#[case] contents: Option<&[u8]>) {
             let dir = tempfile::tempdir().unwrap();

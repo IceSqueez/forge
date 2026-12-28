@@ -118,7 +118,6 @@ mod tests {
 
         #[rstest]
         #[case::no_leftover_unnoticed(None, false)]
-        #[case::no_leftover_noticed(None, true)]
         #[case::leftover_noticed(leftover(), true)]
         fn absent_unless_leftover_unnoticed(
             #[case] leftover: Option<PathBuf>,

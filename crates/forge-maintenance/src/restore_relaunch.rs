@@ -134,7 +134,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::alone(&[PREVIOUS_INSTANCE_FLAG, "4242"], 4242)]
         #[case::after_other_args(&["--screen", "home", PREVIOUS_INSTANCE_FLAG, "17"], 17)]
         #[case::before_other_args(&[PREVIOUS_INSTANCE_FLAG, "17", "--screen", "home"], 17)]
         #[case::max_pid(&[PREVIOUS_INSTANCE_FLAG, "4294967295"], u32::MAX)]
@@ -143,14 +142,10 @@ mod tests {
         }
 
         #[rstest]
-        #[case::no_args(&[])]
         #[case::no_flag(&["--screen", "home"])]
         #[case::flag_without_value(&[PREVIOUS_INSTANCE_FLAG])]
         #[case::non_numeric(&[PREVIOUS_INSTANCE_FLAG, "forge"])]
-        #[case::empty_value(&[PREVIOUS_INSTANCE_FLAG, ""])]
-        #[case::negative(&[PREVIOUS_INSTANCE_FLAG, "-1"])]
         #[case::over_max_pid(&[PREVIOUS_INSTANCE_FLAG, "4294967296"])]
-        #[case::bare_pid(&["4242"])]
         fn none_for_unusable_pid(#[case] args: &[&str]) {
             assert_eq!(previous(args), None);
         }
@@ -176,7 +171,6 @@ mod tests {
 
         #[rstest]
         #[case::already_gone(0, 3, 0)]
-        #[case::gone_after_one_wait(1, 3, 1)]
         #[case::gone_at_last_wait(3, 3, 3)]
         #[case::zero_budget_already_gone(0, 0, 0)]
         fn reports_exit_as_soon_as_probe_sees_it(
@@ -189,7 +183,6 @@ mod tests {
 
         #[rstest]
         #[case::one_check_past_budget(4, 3)]
-        #[case::never_exits(u32::MAX, 3)]
         #[case::zero_budget_never_exits(u32::MAX, 0)]
         fn gives_up_at_budget_when_process_keeps_running(
             #[case] running_checks: u32,

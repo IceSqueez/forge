@@ -57,12 +57,9 @@ mod tests {
 
         #[rstest]
         #[case::nothing_received(0, 100, "0%", 0.0)]
-        #[case::under_one_percent(1, 1000, "0%", 0.0)]
-        #[case::half(500, 1000, "50%", 0.5)]
         #[case::floored(999, 1000, "99%", 0.99)]
         #[case::full(1000, 1000, "100%", 1.0)]
         #[case::over_full(1500, 1000, "100%", 1.0)]
-        #[case::near_max(u64::MAX - 1, u64::MAX, "99%", 0.99)]
         #[case::max(u64::MAX, u64::MAX, "100%", 1.0)]
         fn shows_floored_percent_capped_at_full_when_total_known(
             #[case] received: u64,

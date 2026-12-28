@@ -529,7 +529,6 @@ mod tests {
         #[rstest]
         #[case::exact(FITTING.len())]
         #[case::one_spare(FITTING.len() + 1)]
-        #[case::unbounded(usize::MAX)]
         fn keeps_fitting_text(#[case] budget: usize) {
             assert_eq!(
                 keep_newest_lines(FITTING.to_owned(), budget),

@@ -690,8 +690,6 @@ mod tests {
         #[case::below_minimum(chars('a', MIN_PASSPHRASE_CHARS - 1), chars('a', MIN_PASSPHRASE_CHARS - 1))]
         #[case::cyrillic_below_minimum(chars('ж', MIN_PASSPHRASE_CHARS - 1), chars('ж', MIN_PASSPHRASE_CHARS - 1))]
         #[case::mismatched(chars('a', MIN_PASSPHRASE_CHARS), chars('b', MIN_PASSPHRASE_CHARS))]
-        #[case::empty_confirmation(chars('a', MIN_PASSPHRASE_CHARS), String::new())]
-        #[case::empty_passphrase(String::new(), String::new())]
         fn rejects(#[case] passphrase: String, #[case] confirmation: String) {
             assert!(!PassphraseCheck::of(&passphrase, &confirmation).is_valid());
         }

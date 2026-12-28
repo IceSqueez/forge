@@ -1242,29 +1242,37 @@ mod tests {
     }
 
     mod failure_of {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::hash_mismatch(UpdateError::ArtifactHashMismatch)]
-        #[case::size_mismatch(UpdateError::ArtifactSizeMismatch {
-            expected: 10,
-            actual: 9,
-        })]
-        #[case::oversized(UpdateError::ArtifactOversized { expected: 10 })]
-        #[case::invalid_name(UpdateError::InvalidArtifactName)]
-        fn unverified_when_integrity_error(#[case] error: UpdateError) {
-            assert_eq!(failure_of(&error), UpdateFailure::Unverified);
+        #[test]
+        fn unverified_when_integrity_error() {
+            let errors = [
+                UpdateError::ArtifactHashMismatch,
+                UpdateError::ArtifactSizeMismatch {
+                    expected: 10,
+                    actual: 9,
+                },
+                UpdateError::ArtifactOversized { expected: 10 },
+                UpdateError::InvalidArtifactName,
+            ];
+
+            for error in errors {
+                assert_eq!(failure_of(&error), UpdateFailure::Unverified, "{error:?}");
+            }
         }
 
-        #[rstest]
-        #[case::network(UpdateError::Network("reset".to_owned()))]
-        #[case::status(UpdateError::Status(404))]
-        #[case::rate_limited(UpdateError::RateLimited)]
-        #[case::io(UpdateError::Io(std::io::Error::other("disk full")))]
-        fn download_when_transfer_error(#[case] error: UpdateError) {
-            assert_eq!(failure_of(&error), UpdateFailure::Download);
+        #[test]
+        fn download_when_transfer_error() {
+            let errors = [
+                UpdateError::Network("reset".to_owned()),
+                UpdateError::Status(404),
+                UpdateError::RateLimited,
+                UpdateError::Io(std::io::Error::other("disk full")),
+            ];
+
+            for error in errors {
+                assert_eq!(failure_of(&error), UpdateFailure::Download, "{error:?}");
+            }
         }
     }
 

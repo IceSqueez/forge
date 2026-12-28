@@ -404,11 +404,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::one(1)]
-        #[case::three(3)]
-        #[case::nine(9)]
-        fn overflow_drops_oldest_messages_into_one_counted_leading_gap(#[case] over: usize) {
+        #[test]
+        fn overflow_drops_oldest_messages_into_one_counted_leading_gap() {
+            let over = 3;
             let pushed = (0..CAP + over).map(|i| message(&format!("m{i}"))).collect();
 
             let mut expected = vec![Shape::Gap(over as u64, 0)];

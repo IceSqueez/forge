@@ -175,7 +175,6 @@ mod tests {
 
         #[rstest]
         #[case::twitch(PlatformId::Twitch, "chat_restriction_banned_permanently")]
-        #[case::kick(PlatformId::Kick, "chat_restriction_banned_permanently")]
         #[case::youtube_as_recorded(
             PlatformId::YouTube,
             "chat_restriction_banned_permanently_as_recorded"

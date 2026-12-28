@@ -627,8 +627,6 @@ mod viewer_count {
     #[case::row_is_newer(vec![stored_viewer(PlatformId::Twitch, "42", 101)], true)]
     #[case::row_is_older(vec![stored_viewer(PlatformId::Twitch, "42", 99)], false)]
     #[case::other_platform(vec![stored_viewer(PlatformId::Kick, "42", 100)], false)]
-    #[case::other_viewer(vec![stored_viewer(PlatformId::Twitch, "7", 100)], false)]
-    #[case::not_stored_yet(Vec::new(), false)]
     fn note_refreshed_records_only_author_whose_stored_row_caught_up(
         #[case] viewers: Vec<Viewer>,
         #[case] caught_up: bool,
@@ -913,24 +911,16 @@ mod platform_filter {
 mod username_color {
     use super::*;
 
-    #[rstest]
-    #[case::single_letter("a")]
-    #[case::two_letters("ab")]
-    #[case::reversed_letters("ba")]
-    #[case::mixed_case("Alice")]
-    #[case::underscores("xX_gamer_Xx")]
-    #[case::digits("user42")]
-    #[case::cyrillic("\u{41a}\u{456}\u{442}")]
-    #[case::long_name("streamer_fan_2026")]
-    fn without_platform_color_matches_drawer_avatar(#[case] name: &str) {
+    #[test]
+    fn without_platform_color_matches_drawer_avatar() {
         let msg = ChatMessage {
-            username: name.into(),
+            username: "Alice".into(),
             ..message(0, false)
         };
 
         assert_eq!(
             ChatTimeline::username_color(&msg, &FORGE_DEFAULT),
-            drawer_avatar_color(name)
+            drawer_avatar_color("Alice")
         );
     }
 

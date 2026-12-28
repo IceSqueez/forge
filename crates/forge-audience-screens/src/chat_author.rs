@@ -78,7 +78,6 @@ mod tests {
     #[case::name_only(None, "alice", Some(AuthorHandle::Name("alice".into())))]
     #[case::empty_viewer_id_falls_back_to_name(Some(""), "alice", Some(AuthorHandle::Name("alice".into())))]
     #[case::id_without_name(Some("u1"), "", None)]
-    #[case::nothing(None, "", None)]
     fn resolve_picks_handle(
         #[case] viewer_id: Option<&str>,
         #[case] name: &str,

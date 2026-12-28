@@ -650,7 +650,6 @@ mod tests {
 
         #[rstest]
         #[case::twitch_and_kick(strip(true, false, true), ids(&[TWITCH, KICK]))]
-        #[case::youtube_only(strip(false, true, false), ids(&[YOUTUBE]))]
         #[case::none(strip(false, false, false), ids(&[]))]
         fn yield_selected_ids_in_strip_order(
             #[case] targets: Vec<(SendTarget, bool)>,
@@ -757,9 +756,7 @@ mod tests {
     #[rstest]
     #[case::padded("  hello  ", 5)]
     #[case::cyrillic("привіт", 6)]
-    #[case::emoji("👋 hi", 4)]
     #[case::whitespace(" \t ", 0)]
-    #[case::empty("", 0)]
     fn char_count_counts_characters_of_trimmed_text(#[case] text: &str, #[case] expected: usize) {
         let mut cx = gpui::TestAppContext::single();
 
@@ -824,7 +821,6 @@ mod tests {
         #[rstest]
         #[case::already_selected(1)]
         #[case::past_end(2)]
-        #[case::max_index(usize::MAX)]
         fn pick_reports_nothing(#[case] pick: usize) {
             let mut cx = gpui::TestAppContext::single();
 

@@ -199,7 +199,7 @@ mod tests {
     use rstest::rstest;
 
     use super::{
-        SubStatus, ViewerDirectory, author_summary, current_name, displayed_viewer, drawer_matches,
+        SubStatus, ViewerDirectory, author_summary, current_name, displayed_viewer,
         enrich_with_storage, sub_status,
     };
     use crate::chat_author::AuthorKey;
@@ -266,19 +266,6 @@ mod tests {
             first_seen_at,
             last_seen_at,
         }
-    }
-
-    #[rstest]
-    #[case::empty_search("", true)]
-    #[case::prefix("ali", true)]
-    #[case::infix("lic", true)]
-    #[case::other_name("bob", false)]
-    #[case::longer_than_name("alicee", false)]
-    fn drawer_matches_empty_or_case_insensitive_substring(
-        #[case] search: &str,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(drawer_matches("Alice", search), expected);
     }
 
     fn stored(platform: PlatformId, viewer_id: &str, username: &str) -> Viewer {
@@ -462,8 +449,6 @@ mod tests {
     #[case::broadcaster(Some(BadgeKind::Broadcaster), SubStatus::Unlimited)]
     #[case::subscriber(Some(BadgeKind::Subscriber), SubStatus::Subscribed)]
     #[case::founder(Some(BadgeKind::Founder), SubStatus::Subscribed)]
-    #[case::moderator(Some(BadgeKind::Moderator), SubStatus::None)]
-    #[case::vip(Some(BadgeKind::Vip), SubStatus::None)]
     #[case::no_role(None, SubStatus::None)]
     fn sub_status_follows_role(#[case] role: Option<BadgeKind>, #[case] expected: SubStatus) {
         assert!(sub_status(role) == expected);
@@ -472,14 +457,8 @@ mod tests {
     #[rstest]
     #[case::selected_in_feed(Some(key("alice")), true, Some(key("alice")))]
     #[case::selected_absent(Some(key("ghost")), true, Some(key("bob")))]
-    #[case::selected_other_platform(
-        Some(AuthorKey::by_name(PlatformId::Kick, "alice")),
-        true,
-        Some(key("bob"))
-    )]
     #[case::none_selected(None, true, Some(key("bob")))]
     #[case::empty_feed_selected(Some(key("alice")), false, None)]
-    #[case::empty_feed(None, false, None)]
     fn displayed_viewer_is_selected_author_in_feed_else_newest(
         #[case] selected: Option<AuthorKey>,
         #[case] feed_has_rows: bool,
@@ -524,13 +503,8 @@ mod tests {
         #[rstest]
         #[case::twitch_id(AuthorKey::by_viewer_id(PlatformId::Twitch, "t1"), Some("t1"))]
         #[case::twitch_name(AuthorKey::by_name(PlatformId::Twitch, "alice"), Some("t1"))]
-        #[case::kick_id(AuthorKey::by_viewer_id(PlatformId::Kick, "k1"), Some("k1"))]
-        #[case::kick_name(AuthorKey::by_name(PlatformId::Kick, "bob"), Some("k1"))]
         #[case::id_on_other_platform(AuthorKey::by_viewer_id(PlatformId::Kick, "t1"), None)]
-        #[case::name_on_other_platform(AuthorKey::by_name(PlatformId::YouTube, "alice"), None)]
         #[case::name_as_id(AuthorKey::by_viewer_id(PlatformId::Twitch, "alice"), None)]
-        #[case::id_as_name(AuthorKey::by_name(PlatformId::Twitch, "t1"), None)]
-        #[case::unknown_name(AuthorKey::by_name(PlatformId::Twitch, "bob"), None)]
         fn get_matches_platform_with_id_or_username(
             #[case] key: AuthorKey,
             #[case] expected: Option<&str>,

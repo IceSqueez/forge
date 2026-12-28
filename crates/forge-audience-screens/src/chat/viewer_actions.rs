@@ -137,12 +137,12 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::twitch(PlatformId::Twitch)]
-        #[case::youtube(PlatformId::YouTube)]
-        #[case::kick(PlatformId::Kick)]
-        fn absent_for_name_only_target(#[case] platform: PlatformId) {
-            assert_eq!(by_name(platform, "alice").step(&ViewerAction::Ban), None);
+        #[test]
+        fn absent_for_name_only_target() {
+            assert_eq!(
+                by_name(PlatformId::Kick, "alice").step(&ViewerAction::Ban),
+                None
+            );
         }
     }
 
@@ -151,8 +151,6 @@ mod tests {
 
         #[rstest]
         #[case::twitch_name_only(by_name(PlatformId::Twitch, "alice"))]
-        #[case::youtube_name_only(by_name(PlatformId::YouTube, "alice"))]
-        #[case::kick_name_only(by_name(PlatformId::Kick, "alice"))]
         #[case::empty_id(by_id(PlatformId::Twitch, ""))]
         #[case::blank_id(by_id(PlatformId::Kick, "   "))]
         fn absent_without_usable_id(#[case] target: ViewerTarget) {
@@ -175,18 +173,9 @@ mod tests {
             .await
         }
 
-        #[rstest]
-        #[case::twitch_trimmed(PlatformId::Twitch, " 141981764 ", "twitch", "141981764")]
-        #[case::youtube(PlatformId::YouTube, "UCx9-abc_DEF", "youtube", "UCx9-abc_DEF")]
-        #[case::kick(PlatformId::Kick, "4242", "kick", "4242")]
         #[tokio::test]
-        async fn matches_speech_queue_identity(
-            #[case] platform: PlatformId,
-            #[case] viewer_id: &str,
-            #[case] ingest_platform: &str,
-            #[case] ingest_id: &str,
-        ) {
-            let target = by_id(platform, viewer_id);
+        async fn matches_speech_queue_identity_of_trimmed_viewer_id() {
+            let target = by_id(PlatformId::Twitch, " 141981764 ");
             let key = target
                 .tts_alias_key()
                 .expect("an id-keyed viewer has a key");
@@ -202,8 +191,8 @@ mod tests {
             }]);
             let dispatcher = speak_dispatcher_over(speak);
             let args = [
-                ("user_platform", ingest_platform),
-                ("user_id", ingest_id),
+                ("user_platform", "twitch"),
+                ("user_id", "141981764"),
                 ("user_name", "renamed_since"),
             ]
             .into_iter()

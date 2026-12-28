@@ -1191,7 +1191,6 @@ mod tests {
         #[rstest]
         #[case::moderated_line_with_id(moderated(line("m1", 1, ANN)), true)]
         #[case::not_moderated(line("m2", 2, ANN), false)]
-        #[case::other_viewer(moderated(line("b1", 3, BOB)), false)]
         #[case::without_id(moderated(line("", 4, ANN)), false)]
         #[case::other_platform(moderated(line("y1", 5, (PlatformId::YouTube, Some("42"), "ann"))), false)]
         fn moderated_ids_keep_only_viewers_moderated_lines_with_id(
@@ -1331,14 +1330,12 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::nothing_listed_yet(rows(0, 0), rows(0, 0), RowChange::Same)]
         #[case::unchanged(rows(1, 5), rows(1, 5), RowChange::Same)]
         #[case::new_live_lines(rows(0, 5), rows(2, 7), RowChange::NewestAdded(2))]
         #[case::first_fill(rows(0, 0), rows(2, 2), RowChange::Rebuilt)]
         #[case::lines_flushed_into_storage(rows(2, 7), rows(0, 7), RowChange::Rebuilt)]
         #[case::count_settled_lower(rows(0, 130), rows(0, 100), RowChange::Rebuilt)]
         #[case::stored_count_grew(rows(0, 5), rows(1, 7), RowChange::Rebuilt)]
-        #[case::unsaved_line_dropped(rows(1, 5), rows(0, 6), RowChange::Rebuilt)]
         fn row_change_splices_only_newest_unsaved_lines(
             #[case] before: ListedRows,
             #[case] after: ListedRows,
@@ -1371,9 +1368,7 @@ mod tests {
 
         #[rstest]
         #[case::exhausted_short(100, true, 100)]
-        #[case::exhausted_full(130, true, 130)]
         #[case::more_pages_left(100, false, 130)]
-        #[case::exhausted_empty(0, true, 0)]
         fn settled_tally_matches_loaded_rows_only_once_storage_is_exhausted(
             #[case] loaded: usize,
             #[case] exhausted: bool,

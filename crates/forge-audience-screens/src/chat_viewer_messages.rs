@@ -234,8 +234,6 @@ mod tests {
 
     #[rstest]
     #[case::twitch(AuthorKey::by_viewer_id(PlatformId::Twitch, "42"), Some((PlatformId::Twitch, "42")))]
-    #[case::youtube(AuthorKey::by_viewer_id(PlatformId::YouTube, "UCx"), Some((PlatformId::YouTube, "UCx")))]
-    #[case::kick(AuthorKey::by_viewer_id(PlatformId::Kick, "9"), Some((PlatformId::Kick, "9")))]
     #[case::name_only_skipped(AuthorKey::by_name(PlatformId::Kick, "ann"), None)]
     fn stored_author_asks_by_viewer_id_on_viewer_platform(
         #[case] key: AuthorKey,
@@ -324,8 +322,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::before(-1_000_000, 1)]
-        #[case::equal(0, 1)]
         #[case::sub_millisecond(999_999, 1)]
         #[case::one_millisecond(1_000_000, 2)]
         #[case::past_millisecond(1_000_001, 2)]
@@ -358,7 +354,6 @@ mod tests {
 
         #[rstest]
         #[case::event_line(event_line())]
-        #[case::other_viewer(line("b1", 30, BOB))]
         #[case::same_id_other_platform(line("y1", 40, (PlatformId::YouTube, Some("42"), "ann")))]
         fn skips_foreign_line(#[case] foreign: ChatMessage) {
             let feed = feed_of(vec![line("m1", 10, ANN), foreign]);

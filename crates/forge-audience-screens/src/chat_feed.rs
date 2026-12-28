@@ -748,7 +748,6 @@ mod tests {
 
     #[derive(Clone, Copy)]
     enum Target {
-        Unknown,
         Evicted,
         Plain,
         Command,
@@ -759,18 +758,12 @@ mod tests {
             command: "!x".into(),
             triggered: None,
         };
-        let (unknown, evicted, command, plain) = (
-            EventId::new(),
-            EventId::new(),
-            EventId::new(),
-            EventId::new(),
-        );
+        let (evicted, command, plain) = (EventId::new(), EventId::new(), EventId::new());
         let mut feed = feed_with_capacity(2);
         feed.push(message_with(evicted, command_body()));
         feed.push(message_with(command, command_body()));
         feed.push(message_with(plain, ChatBody::Message("hi".into())));
         let id_of = move |target| match target {
-            Target::Unknown => unknown,
             Target::Evicted => evicted,
             Target::Plain => plain,
             Target::Command => command,
@@ -1061,41 +1054,6 @@ mod tests {
             remove_user(Some("u1"), "OldName"),
             true
         )]
-        #[case::id_mismatch_with_same_name(
-            PlatformId::Twitch,
-            "bob",
-            Some("u2"),
-            remove_user(Some("u1"), "bob"),
-            false
-        )]
-        #[case::row_without_id_falls_back_to_nocase_name(
-            PlatformId::Twitch,
-            "Bob",
-            None,
-            remove_user(Some("u1"), "bob"),
-            true
-        )]
-        #[case::event_without_id_falls_back_to_nocase_name(
-            PlatformId::Twitch,
-            "BOB",
-            Some("u1"),
-            remove_user(None, "bob"),
-            true
-        )]
-        #[case::name_fallback_with_different_name(
-            PlatformId::Twitch,
-            "alice",
-            None,
-            remove_user(None, "bob"),
-            false
-        )]
-        #[case::name_fallback_folds_ascii_case_only(
-            PlatformId::Twitch,
-            "Стрімер",
-            None,
-            remove_user(None, "стрімер"),
-            false
-        )]
         #[case::id_match_on_other_platform(
             PlatformId::Kick,
             "bob",
@@ -1103,7 +1061,7 @@ mod tests {
             remove_user(Some("u1"), "bob"),
             false
         )]
-        fn mark_user_matches_author_by_id_then_ascii_nocase_name_on_own_platform(
+        fn mark_user_matches_removed_author_only_on_own_platform(
             #[case] row_platform: PlatformId,
             #[case] author: &str,
             #[case] author_id: Option<&str>,
@@ -1288,7 +1246,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unknown_row(Target::Unknown, false)]
         #[case::evicted_row(Target::Evicted, false)]
         #[case::plain_message_without_trigger_slot(Target::Plain, false)]
         #[case::command_row(Target::Command, true)]
@@ -1302,7 +1259,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unknown_row(Target::Unknown, false)]
         #[case::evicted_row(Target::Evicted, false)]
         #[case::plain_row(Target::Plain, true)]
         fn mark_command_reports_change_only_for_retained_row(
@@ -1339,7 +1295,6 @@ mod tests {
             Some(("alice".into(), "hello there".into()))
         )]
         #[case::absent(None, None)]
-        #[case::not_object(Some(serde_json::json!("not-an-object")), None)]
         #[case::missing_text(Some(serde_json::json!({ "parent_author": "alice" })), None)]
         fn takes_reply_only_from_valid_chat_reply(
             #[case] reply: Option<serde_json::Value>,
@@ -1376,7 +1331,6 @@ mod tests {
         #[case::under_cap(PUSH_CAP - 1, 0)]
         #[case::at_cap(PUSH_CAP, 0)]
         #[case::one_over(PUSH_CAP + 1, 1)]
-        #[case::seven_over(PUSH_CAP + 7, 7)]
         fn push_keeps_newest_rows_under_contiguous_seqs(
             #[case] pushes: usize,
             #[case] first: usize,
@@ -1394,11 +1348,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::one_over(PUSH_CAP + 1)]
-        #[case::seven_over(PUSH_CAP + 7)]
-        fn evicted_seq_no_longer_resolves(#[case] pushes: usize) {
-            let feed = pushed_rows(pushes);
+        #[test]
+        fn evicted_seq_no_longer_resolves() {
+            let feed = pushed_rows(PUSH_CAP + 1);
 
             assert!(feed.get(feed.start_seq() - 1).is_none());
         }

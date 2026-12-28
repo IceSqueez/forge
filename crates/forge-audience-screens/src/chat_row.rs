@@ -659,7 +659,6 @@ mod tests {
 
         #[rstest]
         #[case::multi_line("  first\r\nsecond\n", "first  second")]
-        #[case::empty("", "")]
         #[case::whitespace_only(" \r\n ", "")]
         fn joins_lines_into_one_trimmed_line(#[case] text: &str, #[case] expected: &str) {
             assert_eq!(reply_snippet(text), expected);

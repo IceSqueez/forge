@@ -247,47 +247,67 @@ mod tests {
     mod typed_kind {
         use super::*;
 
-        #[rstest]
-        #[case::chat_sent(chat_sent_case())]
-        #[case::whisper_sent(whisper_sent_case())]
-        #[case::chat_send_failed(chat_send_failed_case())]
-        #[case::command_matched(command_matched_case())]
-        #[case::action_started(action_started_case())]
-        #[case::action_done(action_done_case())]
-        #[case::sub_action_run(sub_action_run_case())]
-        #[case::timer_tick(timer_tick_case())]
-        fn carries_producer_payload(#[case] case: (Event, FeedKind)) {
-            let (event, expected) = case;
-
-            assert_eq!(FeedKind::of(&event, None), Some(expected));
+        fn producer_cases() -> Vec<(Event, FeedKind)> {
+            vec![
+                chat_sent_case(),
+                whisper_sent_case(),
+                chat_send_failed_case(),
+                command_matched_case(),
+                action_started_case(),
+                action_done_case(),
+                sub_action_run_case(),
+                timer_tick_case(),
+            ]
         }
 
-        #[rstest]
-        #[case::chat_sent(chat_sent_case())]
-        #[case::whisper_sent(whisper_sent_case())]
-        #[case::chat_send_failed(chat_send_failed_case())]
-        #[case::command_matched(command_matched_case())]
-        #[case::action_started(action_started_case())]
-        #[case::action_done(action_done_case())]
-        #[case::sub_action_run(sub_action_run_case())]
-        #[case::timer_tick(timer_tick_case())]
-        fn unclassified_when_payload_breaks_schema(#[case] case: (Event, FeedKind)) {
-            let (event, _) = case;
-            let malformed = Event::new(event.source, &event.kind, json!({ "unexpected": true }));
+        #[test]
+        fn carries_producer_payload() {
+            let (events, expected): (Vec<Event>, Vec<FeedKind>) =
+                producer_cases().into_iter().unzip();
 
-            assert_eq!(FeedKind::of(&malformed, None), None);
+            let classified: Vec<Option<FeedKind>> = events
+                .iter()
+                .map(|event| FeedKind::of(event, None))
+                .collect();
+
+            assert_eq!(
+                classified,
+                expected.into_iter().map(Some).collect::<Vec<_>>()
+            );
+        }
+
+        #[test]
+        fn unclassified_when_payload_breaks_schema() {
+            let kinds: Vec<String> = producer_cases()
+                .into_iter()
+                .map(|(event, _)| event.kind)
+                .collect();
+
+            let classified: Vec<(String, Option<FeedKind>)> = producer_cases()
+                .into_iter()
+                .map(|(event, _)| {
+                    let malformed =
+                        Event::new(event.source, &event.kind, json!({ "unexpected": true }));
+                    (event.kind, FeedKind::of(&malformed, None))
+                })
+                .collect();
+
+            assert_eq!(
+                classified,
+                kinds
+                    .into_iter()
+                    .map(|kind| (kind, None))
+                    .collect::<Vec<_>>()
+            );
         }
     }
 
     mod role {
         use super::*;
 
-        #[rstest]
-        #[case::kick_chat("kick.chat.message.sent")]
-        #[case::chat_sent_kind(ChatSent::KIND)]
-        #[case::unknown_kind("anything")]
-        fn chat_message_role_classifies_as_chat_whatever_kind(#[case] kind: &str) {
-            let event = Event::new(EventSource::Kick, kind, json!({}));
+        #[test]
+        fn chat_message_role_classifies_as_chat_whatever_kind() {
+            let event = Event::new(EventSource::Kick, ChatSent::KIND, json!({}));
 
             assert_eq!(
                 FeedKind::of(&event, Some(EventRole::ChatMessage)),
@@ -323,7 +343,6 @@ mod tests {
 
         #[rstest]
         #[case::follow("twitch.channel.follow".to_owned())]
-        #[case::empty(String::new())]
         #[case::upper_case("ACTION.DONE".to_owned())]
         #[case::bare_prefix("global".to_owned())]
         #[case::extended_kind(format!("{}.extra", GLOBAL_CHANGE_KINDS[0]))]

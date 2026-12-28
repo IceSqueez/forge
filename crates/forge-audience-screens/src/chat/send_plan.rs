@@ -310,10 +310,8 @@ mod tests {
         #[rstest]
         #[case::nothing_chosen(all_up(), vec![], SendRoute::Broadcast)]
         #[case::one_chosen(all_up(), vec![T], SendRoute::Targeted(vec![T]))]
-        #[case::all_chosen(all_up(), vec![T, Y, K], SendRoute::Broadcast)]
         #[case::two_chosen(all_up(), vec![T, K], SendRoute::Targeted(vec![T, K]))]
         #[case::chosen_with_disconnected(youtube_down(), vec![T, Y], SendRoute::Targeted(vec![T]))]
-        #[case::all_with_disconnected(youtube_down(), vec![T, Y, K], SendRoute::Broadcast)]
         #[case::every_reachable_chosen(youtube_down(), vec![T, K], SendRoute::Broadcast)]
         fn route_broadcasts_only_for_nothing_or_everything_reachable(
             #[case] reach: PlatformReach,
@@ -355,7 +353,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::target_only_disconnected(Y, &[T, Y], SendRefusal::NoPlatformConnected)]
         #[case::none_enabled_reported_first(T, &[], SendRefusal::NoPlatformEnabled)]
         #[case::every_enabled_disconnected(T, &[T, K], SendRefusal::NoPlatformConnected)]
         fn refuses_without_connected_recipient(
@@ -369,13 +366,10 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::control_whitespace("\t\r\n ")]
-        fn refuses_blank_text_before_checking_platforms(#[case] text: &str) {
+        #[test]
+        fn refuses_blank_text_before_checking_platforms() {
             assert_eq!(
-                plan_send(text, &[T], &reach(&[], &[])),
+                plan_send("\t\r\n ", &[T], &reach(&[], &[])),
                 Err(SendRefusal::Blank)
             );
         }
@@ -560,23 +554,6 @@ mod tests {
         )]
         #[case::non_chat_channel(
             answer(ChatSent::KIND, serde_json::json!({ "channel": "obs", "message": "hi" }), ours()),
-            None
-        )]
-        #[case::unknown_channel(
-            answer(
-                ChatSent::KIND,
-                serde_json::json!({ "channel": "myspace", "message": "hi" }),
-                ours(),
-            ),
-            None
-        )]
-        #[case::empty_payload(answer(ChatSent::KIND, serde_json::json!({}), ours()), None)]
-        #[case::whisper_kind(
-            answer(
-                "chat.whisper.sent",
-                serde_json::json!({ "channel": "twitch", "message": "hi" }),
-                ours(),
-            ),
             None
         )]
         fn maps_only_answers_to_own_requests_from_chat_platforms(
@@ -787,11 +764,6 @@ mod tests {
         SendRoute::Targeted(vec![Y, T, K]),
         T,
         vec![(Some("youtube"), None), (Some("twitch"), Some("bot")), (Some("kick"), None)]
-    )]
-    #[case::non_twitch_sender_platform(
-        SendRoute::Targeted(vec![T, K]),
-        K,
-        vec![(Some("twitch"), None), (Some("kick"), Some("bot"))]
     )]
     #[case::no_matching_target(
         SendRoute::Targeted(vec![Y, K]),

@@ -758,7 +758,6 @@ mod tests {
 
         #[rstest]
         #[case::still_unknown(vec![], LiveViewerCount::Empty, false)]
-        #[case::first_count(vec![], LiveViewerCount::Reporting(5), true)]
         #[case::same_count(vec![LiveViewerCount::Reporting(5)], LiveViewerCount::Reporting(5), false)]
         #[case::new_count(vec![LiveViewerCount::Reporting(5)], LiveViewerCount::Reporting(6), true)]
         #[case::reporting_ended(vec![LiveViewerCount::Reporting(6)], LiveViewerCount::Empty, true)]

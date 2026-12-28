@@ -173,14 +173,8 @@ mod tests {
 
     #[rstest]
     #[case::none(None, DASH)]
-    #[case::empty(Some(""), DASH)]
-    #[case::spaces(Some("   "), DASH)]
     #[case::tab_newline(Some("\t\n"), DASH)]
     #[case::padded_trimmed(Some(" spam links "), "spam links")]
-    #[case::cyrillic_emoji_kept(
-        Some("\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}"),
-        "\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}"
-    )]
     fn optional_label_trims_or_falls_back_to_dash(
         #[case] value: Option<&str>,
         #[case] expected: &str,

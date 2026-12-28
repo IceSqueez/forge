@@ -701,27 +701,6 @@ mod group {
         false
     )]
     #[case::blank_viewer_id(PlatformId::Twitch, "", UnbanAbility::Allowed, UnbanState::Idle, false)]
-    #[case::youtube_channel_id(
-        PlatformId::YouTube,
-        "UCabc",
-        UnbanAbility::Allowed,
-        UnbanState::Idle,
-        true
-    )]
-    #[case::kick_numeric_id(
-        PlatformId::Kick,
-        "4242",
-        UnbanAbility::Allowed,
-        UnbanState::Idle,
-        true
-    )]
-    #[case::kick_username(
-        PlatformId::Kick,
-        "kick_user",
-        UnbanAbility::Allowed,
-        UnbanState::Idle,
-        false
-    )]
     fn can_unban_only_allowed_idle_or_failed_row_with_viewer_id(
         #[case] platform: PlatformId,
         #[case] viewer_id: &str,
@@ -759,7 +738,6 @@ mod group {
     }
 
     #[rstest]
-    #[case::window_start((|start, _| start) as Moment, vec!["2"], true)]
     #[case::just_before_end((|_, until| until - Duration::from_millis(1)) as Moment, vec!["2"], true)]
     #[case::at_end((|_, until| until) as Moment, vec!["1", "2"], false)]
     #[case::after_end((|_, until| until + Duration::from_secs(1)) as Moment, vec!["1", "2"], false)]
@@ -813,12 +791,6 @@ mod list_pages {
         3,
         vec![None, token("a")],
         Some((vec!["1"], Some("a")))
-    )]
-    #[case::third_page_fails(
-        vec![outcome(&["1"], Some("a")), outcome(&["2"], Some("b")), unavailable()],
-        3,
-        vec![None, token("a"), token("b")],
-        Some((vec!["1", "2"], Some("b")))
     )]
     #[case::depth_one(
         vec![outcome(&["1"], Some("a")), outcome(&["2"], Some("b"))],

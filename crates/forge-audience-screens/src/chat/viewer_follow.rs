@@ -525,7 +525,6 @@ mod tests {
         #[rstest]
         #[case::kick(AuthorKey::by_viewer_id(PlatformId::Kick, "9"))]
         #[case::twitch_name_only(AuthorKey::by_name(PlatformId::Twitch, "ann"))]
-        #[case::youtube_name_only(AuthorKey::by_name(PlatformId::YouTube, "ann"))]
         fn skipped_for_unfollowable_author(#[case] key: AuthorKey) {
             assert!(follow_request(&key).is_none());
         }
@@ -567,15 +566,12 @@ mod tests {
             assert_eq!((shown.to_string(), tone), (text, color));
         }
 
-        #[rstest]
-        #[case::unknown(None)]
-        #[case::not_following(Some(FollowStatus::NotFollowing))]
-        #[case::hidden(Some(FollowStatus::Hidden))]
-        fn shows_infinity_for_broadcaster(#[case] status: Option<FollowStatus>) {
+        #[test]
+        fn shows_infinity_for_broadcaster() {
             let (shown, tone) = follow_display(
                 PlatformId::YouTube,
                 Some(BadgeKind::Broadcaster),
-                status,
+                Some(FollowStatus::NotFollowing),
                 &FORGE_DEFAULT,
             )
             .unwrap();

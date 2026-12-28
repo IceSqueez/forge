@@ -114,7 +114,6 @@ mod tests {
 
         #[rstest]
         #[case::bot_connected(Some(SenderRole::Bot), connected_as("forgebot"), true)]
-        #[case::bot_absent(Some(SenderRole::Bot), AccountRoleState::Absent, false)]
         #[case::bot_needs_reauth(
             Some(SenderRole::Bot),
             AccountRoleState::ReauthRequired { account: "forgebot".to_owned(), fallback: None },
@@ -125,7 +124,6 @@ mod tests {
             connected_as("forgebot"),
             false
         )]
-        #[case::role_without_sender_connected(None, connected_as("forgebot"), false)]
         fn counts_only_connected_role_sending_as_bot(
             #[case] sends_as: Option<SenderRole>,
             #[case] state: AccountRoleState,

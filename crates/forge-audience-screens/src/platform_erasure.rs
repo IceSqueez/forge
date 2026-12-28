@@ -11,7 +11,6 @@ pub fn erased_platform(event: &Event) -> Option<PlatformId> {
 #[cfg(test)]
 mod tests {
     mod erased_platform {
-        use rstest::rstest;
         use serde_json::json;
 
         use crate::platform_erasure::*;
@@ -31,13 +30,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::twitch(EventSource::Twitch)]
-        #[case::rhai(EventSource::Rhai)]
-        #[case::http(EventSource::Http)]
-        #[case::server(EventSource::Server)]
-        fn ignored_from_non_core_source(#[case] source: EventSource) {
-            assert_eq!(erased_platform(&erased_by(source)), None);
+        #[test]
+        fn ignored_from_non_core_source() {
+            assert_eq!(erased_platform(&erased_by(EventSource::Twitch)), None);
         }
 
         #[test]

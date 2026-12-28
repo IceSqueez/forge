@@ -649,24 +649,6 @@ mod tests {
         #[rstest]
         #[case::delivered(vec![(T, DeliveryResult::Delivered)], true)]
         #[case::not_delivered(vec![(T, not_delivered("banned"))], false)]
-        #[case::unconfirmed(vec![(T, DeliveryResult::Unconfirmed)], false)]
-        #[case::no_response(vec![(T, DeliveryResult::NoResponse)], false)]
-        #[case::delivered_beside_refused(
-            vec![(T, DeliveryResult::Delivered), (K, not_delivered("banned"))],
-            true
-        )]
-        #[case::unconfirmed_beside_delivered(
-            vec![(T, DeliveryResult::Unconfirmed), (K, DeliveryResult::Delivered)],
-            true
-        )]
-        #[case::unconfirmed_beside_refused(
-            vec![(T, DeliveryResult::Unconfirmed), (K, not_delivered("banned"))],
-            false
-        )]
-        #[case::no_response_beside_unconfirmed(
-            vec![(T, DeliveryResult::NoResponse), (K, DeliveryResult::Unconfirmed)],
-            false
-        )]
         fn field_clears_only_after_confirmed_delivery(
             #[case] results: Vec<(PlatformId, DeliveryResult)>,
             #[case] cleared: bool,

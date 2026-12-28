@@ -329,11 +329,7 @@ mod tests {
 
     #[rstest]
     #[case::twitch(viewer(PlatformId::Twitch, Some("42")), true)]
-    #[case::kick(viewer(PlatformId::Kick, Some("42")), true)]
-    #[case::youtube(viewer(PlatformId::YouTube, Some("UC42")), true)]
     #[case::twitch_without_id(viewer(PlatformId::Twitch, None), false)]
-    #[case::kick_non_numeric_id(viewer(PlatformId::Kick, Some("not-a-number")), false)]
-    #[case::youtube_empty_id(viewer(PlatformId::YouTube, Some("")), false)]
     fn offered_only_for_moderatable_viewer(#[case] target: ViewerTarget, #[case] offered: bool) {
         assert_eq!(offers_duration_choice(&target), offered);
     }

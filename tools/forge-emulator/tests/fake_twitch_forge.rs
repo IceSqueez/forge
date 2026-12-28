@@ -9,17 +9,17 @@ use forge_emulator::fakes::twitch::{
     CredentialCheck, FakeTwitch, FakeTwitchConfig, Viewer, ViewerBadge,
 };
 use forge_emulator::fixture::TwitchAccount;
+use forge_events::{ConnectionState, PlatformConnectionChanged, TypedEvent};
 use forge_events::{Event, EventPublisher, EventSubscription};
-use forge_events::{PlatformConnectionChanged, TypedEvent};
 use forge_net::{Gateway, TokenBucketRateLimiter};
-use forge_platform_core::{BuiltinControl, ChatPlatform, PlatformEndpoints};
+use forge_platform_core::{BuiltinControl, BuiltinStatus, ChatPlatform, PlatformEndpoints};
 use forge_platform_twitch::endpoint_surfaces::{TWITCH_API, TWITCH_EVENTSUB_SOCKET};
 use forge_platform_twitch::{
-    BroadcasterIdentity, ChatSessionConfig, ChatSessionState, ChatTiming, HELIX_BUDGET_CAPACITY,
-    HELIX_BUDGET_WINDOW, HelixHttpTransport, HelixTokenSource, SubscriptionTracker,
-    TWITCH_OAUTH_BUDGET_CAPACITY, TWITCH_OAUTH_BUDGET_WINDOW, TwitchAssembly, TwitchChat,
-    TwitchChatHandle, TwitchCredentialsManager, TwitchError, TwitchIntegrationBundle,
-    TwitchLifecycle, TwitchOAuthClient, helix_gateway, send_chat, twitch_oauth_gateway,
+    BroadcasterIdentity, ChatSessionConfig, ChatTiming, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW,
+    HelixHttpTransport, HelixTokenSource, SubscriptionTracker, TWITCH_OAUTH_BUDGET_CAPACITY,
+    TWITCH_OAUTH_BUDGET_WINDOW, TwitchAssembly, TwitchChat, TwitchChatHandle,
+    TwitchCredentialsManager, TwitchError, TwitchIntegrationBundle, TwitchLifecycle,
+    TwitchOAuthClient, helix_gateway, send_chat, twitch_oauth_gateway,
 };
 use forge_storage::CredentialsRepo;
 use forge_types::{ChatPayload, OAuthToken, UserBadge};
@@ -152,14 +152,13 @@ async fn next_platform_event(events: &mut EventSubscription) -> Event {
 }
 
 async fn chat_reaches_connected(bundle: &TwitchIntegrationBundle) {
-    let mut states = bundle.chat_session_changes();
-    let reached = timeout(
-        DEADLINE,
-        states.wait_for(|state| state == ChatSessionState::Connected),
-    )
-    .await
-    .expect("the platform never reported Connected");
-    assert!(reached, "the bundle outlives the wait");
+    assert!(
+        support::twitch_status_reaches(bundle, DEADLINE, |bundle| {
+            bundle.connection() == ConnectionState::Connected
+        })
+        .await,
+        "the platform never reported Connected"
+    );
 }
 
 async fn sole_live_session_subscribed_to(fake: &FakeTwitch, types: &[&str]) {

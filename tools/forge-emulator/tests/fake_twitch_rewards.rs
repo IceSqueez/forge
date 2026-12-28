@@ -164,15 +164,14 @@ mod forge_rewards {
     async fn reports_not_owned_for_dashboard_reward(#[case] write: ForeignWrite) {
         let (fake, forge) = start(1).await;
         let dashboard = CollectionItemId::new(fake.rewards()[0].id.clone());
-        let mut tiers = forge.bundle.tier_changes();
         forge.connect().await;
-        let reached = timeout(
-            DEADLINE,
-            tiers.wait_for(|tier| tier != BroadcasterTier::Standard),
-        )
-        .await
-        .expect("forge resolved the affiliate tier from the fake");
-        assert!(reached, "the bundle outlives the wait");
+        assert!(
+            support::twitch_status_reaches(&forge.bundle, DEADLINE, |bundle| {
+                bundle.tier() != BroadcasterTier::Standard
+            })
+            .await,
+            "forge never resolved the affiliate tier from the fake"
+        );
 
         let outcome = match write {
             ForeignWrite::Toggle => forge

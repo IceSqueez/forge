@@ -8,9 +8,9 @@ use forge_emulator::fakes::youtube::FakeYouTube;
 use forge_emulator::fixture::{TwitchAccount, YouTubeAccount};
 use forge_emulator::harness::launch::{ForgeCommand, GameGuard, HyprlandProbe, LivePaths};
 use forge_events::EventPublisher;
-use forge_platform_core::{PlatformEndpoints, PlatformError};
-use forge_platform_twitch::TwitchAssembly;
+use forge_platform_core::{BuiltinStatus, PlatformEndpoints, PlatformError, RevisionWait};
 use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_twitch::{TwitchAssembly, TwitchIntegrationBundle};
 use forge_platform_youtube::{
     ActiveBroadcastIdHandle, AvatarBook, BroadcastLookupWake, ChatPollTimings,
     GOOGLE_OAUTH_BUDGET_CAPACITY, GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle,
@@ -121,6 +121,26 @@ pub async fn wait_until_gone(pid: u32, deadline: Duration) -> bool {
     })
     .await
     .is_ok()
+}
+
+pub async fn twitch_status_reaches(
+    bundle: &TwitchIntegrationBundle,
+    deadline: Duration,
+    reached: impl Fn(&TwitchIntegrationBundle) -> bool,
+) -> bool {
+    let Some(mut revisions) = bundle.status_revisions() else {
+        return false;
+    };
+    timeout(deadline, async {
+        while !reached(bundle) {
+            if revisions.changed().await == RevisionWait::SignalDropped {
+                return false;
+            }
+        }
+        true
+    })
+    .await
+    .unwrap_or(false)
 }
 
 pub fn stub_forge(script: &Path) -> ForgeCommand {

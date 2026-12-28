@@ -103,15 +103,12 @@ mod tests {
     use forge_types::OAuthToken;
     use std::sync::{Arc, Mutex};
 
-    use forge_platform_core::ViewerReport;
     use forge_storage::{
         BanLedgerKey, BanLedgerRepo, BanOrigin, CredentialId, CredentialsRepo, StorageError,
     };
     use time::Duration;
-    use tokio::sync::watch;
 
     use super::*;
-    use crate::api::poller::PollerAuth;
     use crate::auth::credentials::KickCredentials;
     use crate::platform::KickPlatform;
     use crate::test_support::{LedgerOp, MemoryBanLedger};
@@ -190,15 +187,14 @@ mod tests {
             ledger,
             crate::pusher::chat::PusherTiming::default(),
         ));
-        let (_viewer_tx, viewer_rx) = watch::channel(ViewerReport::Absent);
-        let (_auth_tx, auth_rx) = watch::channel(PollerAuth::Authorized);
+        let (viewers, _poller) = crate::test_support::idle_poller();
         KickIntegrationBundle::new(
             "streamer".to_owned(),
             42,
             platform,
             manager,
             crate::test_support::granting_limiter(),
-            &crate::api::poller::KickViewerSource::for_test(viewer_rx, auth_rx),
+            &viewers,
         )
     }
 

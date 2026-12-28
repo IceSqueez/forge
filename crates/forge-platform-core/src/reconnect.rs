@@ -359,4 +359,30 @@ mod tests {
             assert!(recorded(Some(REFUSED), None));
         }
     }
+
+    mod switch {
+        use super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::turned_on(false, true)]
+        #[case::turned_off(true, false)]
+        fn reports_state_last_set(#[case] initial: bool, #[case] set: bool) {
+            let switch = AutoReconnectSwitch::new(initial);
+
+            switch.set(set);
+
+            assert_eq!(switch.is_enabled(), set);
+        }
+
+        #[test]
+        fn watch_sees_switch_turned_off() {
+            let switch = AutoReconnectSwitch::new(true);
+            let mut watch = switch.watch();
+
+            switch.set(false);
+
+            assert!(!watch.is_enabled());
+        }
+    }
 }

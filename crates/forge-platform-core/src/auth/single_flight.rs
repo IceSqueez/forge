@@ -508,4 +508,18 @@ mod tests {
             assert_eq!(refresh.credential_state().current(), CredentialState::Valid);
         }
     }
+
+    mod refresh_buffer {
+        use super::*;
+
+        #[rstest]
+        #[case::already_expired(-Duration::hours(1), true)]
+        #[case::inside_buffer(REFRESH_BUFFER - Duration::minutes(1), true)]
+        #[case::beyond_buffer(REFRESH_BUFFER + Duration::hours(1), false)]
+        fn flags_expiry_within_buffer_from_now(#[case] from_now: Duration, #[case] expected: bool) {
+            let expires_at = OffsetDateTime::now_utc() + from_now;
+
+            assert_eq!(expires_within_refresh_buffer(expires_at), expected);
+        }
+    }
 }

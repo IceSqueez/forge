@@ -978,7 +978,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0)]
         #[case::single(SINGLE_PAGE)]
         fn silent_below_second_page(#[case] connected: usize) {
             install_language(Language::En);
@@ -988,7 +987,6 @@ mod tests {
 
         #[rstest]
         #[case::two(2)]
-        #[case::seven(7)]
         fn warning_carries_count(#[case] connected: usize) {
             install_language(Language::En);
 

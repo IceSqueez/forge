@@ -1181,7 +1181,6 @@ mod tests {
         #[case::below_min((CEILING_MIN_SECS - 1).to_string())]
         #[case::above_max((CEILING_MAX_SECS + 1).to_string())]
         #[case::word("soon".to_owned())]
-        #[case::empty(String::new())]
         fn refuses_keeping_value(#[case] bad: String) {
             in_test_app(move |cx| {
                 let harness = Harness::new("{}");

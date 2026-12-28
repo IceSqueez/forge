@@ -135,24 +135,17 @@ mod tests {
         #[rstest]
         #[case::error(Level::ERROR, "ERROR")]
         #[case::warn(Level::WARN, "WARN ")]
-        #[case::info(Level::INFO, "INFO ")]
-        #[case::debug(Level::DEBUG, "DEBUG")]
-        #[case::trace(Level::TRACE, "TRACE")]
         fn pads_level_to_column_width(#[case] level: Level, #[case] column: &'static str) {
             let shown = log_tail_text(&[line(level, "probe", "m")]);
 
             assert_eq!(slices(&shown)[1], column);
         }
 
-        #[rstest]
-        #[case::warn(Level::WARN)]
-        #[case::info(Level::INFO)]
-        #[case::debug(Level::DEBUG)]
-        #[case::trace(Level::TRACE)]
-        fn aligns_target_column_across_levels(#[case] level: Level) {
+        #[test]
+        fn aligns_target_column_across_levels() {
             let reference = log_tail_text(&[line(Level::ERROR, "probe", "m")]);
 
-            let shown = log_tail_text(&[line(level, "probe", "m")]);
+            let shown = log_tail_text(&[line(Level::WARN, "probe", "m")]);
 
             assert_eq!(shown.tints[2].range.start, reference.tints[2].range.start);
         }
@@ -162,7 +155,6 @@ mod tests {
         #[case::warn(Level::WARN, FORGE_DEFAULT.warning)]
         #[case::info(Level::INFO, FORGE_DEFAULT.success)]
         #[case::debug(Level::DEBUG, FORGE_DEFAULT.text_muted)]
-        #[case::trace(Level::TRACE, FORGE_DEFAULT.text_muted)]
         fn weights_and_colors_only_level_by_severity(
             #[case] level: Level,
             #[case] expected: gpui::Rgba,

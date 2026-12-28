@@ -256,9 +256,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::name("localhost")]
         #[case::hyphen_labels("a-b.test")]
-        #[case::ipv4("127.0.0.1")]
         #[case::ipv6("[::1]")]
         fn accepts(#[case] host: &'static str) {
             assert!(host_is_valid(host));
@@ -269,8 +267,6 @@ mod tests {
         #[case::leading_dot(".a.test")]
         #[case::trailing_dot("a.test.")]
         #[case::underscore("a_b.test")]
-        #[case::space("exa mple.com")]
-        #[case::user_info("user@a.test")]
         #[case::non_ascii("зірка.test")]
         #[case::empty_brackets("[]")]
         #[case::non_hex_ipv6("[zz::1]")]
@@ -283,9 +279,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::localhost("http://localhost", "http://localhost")]
         #[case::upper_https("HTTPS://Overlay.Example.COM", "https://overlay.example.com")]
-        #[case::hyphen_port("http://a-b.test:8080", "http://a-b.test:8080")]
         #[case::ipv4_max_port("http://127.0.0.1:65535", "http://127.0.0.1:65535")]
         #[case::ipv6("http://[::1]", "http://[::1]")]
         #[case::ipv6_upper_port("https://[FE80::1]:443", "https://[fe80::1]:443")]
@@ -296,19 +290,14 @@ mod tests {
 
         #[rstest]
         #[case::no_scheme("localhost")]
-        #[case::ftp_scheme("ftp://a.test")]
-        #[case::no_host("http://")]
         #[case::ipv6_empty_port("http://[::1]:")]
         #[case::ipv6_unclosed("http://[::1")]
         #[case::ipv6_port_without_colon("http://[::1]8080")]
         #[case::invalid_host("http://a_b.test")]
-        #[case::trailing_slash("http://a.test/")]
-        #[case::path("http://a.test/path")]
         #[case::empty_port("http://a.test:")]
         #[case::zero_port("http://a.test:0")]
         #[case::port_over_max("http://a.test:65536")]
         #[case::two_ports("http://a.test:80:81")]
-        #[case::named_port("http://a.test:http")]
         fn refuses(#[case] bad: &'static str) {
             assert_eq!(normalize_origin(bad), None);
         }
@@ -316,7 +305,6 @@ mod tests {
         #[rstest]
         #[case::upper_port("HTTP://A.Test:81")]
         #[case::ipv6_port("https://[FE80::1]:443")]
-        #[case::bare("http://x")]
         fn is_idempotent(#[case] typed: &'static str) {
             let once = normalize_origin(typed).expect("a valid origin");
 

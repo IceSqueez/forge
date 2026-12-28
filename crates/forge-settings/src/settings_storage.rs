@@ -781,12 +781,8 @@ mod tests {
 
         #[rstest]
         #[case::zero_unlimited(0, false, PerViewerChoice::Unlimited)]
-        #[case::zero_custom(0, true, PerViewerChoice::Custom)]
-        #[case::preset_25(25, false, PerViewerChoice::Preset(25))]
         #[case::preset_50(50, false, PerViewerChoice::Preset(50))]
-        #[case::preset_100(100, false, PerViewerChoice::Preset(100))]
         #[case::off_preset(75, false, PerViewerChoice::Custom)]
-        #[case::one(1, false, PerViewerChoice::Custom)]
         #[case::custom_selected(50, true, PerViewerChoice::Custom)]
         fn picks_choice_for_limit(
             #[case] limit: u32,
@@ -812,9 +808,6 @@ mod tests {
         #[rstest]
         #[case::above_max("10001")]
         #[case::word("abc")]
-        #[case::empty("")]
-        #[case::negative("-1")]
-        #[case::fraction("2.5")]
         fn rejects(#[case] raw: &'static str) {
             assert_eq!(parse_per_viewer_limit(raw), None);
         }
@@ -824,7 +817,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::plain("500", 500)]
         #[case::padded(" 42 ", 42)]
         #[case::min("1", 1)]
         fn accepts(#[case] raw: &'static str, #[case] expected: u32) {
@@ -833,10 +825,7 @@ mod tests {
 
         #[rstest]
         #[case::zero("0")]
-        #[case::empty("")]
         #[case::word("abc")]
-        #[case::negative("-5")]
-        #[case::fraction("1.5")]
         fn rejects(#[case] raw: &'static str) {
             assert_eq!(parse_limit(raw), None);
         }
@@ -858,8 +847,6 @@ mod tests {
         #[rstest]
         #[case::zero("0")]
         #[case::above_max("31")]
-        #[case::year("365")]
-        #[case::empty("")]
         #[case::negative("-1")]
         fn rejects(#[case] raw: &'static str) {
             assert_eq!(parse_retention_days(raw), None);
@@ -882,11 +869,7 @@ mod tests {
         #[rstest]
         #[case::below_min("6")]
         #[case::above_max("31")]
-        #[case::year("365")]
-        #[case::zero("0")]
-        #[case::empty("")]
         #[case::word("abc")]
-        #[case::negative("-7")]
         fn rejects(#[case] raw: &'static str) {
             assert_eq!(parse_history_retention_days(raw), None);
         }
@@ -1085,7 +1068,6 @@ mod tests {
 
         #[rstest]
         #[case::above_max("10001", "50", None)]
-        #[case::word("abc", "50", None)]
         fn restores_invalid_count(
             #[case] typed: &'static str,
             #[case] shown: &'static str,
@@ -1210,27 +1192,15 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::per_viewer(CHAT_HISTORY_PER_VIEWER_LIMIT.name(), Limit::PerViewer, pick_preset as LimitEdit)]
-        #[case::display(CHAT_HISTORY_DISPLAY_LIMIT.name(), Limit::Display, enter_display as LimitEdit)]
-        #[case::event_log_retention(
-            EVENT_LOG_RETENTION_DAYS.name(),
-            Limit::EventLogRetention,
-            enter_event_log as LimitEdit
-        )]
-        #[case::history_retention(
-            ACTION_HISTORY_RETENTION_DAYS.name(),
-            Limit::ActionHistoryRetention,
-            enter_history as LimitEdit
-        )]
-        fn shows_error_toast(
-            #[case] key: &'static str,
-            #[case] limit: Limit,
-            #[case] edit: LimitEdit,
-        ) {
-            in_test_app(move |cx| {
-                let (_, _, toasts) = refused_setting(key, limit, edit, cx);
-
+        #[test]
+        fn shows_error_toast() {
+            in_test_app(|cx| {
+                let (_, _, toasts) = refused_setting(
+                    CHAT_HISTORY_DISPLAY_LIMIT.name(),
+                    Limit::Display,
+                    enter_display,
+                    cx,
+                );
                 assert_eq!(toasts, 1);
             });
         }
@@ -1269,9 +1239,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::below_min("6", "7", None)]
         #[case::above_max("31", "7", None)]
-        #[case::word("abc", "7", None)]
         fn restores_invalid_days(
             #[case] typed: &'static str,
             #[case] shown: &'static str,

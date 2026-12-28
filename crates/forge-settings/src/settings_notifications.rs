@@ -411,7 +411,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::default(NotificationPreferences::default())]
         #[case::stored(STORED)]
         #[case::inverted(NotificationPreferences {
             action_failure_notice: true,

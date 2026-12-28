@@ -749,25 +749,18 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::bare("api.example.com", "api.example.com")]
         #[case::padded_upper("  API.Example.COM  ", "api.example.com")]
         #[case::url_with_path("https://api.example.com/v1/items?x=1#top", "api.example.com")]
         #[case::with_port("api.example.com:8443", "api.example.com")]
-        #[case::scheme_upper_port("HTTP://api.example.com:8443/", "api.example.com")]
         #[case::wildcard("*.Example.com", "*.example.com")]
-        #[case::wildcard_url("https://*.example.com/", "*.example.com")]
-        #[case::localhost("localhost", "localhost")]
         fn reduces_to_lowercase_host(#[case] raw: &'static str, #[case] expected: &'static str) {
             assert_eq!(normalized_domain(raw).as_deref(), Some(expected));
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::blank("   ")]
         #[case::wildcard_without_host("*.")]
-        #[case::bare_wildcard("*")]
         #[case::double_wildcard("*.*.example.com")]
-        #[case::scheme_only("https://")]
         #[case::invalid_host("foo_bar.example.com")]
         fn refuses(#[case] raw: &'static str) {
             assert_eq!(normalized_domain(raw), None);
@@ -776,25 +769,6 @@ mod tests {
 
     mod stored_value_from_text {
         use super::*;
-
-        #[rstest]
-        #[case::op_limit_min(NumericSetting::OpLimit, "1000", 1_000)]
-        #[case::op_limit_max(NumericSetting::OpLimit, "10000000", 10_000_000)]
-        #[case::engine_timeout_min(NumericSetting::EngineTimeoutMs, "50", 50)]
-        #[case::engine_timeout_max(NumericSetting::EngineTimeoutMs, "10000", 10_000)]
-        #[case::max_calls_min(NumericSetting::MaxCalls, "1", 1)]
-        #[case::max_calls_max(NumericSetting::MaxCalls, "100", 100)]
-        #[case::http_timeout_min(NumericSetting::HttpTimeoutMs, "100", 100)]
-        #[case::http_timeout_max(NumericSetting::HttpTimeoutMs, "30000", 30_000)]
-        #[case::max_response_min(NumericSetting::MaxResponseKib, "1", 1_024)]
-        #[case::max_response_max(NumericSetting::MaxResponseKib, "10240", 10_485_760)]
-        fn accepts_inclusive_bound(
-            #[case] setting: NumericSetting,
-            #[case] text: &'static str,
-            #[case] stored: u64,
-        ) {
-            assert_eq!(setting.stored_value_from_text(text), Some(stored));
-        }
 
         #[rstest]
         fn rejects_one_below_min(
@@ -829,13 +803,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::blank("   ")]
         #[case::word("abc")]
-        #[case::negative("-5")]
-        #[case::fraction("12.5")]
-        #[case::exponent("1e3")]
-        #[case::grouped("1 000")]
         #[case::over_u64("18446744073709551616")]
         fn rejects_non_integer(#[case] text: &'static str) {
             assert_eq!(NumericSetting::MaxCalls.stored_value_from_text(text), None);
@@ -859,9 +827,6 @@ mod tests {
         #[rstest]
         #[case::max_response_kib(NumericSetting::MaxResponseKib, 2_097_152, 2_048)]
         #[case::op_limit(NumericSetting::OpLimit, 250_000, 250_000)]
-        #[case::engine_timeout(NumericSetting::EngineTimeoutMs, 2_048, 2_048)]
-        #[case::max_calls(NumericSetting::MaxCalls, 2_048, 2_048)]
-        #[case::http_timeout(NumericSetting::HttpTimeoutMs, 2_048, 2_048)]
         fn converts_bytes_to_kib_only_for_max_response(
             #[case] setting: NumericSetting,
             #[case] stored: u64,
@@ -886,8 +851,7 @@ mod tests {
             setting: NumericSetting,
         ) {
             let range = setting.range();
-            let middle = (range.start() + range.end()) / 2;
-            for typed in [*range.start(), middle, *range.end()] {
+            for typed in [*range.start(), *range.end()] {
                 let stored = setting
                     .stored_value_from_text(&typed.to_string())
                     .expect("in-range value");

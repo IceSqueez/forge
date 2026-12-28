@@ -22,6 +22,7 @@ concurrency:
 jobs:
   test-build:
     name: test build (${{ matrix.os }})
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:

@@ -1,6 +1,743 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [0.7.10] - 2026-12-28
+### ⚠️ BREAKING CHANGES
+- **chat**: ChatPlatform send methods return ChatSendOutcome
+- **integrations**: integration declarations replace disclaimer with notices and sign-in texts, and rename tile_tint to accent
+- **chat**: ChatPayload, ChatSendAttempt and ChatLimits gain required fields; transcript attempts take an origin
+- **sign-in**: PollCadence moved from the Twitch crate to platform core
+- **chat**: AUTHOR_IS_CONNECTED_BOT_FIELD is removed from forge-types
+- **sign-in**: chat-platform sign-in routes declare their grant and device-code sign-ins supply their end texts
+- **integrations**: the donation setup contract is replaced by IntegrationSetup
+
+### 🎨 Styling
+- *(kick)* Drop doc comments from the realtime settings source
+
+### 🐛 Bug Fixes
+- *(kick)* Connect chat with the key Kick hands out (closes #221)
+- *(net)* Accept only ASCII in header values, as the http parser does
+- *(ci)* Pin actions to SHAs and scope build job tokens (closes #239)
+- *(ci)* Pin and checksum-verify appimagetool (closes #231)
+- *(auth)* Ignore OAuth callbacks with a mismatched state (closes #234)
+- *(twitch)* Validate EventSub keepalive and reconnect URL (closes #245)
+- *(server)* Require the bearer token for reads by default (closes #233)
+- *(net)* Refuse redirects to plain HTTP or local hosts (closes #242)
+- *(actions)* Escape chat values in HTTP step bodies (closes #240)
+- *(actions)* Percent-encode chat values placed in URLs (closes #241)
+- *(discord)* Attach files only from the files folder (closes #229)
+- *(discord)* Stop relayed text from pinging by default (closes #238)
+- *(transfer)* Flag every sensitive step in pack review (closes #227)
+- *(backup)* Sweep restore staging no marker names (closes #232)
+- *(storage)* Make data folder, database and logs private (closes #235)
+- *(tts)* Skip Piper voices with an absurd speaker count (closes #243)
+- *(audio)* Stop decoding clips past a maximum length (closes #230)
+- *(soundboard)* Use only local paths for clip sources (closes #244)
+- *(actions)* Refuse unsafe URL hosts and dot segments from values
+- *(transfer)* Disclose what a setup import runs (closes #228)
+- *(auth)* Open only https device-code sign-in links (closes #237)
+- *(actions)* Treat chat lines Forge sent as unprivileged (closes #226)
+- *(actions)* Match Forge echoes by message id, keep unconfirmed sends
+- *(actions)* Keep unsettled Forge sends open and gate likely echoes
+- *(actions)* Retire Kick bot echoes and bound broadcaster demotion
+- *(actions)* Keep echo guards through late echoes and other bots
+- *(actions)* Start the echo window when a queued send leaves
+- *(actions)* Expire stale in-flight sends and settle routed attempts
+- *(youtube)* Refund chat quota when a poll is cancelled mid-request
+- *(triggers)* Give the trigger evaluator the runtime's engine tunables
+- *(youtube)* Report every ban with an unknown restriction term
+- *(kick)* Report every ban with an unknown restriction term
+- *(audience)* Categorise events only by triggers that would fire
+- *(youtube)* Pause chat receive for the local limiter's own wait
+- *(youtube)* Keep local limiter refusals out of chat health and quota
+- *(diagnostics)* Strip the crash hook frames from crash backtraces
+- *(kick)* Report a chat send the platform did not deliver as failed
+- *(youtube)* Classify each chat send where the request is made
+- *(twitch)* Classify each chat send where the request is made
+- *(twitch)* Log the client-id prefix when device sign-in starts
+- *(donations)* Report the poll interval in effect while the poller is idle
+- *(obs)* Keep the live client until the saved credential is in hand
+- *(integrations)* Fall back to the default for a non-toggle live value
+- *(integrations)* Highlight the setup field the service rejected
+- *(discord)* Post the webhook test message in the UI language
+- *(discord)* Keep webhook list usable when a stored entry is unreadable
+- *(discord)* Fit the detail page to a webhook-only integration
+- *(deps)* Update zbus to 6.9 for the D-Bus header advisory
+- *(twitch)* Follow streamer sign-in and sign-out in the bot roles
+- *(twitch)* Re-check bot moderator status when the streamer changes
+- *(integrations)* Key role operation buttons by role and operation
+- *(chat)* Keep the bot sender choice across chat navigation
+- *(vtube)* Open connection settings without signing out
+- *(integrations)* Offer Connect and name only real controls offline
+- *(obs)* Let a disconnected OBS forget its saved password
+- *(vtube)* Let a disconnected VTube forget its plugin token
+- *(integrations)* Make detail header actions keyboard reachable
+- *(i18n)* Tell Reconnect apart from Connect in Ukrainian
+- *(vtube)* Keep the saved endpoint when the plugin token is rejected
+- *(integrations)* Rebuild the detail once its client is retired
+- *(integrations)* Keep the detail until sign-out reports its outcome
+- *(youtube)* Wake the quota reset as soon as the latch releases
+
+### 📚 Documentation
+- *(readme)* State the pinned Rust 1.100.1 toolchain
+
+### 🚀 Features
+- *(storage)* Keep the last known realtime connection per platform
+- *(update)* Show download progress in Settings and requested updates
+- *(tts)* Add replay last and refresh voices controls
+- *(events)* Carry event severity through publish, storage and replay
+- *(events)* Declare event roles and neutral restriction changes
+- *(kick)* Declare chat and restriction roles with ban details
+- *(youtube)* Declare chat and ban roles with neutral restriction terms
+- *(twitch)* Declare event severity and roles with restriction detail
+- *(events)* Mark failed core runs, scripts and sends as failures
+- *(discord)* Mark failed webhook events with failure severity
+- *(hotkey)* Mark a failed hotkey enable as a failure event
+- *(obs)* Declare severity for auth failure and scene change events
+- *(soundboard)* Declare failed playback events as failures
+- *(speak)* Declare failure severity for failed speech
+- *(chat)* Add the chat send outcome and its event transcription
+- *(chat)* Show unconfirmed sends as a may-have-been-sent warning
+- *(chat)* [**breaking**] Add author class, receive health and send origin facts
+- *(discord)* Reject duplicate webhook names with a Discord-owned text
+- *(obs)* Produce connect and probe failure text from OBS errors
+- *(twitch)* Classify chat authors by account, report receive health
+- *(youtube)* Classify chat authors by channel, report receive health
+- *(kick)* Classify chat authors by account, report receive health
+- *(twitch)* Declare sign-in texts and own sign-in failure text
+- *(youtube)* Declare sign-in texts and the consent notice with links
+- *(kick)* Declare sign-in texts and the sign-in transport notice
+- *(chat)* Judge own echoes by account, send state and receive health
+- *(sign-in)* [**breaking**] Add a device-code port and keyed pre-connection ports
+- *(obs)* Drive OBS connection setup through the setup contract
+- *(vtube)* Drive VTube connection setup through the setup contract
+- *(integrations)* Declare setup guide, facts and target texts
+- *(obs)* Declare setup guide, subtitle and live setting markers
+- *(vtube)* Declare setup guide, plugin fact, hint and flag markers
+- *(donations)* Declare Donatello setup subtitle and poll interval hint
+- *(donations)* Declare monobank setup subtitle and jar choice texts
+- *(integrations)* Render every integration setup on one page
+- *(integrations)* Declare collection operations, secrets and links
+- *(discord)* Manage webhooks through the shared collection contract
+- *(discord)* Open the webhook collection from a quick action
+- *(integrations)* Manage Discord webhooks in the collection view
+- *(integrations)* Add account roles contract for secondary sign-ins
+- *(twitch)* Expose the bot account through the account roles contract
+- *(integrations)* Replace the bot section with a generic roles view
+
+### 🚜 Refactor
+- *(net)* Narrow gateway internals to crate visibility
+- *(emotes)* Narrow emote catalog internals to crate visibility
+- *(platform)* Drop unused re-exports and narrow shared internals
+- *(twitch)* Drop dead bot account lookup and narrow visibility
+- *(youtube)* Trim the stream list proto to fields chat reads
+- *(kick)* Drop unused poller auth export and narrow visibility
+- *(donations)* Drop unused polling flags and narrow visibility
+- *(desktop)* Narrow visibility and drop unused derives and keys
+- *(obs)* Drop unused probe version and narrow visibility
+- *(vtube)* Narrow client internals to crate visibility
+- *(hotkey)* Drop unused backend tier and narrow visibility
+- *(midi)* Narrow vocabulary to crate visibility
+- *(discord)* Drop unused embed re-exports and narrow visibility
+- *(soundboard)* Drop unused clip toggle export, narrow visibility
+- *(tts)* Narrow speak queue and engine internals to the crate
+- *(components)* Drop unused overlay positions and builder setters
+- *(actions)* Stop computing summary fields nobody reads
+- *(registry)* Drop unused field keys and narrow visibility
+- *(types)* Drop unused type mismatch error and narrow exports
+- *(script)* Narrow the HTTP bridge to crate visibility
+- *(paths)* Drop unused folder helpers and narrow constants
+- *(storage)* Drop unused settings row helpers and narrow modules
+- *(server)* Drop unused rematerialization error, narrow visibility
+- *(transfer)* Drop unread bundle fields and narrow visibility
+- *(update)* Drop unused database unit accessors and narrow exports
+- *(overlay)* Drop unread runtime asset field and narrow visibility
+- *(host)* Move stop handles instead of keeping unread copies
+- *(awake)* Narrow the awake service internals
+- *(tts)* Drop the SSML input path no step could produce
+- *(triggers)* Drop the actor declarations nothing reads
+- *(storage)* Drop the viewer greeting flag and unused globals stats
+- *(runtime)* Give event bus, chain and scripts one constructor
+- *(platform)* Move timings into each platform's single constructor
+- *(integrations)* Give each client one config-driven constructor
+- *(storage)* Unify test-support features and share one set of fakes
+- *(youtube)* Drop the dead polling loop and builder setters
+- *(cleanup)* Drop unread fields and gate the overlay CSS guard
+- *(storage)* Keep only the repo methods production calls
+- *(runtime)* Split the crate-wide error by owning domain
+- *(desktop)* Split the app folder into a platform base and shell
+- *(runtime)* File delivery classification under the event bus
+- *(runtime)* Move event-name key and datetime input to the engine
+- *(desktop)* Move form and integration-name vocabulary into shared
+- *(runtime)* Move task-group ownership into the event flow tier
+- *(desktop)* Let each owner present its own failures
+- *(runtime)* Redistribute the services folder to its owners
+- *(settings)* Assemble the settings roster in the shell
+- *(runtime)* Move the overlay-send step into overlay delivery
+- *(runtime)* Divide the core message catalog among its producers
+- *(runtime)* Drop catalog messages no producer emits
+- *(desktop)* Gather the cross-screen kits into their own folders
+- *(runtime)* Divide tunables and setting declarations among owners
+- *(automation)* Move shared display vocabulary into the kits
+- *(desktop)* Route transfer flows through the shell
+- *(diagnostics)* Give diagnostics its own gpui-free folder
+- *(desktop)* Read runtime events in each screen that consumes them
+- *(chat)* Read bot presence in platform-neutral terms
+- *(audience)* Classify feed and ban events from raw envelopes
+- *(audience)* Take reply step and stream health from neutral seams
+- *(bus)* Move the event bus into its own crate
+- *(audience)* Move audience state into its own crate
+- *(lifecycle)* Move integration lifecycle into its own crate
+- *(engine)* Move donation option key and script input failure down
+- *(engine)* Extract the action engine into its own crate
+- *(i18n)* Give each message producer its own core catalog
+- *(engine)* Keep the storage and condition failure codes private
+- *(speech)* Move speech dispatch and speak steps into own crate
+- *(overlays)* Move overlay delivery into its own crate
+- *(steps)* Move the built-in step library into its own crate
+- *(steps)* Merge the step library errors into one crate error
+- *(runtime)* Cut module cycles in the engine and overlay delivery
+- *(workspace)* Name re-exported items from their owning crates
+- *(diagnostics)* Move diagnostics into its own gpui-free crate
+- *(ui)* Move the UI base into its own crate
+- *(ui)* Move binding capture into its own crate
+- *(ui)* Move integration presence into its own crate
+- *(ui)* Move the form kit into its own crate
+- *(server)* Move the server console into its own crate
+- *(ui)* Move the run kit into its own crate
+- *(automation)* Move scripts, globals and queues into a crate
+- *(scripting)* Move the script catalog into the engine
+- *(maintenance)* Move backup, restore and update into a crate
+- *(registry)* Own the branch chain keys beside the flow step kinds
+- *(engine)* Declare the HTTP local-egress setting in the engine
+- *(audio)* Move the TTS and soundboard screens into a crate
+- *(triggers)* Move triggers, hotkey and MIDI screens to own crate
+- *(tts-cloud)* Register cloud engines from their factories
+- *(actions)* Move the actions screen into its own crate
+- *(audience)* Move chat, home and event feed screens into a crate
+- *(overlays)* Move the overlay designer into its own crate
+- *(integrations)* Move the integration screens into a crate
+- *(settings)* Move the settings screen into its own crate
+- *(test-run)* Split the test run modal by responsibility
+- *(speak)* Move the voice gate owner into the speak queue
+- *(audience)* Resolve event relay owners through the catalog
+- *(audio)* Give the receiver one owner in the routing service
+- *(host)* Expose the host API from its crate root only
+- *(tts)* Replace SpeechText with a plain String
+- *(audio)* Keep the audio router internals crate-private
+- *(update)* Give the process exit codes one owner
+- *(chat)* [**breaking**] Forward the platform send outcome through the router
+- *(integrations)* [**breaking**] Declare notices, sign-in texts and accent
+- *(vtube)* Own connect, probe and approval failure text
+- *(integrations)* Read sign-in and detail notices from declaration
+- *(twitch)* Own the device-code sign-in port
+- *(chat)* [**breaking**] Drop the unread connected-bot payload field
+- *(sign-in)* [**breaking**] Open sign-in and hub failures through keyed ports
+- *(timer)* Count chat lines by the reported author class
+- *(integrations)* [**breaking**] Absorb donation setup into one setup contract
+- *(integrations)* Drop unused live setting conversion
+- *(overlay-delivery)* Drop test-only pending show count
+- *(overlay-editor)* Drop unused delivery failure test hook
+- *(audio-screens)* Drop unused filter failure test hook
+- *(server)* Drop test-only accessors and constructors
+- *(types)* Require sized values in live slot
+- *(discord)* Remove the duplicate test webhook quick action
+- *(midi)* Drop the device content section the detail never shows
+- *(hotkey)* Drop the hotkey content section the detail never shows
+- *(integrations)* Drop detail vocabulary nothing produces
+- *(integrations)* Let install seeds create their own client sinks
+- *(chat-send)* Drop acting-sender insert helper nothing calls
+- *(reconnect)* Drop redial phase query only tests used
+- *(bus)* Drop lane lookup only tests used
+- *(midi)* Drop output port getter only tests used
+- *(engine)* Drop sequential chain entry only tests used
+- *(audience)* Drop chat view helpers only tests used
+- *(ui)* Compile overlay and trigger test support only in tests
+- *(overlay)* Share content schema lookup with the actions screen
+- *(reconnect)* Drop write-only redial phase state
+- *(vtube)* Drop supervision task hooks only tests used
+- *(midi)* Drop test-only client constructor
+- *(bus)* Drop loss report getter the loss watch already serves
+- *(engine)* Drop test-support gated leaf executor and feature
+- *(vtube)* Drop test-only client constructors and probes
+- *(emotes)* Take refresh and retry cadence from the caller
+- *(update)* Run startup retries on the supervisor clock
+- *(soundboard)* Pass claim time into pad play claims
+- *(host)* Narrow audio routing and adapter visibility
+- *(integrations)* Give the enabled-connection tally one owner
+- *(hotkey)* Drop test-only client constructor
+- *(obs)* Drop test-only client constructor and reconnect probe
+- *(kick)* Drop test-only viewer source constructor
+- *(twitch)* Drop test-only bundle constructor
+- *(twitch)* Drop test-only tier and chat session watches
+- *(twitch)* Drop test-only credential store and seed via repo
+
+### 🛠️ Build
+- *(deps)* Bump windows from 0.62.2 to 0.101.0 (#213)
+- *(deps)* Bump http from 1.5.0 to 1.6.0 (#214)
+- *(deps)* Bump sha2 from 0.11.1 to 0.11.3 (#215)
+- *(deps)* Bump sysinfo from 0.40.4 to 0.40.5 (#216)
+- *(deps)* Bump bytes from 1.12.1 to 1.12.2 (#217)
+- *(deps)* Bump taiki-e/install-action from 2.90.11 to 2.91.4 (#219)
+- *(deps)* Bump parse5 (#223)
+- *(profile)* Build dev profiles without debug info or incremental state
+- *(deps)* Update locked crates to their latest compatible releases
+- *(deps)* Resolve the lockfile against the committed manifest
+- *(ui)* Take gpui 0.3.0 from crates.io on Rust 1.100.1 (closes #224)
+- *(deps)* Move to jiff 1 and bump tokio, rhai, global-hotkey, zbus
+- *(toolchain)* Require Rust 1.100 to match the pinned toolchain
+- *(deps)* Sync the emulator lockfile with forge-registry
+- *(deps)* Bump actions-rust-lang/setup-rust-toolchain (#247)
+- *(deps)* Bump taiki-e/install-action from 2.91.4 to 2.91.5 (#246)
+- *(deps)* Scope test-only and macOS-only dependencies
+- *(deps)* Keep conformance test-only dependencies out of its library
+- *(desktop)* Allow the macOS linker note on oversized unwind tables
+- Inline trivial generics in dev builds to fit macOS unwind tables
+- *(test)* Run tests under nextest with a 60-second limit per test
+- *(deps)* Drop unused dev-dependencies from platform crates
+- *(tts)* Drop cloud provider feature gates every build enables
+- *(deps)* Drop unused dev-dependencies from storage and server
+- *(test)* Give cold-cache Windows builds room to finish
+- *(deps)* Drop the time dependency vtube no longer uses
+- *(deps)* Sync the emulator lockfile with the vtube dependency drop
+- Return dev builds to opt-level 0 and allow the macOS linker note
+- *(cache)* Give lint its own cache key apart from the test builds
+- *(cache)* Fill test caches from a separate non-cancelled workflow
+- *(manual)* Run tests through nextest and keep the build timings
+- *(audit)* Keep one advisory database cache instead of one per run
+- *(cache)* Key build caches on the workspace build profile
+- *(conformance)* Name the runtime only for the conformance tests
+- *(runtime)* Keep audience state as a test-only dependency
+- *(deps)* Ban tier-crossing dependencies on UI-tier crates
+- *(desktop)* Drop the unused step library dependency
+- *(maintenance)* Enable the diagnostics test fixtures for its tests
+- *(speech)* Enable the registry test fixtures for step tests
+- *(deps)* Keep the step library out of every UI crate
+- *(emulator)* Keep the emulator dev build lean like the workspace
+- *(lint)* Run clippy on every OS and deny warnings in release builds
+- *(release)* Remap absolute build paths in release binaries
+- *(audit)* Ignore the zbus 5 advisory pinned by the gpui linux stack
+- *(layering)* Ban integration clients from the integrations UI
+- *(layering)* Drop soundboard from storage backend wrappers
+- *(test)* Finish every platform test job when one fails
+- *(release)* Strip toolchain source paths from built binaries
+
+### 🧪 Testing
+- *(kick)* Cover the realtime chat settings source and rejection loop
+- *(emulator)* Serve the Kick realtime connection endpoint
+- *(net)* Expect a non-ASCII byte to make a header value invalid
+- *(ui)* Follow the gpui 0.3 keymap API and cover recorded chords
+- *(donations)* Expect a non-ASCII token to be rejected as malformed
+- *(backup)* Wait for the staging discard to finish before dropping the runtime
+- *(auth)* Cover OAuth callbacks that must not end the wait
+- *(twitch)* Cover EventSub keepalive range and reconnect URL trust
+- *(server)* Follow token-gated reads by default
+- *(auth)* Cover https-only device-code sign-in links
+- *(transfer)* Cover what a setup import discloses it runs
+- *(chat)* Cover send attempt and failure events on direct sends
+- *(net)* Cover redirect refusals into local hosts and plain HTTP
+- *(actions)* Cover encoding of chat values in HTTP bodies and URLs
+- *(discord)* Cover files-folder sandbox and default-off pings
+- *(actions)* Cover the shared files-folder sandbox
+- *(transfer)* Cover sensitive steps flagged in pack review
+- *(backup)* Cover the restore staging sweep
+- *(storage)* Cover owner-only data folder, database and logs
+- *(tts)* Cover the Piper speaker count limit
+- *(audio)* Cover clip length cap and local-only clip sources
+- *(chat)* Match echoes across Kick emote markup
+- *(chat)* Cover delivery classes, sent message ids and send order
+- *(storage)* Read file modes without panicking helpers
+- *(chat)* Cover Forge echo verdicts, grace and permission demotion
+- *(chat)* Cover pre-send failures as not delivered on Kick and YouTube
+- *(chat)* Cover send stages from queue to in-flight to settle
+- *(soundboard)* Use drive-letter clip fixtures on Windows
+- *(sandbox)* Isolate file sandbox fixtures per test
+- *(sandbox)* Derive fixture paths from the temp dir on every platform
+- *(tts)* Drop SSML input path coverage
+- *(update)* Cover download progress readout and toast refresh
+- *(tts)* Cover replay readiness and voice catalog refresh settling
+- *(triggers)* Drop checks of the removed actor declarations
+- *(storage)* Drop coverage of the removed greeting flag and globals stats
+- *(runtime)* Build engines through their single constructors
+- *(platform)* Build platforms through their single constructors
+- *(integrations)* Build clients through their single constructors
+- *(storage)* Use the shared fakes and single backend constructor
+- *(youtube)* Drive chat tests through the supervised receive path
+- *(emulator)* Drop dead fake accessors and build tests as one binary
+- *(soundboard)* Build clip fixtures from a platform-neutral path
+- *(cleanup)* Follow the removed fields and variants
+- *(tts)* Wait for voice listings to begin before asserting refresh
+- *(storage)* Drive repos through their production batch methods
+- *(desktop)* Settle only once the blocking pool and ui go idle
+- *(runtime)* Follow the error split to its owning domains
+- *(desktop)* Follow the platform base split to its new paths
+- *(runtime)* Follow delivery classification to the event bus
+- *(events)* Build events with the severity field
+- *(runtime)* Follow the event-name key and datetime input moves
+- *(desktop)* Follow the vocabulary moves into shared
+- *(runtime)* Import the task group from the event flow tier
+- *(events)* Cover severity through storage, replay and history
+- *(desktop)* Convert failures through their owning presenters
+- *(runtime)* Follow the services redistribution
+- *(settings)* Build the settings roster from the shell
+- *(runtime)* Follow the overlay-send step into overlay delivery
+- *(runtime)* Follow the core message catalog split
+- *(desktop)* Follow the cross-screen kits into their folders
+- *(runtime)* Follow the tunables and settings split
+- *(triggers)* Pin the runtime cooldown capacity in trigger evaluation
+- *(runtime)* Keep the task group test next to its type
+- *(automation)* Follow the display vocabulary into the kits
+- *(desktop)* Follow the transfer flows routed through the shell
+- *(events)* Pin role conflicts and restriction envelope reads
+- *(twitch)* Pin ban restriction terms, roles and fallback severity
+- *(youtube)* Pin ban restriction terms and trigger roles
+- *(kick)* Pin ban restriction terms and trigger roles
+- *(diagnostics)* Follow diagnostics into its own folder
+- *(desktop)* Follow runtime events into the screens that read them
+- *(chat)* Build bot presence from its platform-neutral entity
+- *(desktop)* Guard runtime event reads in the screens that own them
+- *(audience)* Compile the audience tests against raw envelopes
+- *(kick)* Expect an unknown term on every ban
+- *(youtube)* Expect an unknown term on every ban
+- *(audience)* Classify feed and ban events through the catalog
+- *(audience)* Build home stats from stream health readings
+- *(audience)* Cover reply step, sender fallback and stream health
+- *(bus)* Run the event bus tests from the bus crate
+- *(audience)* Run the audience state tests from its own crate
+- *(youtube)* Keep poller tests within the call budget on slow runners
+- *(net)* Use a never-listening port for refused connections
+- *(discord)* Use a never-listening port for refused connections
+- *(obs)* Use a never-listening port for refused connections
+- *(vtube)* Use a never-listening port for refused connections
+- *(host)* Use a never-listening port for refused connections
+- *(youtube)* Use a never-listening port for refused connections
+- *(script)* Use a never-listening port for refused connections
+- *(server)* Stop the refusal server on a non-ephemeral port
+- *(lifecycle)* Run the lifecycle tests from its own crate
+- *(youtube)* Pin broadcast-aware pauses and local limiter refusals
+- *(engine)* Read the moved donation key and script input failure
+- *(youtube)* Keep local limiter refusals out of streaks and health
+- *(engine)* Run engine tests on contract doubles, not step runners
+- *(engine)* Run the engine tests from its own crate
+- *(i18n)* Compile catalog tests against per-producer core catalogs
+- *(i18n)* Report shared-code and shared-namespace catalog conflicts
+- *(i18n)* Check each core message producer against its own catalog
+- *(test-support)* Share catalog coverage helpers, not path includes
+- *(speech)* Run the speech dispatch tests from its own crate
+- *(overlays)* Run the overlay delivery tests from its own crate
+- *(steps)* Run the step library tests from its own crate
+- *(steps)* Name the merged step library error
+- *(test-support)* Share step fixtures, outcome readers and fixed clock
+- *(steps)* Run engine-and-step integration tests from the step crate
+- *(engine)* Run engine-only integration tests from the engine crate
+- *(storage)* Run the archive run-revision test from the storage crate
+- *(audience)* Run the first-chat ledger test from its own crate
+- *(workspace)* Import re-exported items from their owning crates
+- *(diagnostics)* Run the diagnostics tests from its own crate
+- *(diagnostics)* Use real crash hook frames in the sample backtrace
+- *(ui)* Run the UI base tests from its own crate
+- *(ui)* Run the binding capture tests from its own crate
+- *(ui)* Run the integration presence tests from its own crate
+- *(ui)* Give each shared test helper a single home
+- *(ui)* Run the form kit tests from its own crate
+- *(server)* Run the server console tests from its own crate
+- *(ui)* Run the run kit tests from its own crate
+- *(automation)* Run scripts, globals and queues tests in their crate
+- *(scripting)* Run the script catalog tests from the engine
+- *(maintenance)* Run the maintenance tests from its own crate
+- *(scripting)* Cover what a script run outside any action can reach
+- *(scripting)* Move the script globals tests next to their crates
+- *(actions)* Check overlay order without the step library
+- *(audio)* Run the TTS and soundboard screen tests from their crate
+- *(triggers)* Run the triggers, hotkey and MIDI tests from their crate
+- *(actions)* Run the actions screen tests from its own crate
+- *(audience)* Run the chat, home and event feed tests from their crate
+- *(overlays)* Run the overlay designer tests from its own crate
+- *(forms)* Reuse the shared runtime settle and toast helpers
+- *(maintenance)* Name the import test after the dropped transfer port
+- *(integrations)* Run the integration screen tests from their crate
+- *(settings)* Run the settings screen tests from its own crate
+- *(test-run)* Import what the split modal tests now name
+- *(server)* Stop restart tests from rebinding a freed port
+- *(emulator)* Prove the fake twitch shutdown by its released state
+- *(audio)* Follow the receiver tests into the routing service
+- *(host)* Reach the host through its root and test support
+- *(host)* Hand speak and audio-router doubles to UI tests as values
+- *(triggers)* Run the trigger roster and combo tests from their crates
+- *(tts)* Build synthesis requests from plain strings
+- *(chat)* Cover send outcome classes and their event transcription
+- *(kick)* Answer chat sends with an explicit sent flag
+- *(youtube)* Follow the send failure into its outcome
+- *(kick)* Cover chat send outcome classes and step parity
+- *(youtube)* Cover chat send outcome classes and step parity
+- *(twitch)* Stage scripted helix failures like the real transport
+- *(update)* Name the shared exit codes instead of copies
+- *(twitch)* Cover chat send outcome classes and step parity
+- *(storage)* Run the sqlite integration tests as one binary
+- *(overlay)* Run the overlay integration tests as one binary
+- *(speak)* Run the speak queue integration tests as one binary
+- *(net)* Run the gateway integration tests as one binary
+- *(registry)* Run the integration tests as one binary
+- *(transfer)* Run the integration tests as one binary
+- *(chat)* Read send failures through the outcome
+- *(runtime)* Run the integration tests as one binary
+- *(chat)* Follow the composer delivery result into three states
+- *(steps)* Run the integration tests as one binary
+- *(chat)* Pin the send delivery class from platform to bus
+- *(conformance)* Run the integration tests as one binary
+- *(chat)* Pin send notices and feed tags to the delivery class
+- *(integrations)* Read the kick notice from the declaration
+- *(integrations)* Pin sign-in and legal texts each integration shows
+- *(chat)* Build chat lines and send attempts with the new facts
+- *(discord)* List the duplicate webhook name text
+- *(obs)* List the new connect failure texts
+- *(vtube)* Read failures through the owned failure text
+- *(integrations)* Pin notice surfaces, webhook dupes and connect texts
+- *(twitch)* Expect the author class on the published chat line
+- *(youtube)* Skip receive health facts when reading chat lines
+- *(kick)* Pass the streamer account to chat and skip health facts
+- *(twitch)* List the sign-in failure texts
+- *(youtube)* List the sign-in and consent texts
+- *(chat)* Pin author class, mirrored lines and receive health
+- *(kick)* List the sign-in texts
+- *(integrations)* Read notices by kind, drop consent module tests
+- *(kick)* Pin chat author class, receive health and the pong watchdog
+- *(platforms)* Pin sign-in texts, notices and bot failure texts
+- *(chat)* Feed send requests and evaluators the echo model inputs
+- *(sign-in)* Read the poll cadence from platform core
+- *(integrations)* Pin device sign-in and hub connect failure as shown
+- *(twitch)* Drop the connected-bot flag test
+- *(chat)* Pin own-echo verdicts by account, send state and health
+- *(sign-in)* Build sign-in views and the hub from keyed ports
+- *(timer)* Post chat lines with their author class
+- *(sign-in)* Pin device-code port storing, cancel and boot keys
+- *(donations)* Drive setup through the setup contract
+- *(obs)* Open the OBS detail over setup ports
+- *(integrations)* Cover setup steps, persisted interval and port lookup
+- *(update)* Group tests by behaviour and parameterize cases
+- *(diagnostics)* Group tests by unit and table-drive input cases
+- *(awake)* Group tests by behaviour and drop handle duplicates
+- *(durable)* Split atomic and private-path tests by scenario
+- *(paths)* Table-drive folder layout and fold per-OS suffix tests
+- *(maintenance)* Group tests by behaviour and parameterize cases
+- *(settings)* Group tests by behaviour and parameterize cases
+- *(update)* Split leftover machine install cases into own tests
+- *(obs)* Cover OBS setup draft parsing, persistence and commit
+- *(transfer)* Group tests by behaviour and parameterize cases
+- *(storage)* Table-drive setting admission refusal reasons
+- *(desktop)* Drop setup import cases now owned by transfer
+- *(conformance)* Drop disabled-step review case owned by transfer
+- *(speak-queue)* Group tests by behaviour and table-drive cases
+- *(audio-screens)* Group tests by behaviour and parameterize cases
+- *(soundboard)* Group tests by behaviour and parameterize cases
+- *(audio)* Group tests by behaviour and parameterize cases
+- *(tts-cloud)* Move shared retry and cool-down checks to their owners
+- *(tts-core)* Group engine and registry tests by behaviour with rstest
+- *(tts-pipeline)* Group tests by behaviour and parameterize cases
+- *(speech-types)* Parameterize cases and test voice ref parsing
+- *(speech-dispatch)* Group step tests by runner and drop duplicates
+- *(tts-espeak)* Group tests by behaviour and parameterize cases
+- *(tts-piper)* Group tests by behaviour and drop duplicate cases
+- *(tts-sapi)* Group tests by behaviour and parameterize cases
+- *(tts-avspeech)* Group tests by behaviour and parameterize cases
+- *(vtube)* Cover connection setup validation, approval and cancel
+- *(integrations)* Drive VTube connect form through scripted setup
+- *(obs)* Pin client install when saved credential read-back fails
+- *(integrations)* Build setup declarations from the contract default
+- *(tts)* Check engine roster mapping with stub engine factories
+- *(overlays)* Cover each overlay delivery failure message in owner
+- *(desktop)* Drop cross-crate failure cases and roster-only deps
+- *(host)* Drop step-crate dev dependency from boot smoke test
+- *(settings)* Drop unused dev dependencies
+- *(integrations)* Catalogue the setup guide messages of OBS and VTube
+- *(donations)* Pin localized setup subtitle, poll hint and jar texts
+- *(storage)* Group storage tests by behaviour and parameterize cases
+- *(storage)* Group sqlite tests by behaviour and drop module suffix
+- *(conformance)* Drop repo cases now owned by sqlite storage tests
+- *(maintenance)* Drop backup key portability case owned by settings
+- *(storage)* Group migration tests by behaviour and drop module suffix
+- *(types)* Group tests by behaviour and parameterize cases
+- *(registry)* Group tests by behaviour and own event variable reads
+- *(events)* Split multi-scenario event tests into named rstest cases
+- *(bus)* Split bus tests by behaviour and drop owner-crate duplicates
+- *(platform)* Group shared contract tests and own retry loop cases
+- *(script)* Regroup script tests by behaviour and drop duplicates
+- *(obs)* Drop arg stack and reconnect cases owned by core crates
+- *(vtube)* Drop arg stack and reconnect cases owned by core crates
+- *(engine)* Drop donation money sample case owned by registry
+- *(steps)* Drop backslash sandbox case owned by registry
+- *(youtube)* Drop token refresh cases owned by shared single flight
+- *(kick)* Drop token refresh cases owned by shared single flight
+- *(monobank)* Drop poller retirement case owned by shared poll
+- *(donatello)* Move poll loop cases to shared donation poll
+- *(integrations)* Cover the shared setup page and its detail wiring
+- *(integrations)* Cover rejected field mark and toggle fallback
+- *(events)* Run donation origin cases that rstest silently dropped
+- *(integrations)* Build collection fixtures with new contract fields
+- *(discord)* Catalogue the webhook collection messages
+- *(i18n)* Cover plain text lookup in message catalogs
+- *(discord)* Cover webhook collection and test post language
+- *(overlays)* Rename, table and dedupe the overlay kind tests
+- *(overlay-editor)* Regroup designer tests by behaviour and drop dups
+- *(overlay-delivery)* Own show delivery tests from the runtime suite
+- *(console)* Split server console tests into one scenario each
+- *(server)* Regroup suites by behaviour and drop layered duplicates
+- *(discord)* Cover unreadable webhook listing and transport failure
+- *(discord)* Cover unbound status, binding badge and quick actions
+- *(components)* Drop locale case for removed discord message
+- *(app)* Drop deleted discord failure case from failure texts
+- *(integrations)* Cover collection secrets, operations and links
+- *(twitch)* Catalogue the bot fallback message
+- *(integrations)* Cover account roles signal change notification
+- *(twitch)* Cover bot account roles port, snapshot and sign-in
+- *(host)* Check account role ports are keyed at boot
+- *(twitch)* Cover streamer changes in bot roles and port login tests
+- *(integrations)* Add scripted account roles and device sign-in fakes
+- *(integrations)* Cover the generic account roles view
+- *(chat)* Drive the bot sender switch from account roles
+- *(integrations)* Cover role buttons with uneven operation counts
+- *(chat)* Cover the shared bot sender choice and its platform
+- *(midi)* Drop tests of the removed device content section
+- *(hotkey)* Drop tests of the removed recent triggers list
+- *(integrations)* Show settings header action only with a setup page
+- *(integrations)* Expect vtube recovery to open its settings
+- *(obs)* Catalogue the setup forget messages
+- *(integrations)* Cover offline Connect action and recovery hints
+- *(obs)* Cover forgetting the saved password
+- *(vtube)* Cover forgetting the plugin token
+- *(integrations)* Cover forgetting stored setup secrets
+- *(vtube)* Expect a rejected token to keep the saved endpoint
+- *(platforms)* Script fresh codes, links and texts in device sign-in
+- *(integrations)* Drive device sign-in screen through scripted fakes
+- *(twitch)* Pin poll cadence to advertised device interval
+- *(integrations)* Cover retired clients on the integration detail
+- *(integrations)* Activate detail header actions from the keyboard
+- *(donatello)* Regroup donation tests into behaviour modules
+- *(monobank)* Regroup donation tests into behaviour modules
+- *(discord)* Regroup webhook tests into behaviour modules
+- *(midi)* Regroup tests by behaviour with rstest, drop duplicates
+- *(hotkey)* Regroup unit tests by behaviour, drop duplicates
+- *(hotkey)* Regroup integration tests by behaviour with rstest cases
+- *(emulator)* Expect a revoked vtube token to keep the saved endpoint
+- *(vtube)* Regroup tests into behaviour modules and case tables
+- *(kick)* Regroup tests by behaviour with rstest, drop duplicates
+- *(youtube)* Regroup tests by behaviour with named rstest cases
+- *(obs)* Regroup unit tests into behaviour modules and rstest tables
+- *(obs)* Regroup integration tests into behaviour modules
+- *(net)* Regroup tests by behaviour with named rstest cases
+- *(kick)* Drop gateway redaction and wait checks from channel lookup
+- *(youtube)* Drop gateway cooldown re-checks from live poll tests
+- *(update)* Drop gateway redaction, idle and cooldown re-tests
+- *(emulator)* Regroup harness unit tests by behaviour with rstest
+- *(emulator)* Regroup fake service and scenario tests by behaviour
+- *(twitch)* Regroup tests, share runner and trigger tables
+- *(host)* Regroup tests by behaviour with named rstest cases
+- *(runtime)* Regroup tests by behaviour, drop engine and overlay dups
+- *(desktop)* Group tests by behaviour with rstest, drop duplicates
+- *(form-kit)* Regroup tests by behaviour with rstest, adopt clip tests
+- *(audio-screens)* Drop clip message and sort tests owned by form-kit
+- *(shortcuts)* Regroup binding capture tests, drop duplicates
+- *(ui-base)* Regroup tests by behaviour with rstest, drop duplicates
+- *(components)* Regroup tests by behaviour, drop duplicates
+- *(steps)* Regroup step tests by behaviour, drop registry dups
+- *(runtime)* Move step tests into steps, keep two wiring checks
+- *(audience)* Regroup audience state tests by behaviour with rstest
+- *(audience)* Regroup screen tests by behaviour with rstest cases
+- *(emotes)* Regroup emote tests by behaviour, drop duplicate cdn check
+- *(lifecycle)* Regroup lifecycle tests by behaviour with rstest cases
+- *(integrations)* Regroup presence tests by behaviour with rstest
+- *(integrations)* Regroup screen tests by behaviour with rstest cases
+- *(engine)* Regroup tests by behaviour, move runtime gate tests in
+- *(runtime)* Drop tests moved to engine
+- *(actions)* Regroup tests by behaviour with rstest, drop duplicates
+- *(triggers)* Regroup tests by behaviour with rstest, drop picker dups
+- *(run-kit)* Regroup tests by behaviour with rstest cases
+- *(automation-data)* Regroup tests by behaviour, drop store dups
+- *(ui-base)* Gate server-decorated titlebar tests to linux as a module
+- *(auth)* Abort cancelled refresh caller mid-rotation
+- *(config-fields)* Cover multibyte text one over length bound
+- *(events)* Pin platform channel capacity against raid-sized burst
+- *(catalog-coverage)* Test uncatalogued codes in their owner crate
+- *(chat-send)* Cover transport failure as unconfirmed
+- *(triggers)* Check legacy variable twins once across platforms
+- *(bus)* Cover event stamps and abandon totals across writers
+- *(audience)* Drop stamp and abandon tests owned by bus
+- *(ids)* Cover event id deserialize from string
+- *(viewer-steps)* Cover per-platform viewer step config and identity
+- *(twitch)* Own sender-fallback decode rejects, drop moved copies
+- *(youtube)* Pin stored trigger kind ids, drop moved copies
+- *(kick)* Drop chat send and legacy variable copies owned elsewhere
+- *(vtube)* Move not-connected request check next to client
+- *(run-kit)* Cover action picker loading, sorting and failure
+- *(triggers)* Drop tests moved to picker, form-kit and actions
+- *(form-kit)* Cover keywords, duration optionals, unknown-unit bound
+- *(actions)* Cover step icons, drop form-kit owned modal tests
+- *(overlay)* Cover send field order per overlay kind
+- *(overlay-delivery)* Own overlay service, wiring and send step tests
+- *(engine)* Own concurrency, run recording and action.done tests
+- *(steps)* Drop tests moved to engine, move variant parsing test
+- *(bus)* Cover event log bridge shutdown and relay lag counting
+- *(audience)* Cover live viewer and stream live shutdown
+- *(notifications)* Cover policy shutdown
+- *(integrations)* Drop relay lag test moved to bus
+- *(runtime)* Drop overlay and task tests moved to owner crates
+- *(ui-base)* Own settle, failure conversion, date-names tests
+- *(run-kit)* Cover engine failure presentation
+- *(maintenance)* Cover update and transfer failure wording
+- *(audio-screens)* Cover audio, speech, tts failure presentation
+- *(server-console)* Cover server failure wording and token hiding
+- *(server)* Pin overlay token out of error display
+- *(overlay-designer)* Pin overlay error cause in log
+- *(triggers)* Cover hotkey failure hiding backend detail
+- *(automation-data)* Cover script failure detail
+- *(components)* Check region clock weekday names resolve
+- *(actions)* Cover step count plural copy
+- *(event-feed)* Cover step count plural copy
+- *(settings)* Cover row disclosure by stored class
+- *(desktop)* Drop moved tests, tar/ulid and dead test-support deps
+- *(reconnect)* Wait on session hooks instead of redial phase
+- *(vtube)* Wait on connection state instead of redial phase
+- *(bus)* Observe declared lanes through critical delivery order
+- *(midi)* Drop output port getter test
+- *(engine)* Drive chains through root scope in tests
+- *(steps)* Run chains through the root scope child chain
+- *(audience)* Drive viewer directory and composer via real paths
+- *(overlay)* Cover content schema lookup by identity
+- *(midi)* Build clients through the production start path
+- *(vtube)* Supervise guard tests with a real client supervisor
+- *(steps)* Gate chat send through a test-local executor
+- *(bus)* Read consumer loss through the loss watch
+- *(vtube)* Build test clients through the real connect path
+- *(integrations)* Cover detail breadcrumb naming and hub navigation
+- *(update)* Pin configured gateway timings on every update call
+- *(globals)* Assert outcomes instead of waiting on them
+- *(chat-history)* Count stuck writer rows in bus abandon total
+- *(youtube)* Wake quota-reset tests by releasing the latch
+- *(emotes)* Drive refresh tests with short cadence on real clock
+- *(update)* Run startup retries on virtual clock
+- *(soundboard)* Pass claim time explicitly in pad-claim tests
+- *(twitch)* Drop yield-pump shield seed negative test
+- *(overlay-delivery)* Merge integration tests into one binary
+- *(engine)* Merge integration tests into one binary
+- *(integrations)* Cover enabled-connection tally rule
+- *(home)* Keep only stats-to-tally wiring check
+- *(hotkey)* Build clients through supervised start
+- *(obs)* Drive tests through real connect and observed state
+- *(kick)* Feed bundle tests from real poller
+- *(twitch)* Run bundle tests over live platform and helix fake
+- *(bus)* Pin rehearsal marks, loss totals and batch linger cap
+- *(engine)* Pin step telemetry, running action and echo windows
+- *(net)* Pin throttle waits, verbatim bodies and refusal cause
+- *(platform)* Pin refresh buffer and reconnect switch state
+- *(registry)* Pin deferred range check and note encodings
+- *(maintenance)* Compare supervisor success with its exit code
+- *(emulator)* Wait on twitch status revisions instead of watches
+- *(shell)* Pin detail rebuild on retirement and unavailable stillness
+- *(twitch)* Store fixture credentials through the credentials repo
+- *(emulator)* Seed twitch credentials through the credentials repo
+- *(types)* Cover predicates, accessors and json edge cases
+- *(trigger)* Pin command trace with only command target enabled
+
 ## [0.7.9] - 2026-12-03
 ### ⚠️ BREAKING CHANGES
 - **overlays**: custom overlay pages no longer find content keys in the config object at load
@@ -55,6 +792,7 @@ All notable changes to this project will be documented in this file.
 
 ### 📚 Documentation
 - *(overlays)* Explain sample content and running the linked action
+- *(release)* Release v0.7.9
 
 ### 🚀 Features
 - *(youtube)* Show Google error message and reason in step failures

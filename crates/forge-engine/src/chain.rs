@@ -561,6 +561,7 @@ mod tests {
         cancel_on_run: Option<CancelSignal>,
         runs: Arc<AtomicUsize>,
         spec: Option<ConfigSpec>,
+        seen_running: Arc<Mutex<Vec<Option<RunningAction>>>>,
     }
 
     fn scripted(id: &str, outcome: SubActionOutcome) -> ScriptedRunner {
@@ -572,6 +573,7 @@ mod tests {
             cancel_on_run: None,
             runs: Arc::new(AtomicUsize::new(0)),
             spec: None,
+            seen_running: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -608,6 +610,10 @@ mod tests {
         ) -> (SubActionTelemetry, Option<ArgStack>) {
             self.runs.fetch_add(1, Ordering::Relaxed);
             self.observed.lock().unwrap().push(ctx.arg_stack.snapshot());
+            self.seen_running
+                .lock()
+                .unwrap()
+                .push(ctx.executor.running_action());
             if let Some(c) = &self.cancel_on_run {
                 c.cancel();
             }
@@ -1924,6 +1930,129 @@ mod tests {
                 *probe.chat_available.lock().unwrap(),
                 vec![Some(any_chat_enabled)]
             );
+        }
+    }
+
+    mod step_telemetry {
+        use super::*;
+        use forge_registry::{CodeKind, CodeLanguage, FormField};
+
+        struct CodeAndTextRunner;
+
+        impl StepCatalogEntry for CodeAndTextRunner {
+            fn category(&self) -> SubActionCategory {
+                SubActionCategory::Util
+            }
+            fn label(&self) -> &str {
+                ""
+            }
+            fn summary(&self) -> &str {
+                ""
+            }
+            fn search_text(&self) -> &str {
+                ""
+            }
+            fn icon_name(&self) -> &str {
+                ""
+            }
+        }
+
+        #[async_trait]
+        impl SubActionRunner for CodeAndTextRunner {
+            fn id(&self) -> &str {
+                "s.code_and_text"
+            }
+            fn config_fields(&self) -> Vec<FormField> {
+                vec![
+                    FormField::Code {
+                        key: "code",
+                        label: "",
+                        language: CodeLanguage::Rhai,
+                        kind: CodeKind::Script,
+                    },
+                    FormField::Text {
+                        key: "message",
+                        label: "",
+                        placeholder: "",
+                    },
+                ]
+            }
+            async fn execute(
+                &self,
+                _config: &SubActionConfig,
+                _ctx: &RunContext<'_>,
+            ) -> (SubActionTelemetry, Option<ArgStack>) {
+                unreachable!("capture reads the declaration only")
+            }
+        }
+
+        fn args_in(message: &str, scope: &ArgStack) -> BTreeMap<String, String> {
+            let reg = registry(vec![Box::new(CodeAndTextRunner)]);
+            let mut configured = step("s.code_and_text");
+            configured.config = BTreeMap::from([
+                ("code".to_owned(), Variant::String("secret()".to_owned())),
+                ("message".to_owned(), Variant::String(message.to_owned())),
+            ]);
+            capture_args_in(&reg, &configured, scope)
+        }
+
+        #[test]
+        fn args_in_hides_code_field() {
+            let captured = args_in("hi", &ArgStack::new());
+
+            assert!(!captured.contains_key("code"));
+        }
+
+        #[test]
+        fn args_in_previews_text_interpolated_against_scope() {
+            let scope = ArgStack::new().set("user".to_owned(), Variant::String("bob".to_owned()));
+
+            let captured = args_in("hi %user%", &scope);
+
+            assert_eq!(
+                captured,
+                BTreeMap::from([("message".to_owned(), "\"hi bob\"".to_owned())])
+            );
+        }
+
+        #[test]
+        fn produced_lists_only_bindings_step_changed() {
+            let before = ArgStack::new().set("kept".to_owned(), Variant::Int(1));
+            let after = before.clone().set("added".to_owned(), Variant::Int(2));
+
+            let produced = capture_produced(&before, &after);
+
+            assert_eq!(
+                produced,
+                BTreeMap::from([("added".to_owned(), "2".to_owned())])
+            );
+        }
+    }
+
+    mod running_action {
+        use super::*;
+
+        #[tokio::test]
+        async fn step_sees_action_it_runs_in() {
+            let runner = scripted("s.seen", SubActionOutcome::Success);
+            let seen = Arc::clone(&runner.seen_running);
+            let eng = engine(registry(vec![Box::new(runner)]), 8);
+            let running = RunningAction {
+                action_id: forge_types::ActionId::new(),
+                start_event_id: EventId::new(),
+                trigger_event_id: EventId::new(),
+                rehearsal: None,
+            };
+
+            eng.run_action(
+                running,
+                &[step("s.seen")],
+                &ArgStack::new(),
+                &CancelSignal::new(),
+            )
+            .await;
+
+            assert_eq!(*seen.lock().unwrap(), vec![Some(running)]);
         }
     }
 }

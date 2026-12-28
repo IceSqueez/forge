@@ -223,6 +223,70 @@ fn early_echo_retires_send_when_outcome_names_it() {
 }
 
 #[test]
+fn early_echo_id_is_kept_until_send_call_ceiling() {
+    let mut rig = Rig::warm();
+    let send = rig.automation(WARM, Some(SenderRole::Streamer), LINE);
+    rig.line(WARM, AuthorAccount::Streamer, "m-1", LINE);
+    rig.delivered(WARM + super::SEND_CALL_CEILING, send, Some("m-1"), LINE);
+
+    assert_eq!(
+        rig.streamer_line(WARM + super::SEND_CALL_CEILING + TICK, "unrelated"),
+        LineVerdict::Genuine
+    );
+}
+
+#[test]
+fn early_echoes_of_two_open_sends_retire_both() {
+    let mut rig = Rig::warm();
+    let first = rig.automation(WARM, Some(SenderRole::Streamer), LINE);
+    let second = rig.automation(WARM, Some(SenderRole::Streamer), LINE);
+    rig.line(WARM + TICK, AuthorAccount::Streamer, "m-1", LINE);
+    rig.line(WARM + TICK, AuthorAccount::Streamer, "m-2", LINE);
+    rig.delivered(WARM + TICK * 2, first, Some("m-1"), LINE);
+    rig.delivered(WARM + TICK * 2, second, Some("m-2"), LINE);
+
+    assert_eq!(
+        rig.streamer_line(WARM + TICK * 3, LINE),
+        LineVerdict::Genuine
+    );
+}
+
+#[test]
+fn mirrored_line_during_dispatch_is_no_early_echo() {
+    let mut rig = Rig::warm();
+    let send = rig.automation(WARM, Some(SenderRole::Streamer), LINE);
+    rig.observe(
+        PLATFORM,
+        WARM + TICK,
+        AuthorAccount::Streamer,
+        "m-1",
+        true,
+        LINE,
+    );
+    rig.delivered(WARM + TICK * 2, send, Some("m-1"), LINE);
+
+    assert_eq!(
+        rig.line(WARM + TICK * 3, AuthorAccount::Streamer, "m-1", "edited"),
+        LineVerdict::ForgeLine
+    );
+}
+
+#[test]
+fn line_seen_while_only_settled_send_is_open_is_no_early_echo() {
+    let mut rig = Rig::warm();
+    let settled = rig.automation(WARM, Some(SenderRole::Streamer), LINE);
+    rig.delivered(WARM, settled, None, LINE);
+    rig.line(WARM + TICK, AuthorAccount::Streamer, "m-2", "other");
+    let later = rig.automation(WARM + TICK * 2, Some(SenderRole::Streamer), "later");
+    rig.delivered(WARM + TICK * 3, later, Some("m-2"), "later");
+
+    assert_eq!(
+        rig.line(WARM + TICK * 4, AuthorAccount::Streamer, "m-2", "edited"),
+        LineVerdict::ForgeLine
+    );
+}
+
+#[test]
 fn early_echo_id_is_forgotten_after_send_call_ceiling() {
     let mut rig = Rig::warm();
     let send = rig.automation(WARM, Some(SenderRole::Streamer), LINE);

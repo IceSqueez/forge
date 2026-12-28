@@ -221,6 +221,11 @@ mod tests {
         #[case::int_unequal("5 == 6", false)]
         #[case::int_less("3 < 5", true)]
         #[case::int_not_less("5 < 3", false)]
+        #[case::int_not_less_than_itself("5 < 5", false)]
+        #[case::int_greater("5 > 3", true)]
+        #[case::int_not_greater_than_itself("5 > 5", false)]
+        #[case::int_greater_equal("6 >= 5", true)]
+        #[case::wide_operands_unequal("100 == 10100", false)]
         #[case::int_less_equal("5 <= 5", true)]
         #[case::int_not_greater_equal("5 >= 6", false)]
         #[case::int_not_unequal("7 != 7", false)]
@@ -251,6 +256,7 @@ mod tests {
         #[case::arithmetic("1 + 1 == 2", true)]
         #[case::statement("let n = 10; n > 3", true)]
         #[case::escaped_quote(r#""a\"b" == "a\"b""#, true)]
+        #[case::distinct_escapes_of_same_char(r#""\t" == "\u0009""#, true)]
         #[tokio::test]
         async fn agrees_with_full_evaluation(#[case] expr: &str, #[case] expected: bool) {
             assert_eq!(gate_and_full_verdicts(expr).await, (expected, expected));
@@ -286,6 +292,18 @@ mod tests {
 
     mod evaluate_with_args {
         use super::*;
+
+        #[rstest]
+        #[case::single_equals("5 = 5")]
+        #[case::bang_tilde("5 !~ 5")]
+        #[tokio::test]
+        async fn rejects_non_comparison_operator_between_literals(#[case] expr: &str) {
+            let verdict = ConditionGate::new(&unhurried())
+                .evaluate_with_args(expr, &ArgStack::new())
+                .await;
+
+            assert!(verdict.is_err(), "got {verdict:?}");
+        }
 
         #[rstest]
         #[case::sum("1 + 1")]

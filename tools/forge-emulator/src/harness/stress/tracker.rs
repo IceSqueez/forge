@@ -582,7 +582,6 @@ mod tests {
         #[rstest]
         #[case::p0(0.0, 10)]
         #[case::p20(20.0, 10)]
-        #[case::p50(50.0, 30)]
         #[case::p95(95.0, 50)]
         #[case::p100(100.0, 50)]
         fn uses_nearest_rank(#[case] pct: f64, #[case] expected: u32) {

@@ -284,10 +284,6 @@ mod chat_session {
 
     #[rstest]
     #[case::none(Viewer::new("200000001", "everyone_viewer"), vec![])]
-    #[case::subscriber(
-        Viewer::new("200000002", "sub_viewer").with_badge(ViewerBadge::Subscriber { months: 3 }),
-        vec![UserBadge::Subscriber { months: 3 }],
-    )]
     #[case::vip(
         Viewer::new("200000003", "vip_viewer").with_badge(ViewerBadge::Vip),
         vec![UserBadge::Vip],

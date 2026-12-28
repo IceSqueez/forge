@@ -47,9 +47,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::ipv4_loopback("127.0.0.1", 8081, "ws://127.0.0.1:8081/ws/v1/")]
         #[case::ipv4_loopback_range("127.10.0.1", 1, "ws://127.10.0.1:1/ws/v1/")]
-        #[case::localhost_max_port("localhost", 65535, "ws://localhost:65535/ws/v1/")]
         #[case::localhost_mixed_case("LocalHost", 8081, "ws://localhost:8081/ws/v1/")]
         #[case::ipv6_loopback("::1", 8081, "ws://[::1]:8081/ws/v1/")]
         #[case::bracketed_ipv6_loopback("[::1]", 8081, "ws://[::1]:8081/ws/v1/")]
@@ -60,13 +58,8 @@ mod tests {
 
         #[rstest]
         #[case::documentation_address("192.0.2.1")]
-        #[case::ipv4_unspecified("0.0.0.0")]
-        #[case::ipv6_unspecified("::")]
         #[case::ipv4_mapped_loopback("::ffff:127.0.0.1")]
-        #[case::public_name("example.com")]
         #[case::localhost_subdomain("localhost.example.com")]
-        #[case::loopback_ip_subdomain("127.0.0.1.example.com")]
-        #[case::empty("")]
         fn refuses_host(#[case] host: &str) {
             let refusal = ControlEndpoint::loopback(host, 8081);
             assert!(

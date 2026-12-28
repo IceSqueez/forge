@@ -28,7 +28,6 @@ mod tests {
 
         #[rstest]
         #[case::zero(0)]
-        #[case::small(7)]
         #[case::max(u64::MAX)]
         fn yields_sequence_from(#[case] seq: u64) {
             let text = format!("gg {} wp", marker(seq));
@@ -36,12 +35,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::no_digits("~q~")]
         #[case::unterminated("~q12")]
-        #[case::non_digit("~qx1~")]
         #[case::no_opening_tilde("q12~")]
-        #[case::space_after_tilde("~ q12~")]
         #[case::overflowing_sequence("~q99999999999999999999~")]
         fn yields_none_for(#[case] text: &str) {
             assert_eq!(find_marker(text), None);

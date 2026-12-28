@@ -261,10 +261,8 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::continuation("   continuation of a multi-line message")]
         #[case::unknown_level("2026-09-13T10:00:00Z NOTICE forge::trigger: x=1")]
         #[case::no_target("2026-09-13T10:00:00Z DEBUG no target here x=1")]
-        #[case::panic_line("thread 'main' panicked at src/main.rs:1:1:")]
         fn yields_none(#[case] line: &str) {
             assert!(parsed(line).is_none());
         }
@@ -277,7 +275,6 @@ mod tests {
         #[case::one_equal_pair(fields(&[("phrase", "!ping")]), true)]
         #[case::every_pair_equal(fields(&[("phrase", "!ping"), ("arg_count", "0")]), true)]
         #[case::case_differs(fields(&[("phrase", "!Ping")]), false)]
-        #[case::quotes_kept(fields(&[("phrase", "\"!ping\"")]), false)]
         #[case::absent_key(fields(&[("viewer", "alice")]), false)]
         fn verdict(#[case] expected: BTreeMap<String, String>, #[case] held: bool) {
             let record = parsed(

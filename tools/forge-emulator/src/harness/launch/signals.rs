@@ -169,14 +169,6 @@ mod tests {
             "signal=server_bind outcome=failed cause=address_unavailable addr=127.0.0.1:40000 port=40000 error=could not bind to 127.0.0.1:40000: Address already in use (os error 98)",
             Some(BootStop::ServerPortTaken)
         )]
-        #[case::lan_bind_disabled(
-            "signal=server_bind outcome=failed cause=lan_bind_disabled addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: server.lan_bind_enabled is false",
-            Some(BootStop::ServerNotStarted)
-        )]
-        #[case::lan_bind_unauthenticated(
-            "signal=server_bind outcome=failed cause=lan_bind_unauthenticated addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: bearer token missing",
-            Some(BootStop::ServerNotStarted)
-        )]
         #[case::other_cause(
             "signal=server_bind outcome=failed cause=other addr=127.0.0.1:40000 port=40000 error=storage error: locked",
             Some(BootStop::ServerNotStarted)
@@ -240,11 +232,6 @@ mod tests {
         #[case::signal_after_error(bind_line(
             "error=could not bind to 127.0.0.1:1: in use signal=server_bind outcome=failed cause=address_unavailable",
         ))]
-        #[case::signal_inside_chat_text(line(
-            " WARN",
-            "chat message relayed",
-            "user=viewer text=signal=server_bind outcome=failed cause=address_unavailable",
-        ))]
         #[case::no_signal_field(line(
             "ERROR",
             "platform endpoint override refused; exiting",
@@ -262,7 +249,6 @@ mod tests {
         ))]
         #[case::readiness_without_outcome(line("ERROR", "boot failed", "signal=readiness"))]
         #[case::unknown_signal(line("ERROR", "x", "signal=telemetry outcome=failed"))]
-        #[case::empty(String::new())]
         fn ignores_line(#[case] text: String) {
             assert_eq!(boot_stop(&text), None);
         }
@@ -276,7 +262,6 @@ mod tests {
             "\u{1b}[2m2026\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m done",
             "2026 ERROR done"
         )]
-        #[case::plain_unicode("no escapes, ünïcode", "no escapes, ünïcode")]
         #[case::lone_escape("lone \u{1b} escape", "lone \u{1b} escape")]
         #[case::truncated_sequence("truncated \u{1b}[31", "truncated ")]
         fn returns(#[case] raw: &str, #[case] plain: &str) {

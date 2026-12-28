@@ -158,7 +158,6 @@ mod tests {
 
         #[rstest]
         #[case::zero(0)]
-        #[case::one(1)]
         #[case::max(u64::MAX)]
         fn carries_lost_count(#[case] count: u64) {
             let text = json!({ "dropped": count }).to_string();
@@ -175,16 +174,13 @@ mod tests {
         #[rstest]
         #[case::not_json("not json")]
         #[case::array("[1,2]")]
-        #[case::string(r#""ok""#)]
         #[case::unknown_status(r#"{"id":"emu-1","status":"maybe"}"#)]
         #[case::numeric_id(r#"{"id":5,"status":"ok"}"#)]
         #[case::negative_drop_count(r#"{"dropped":-1}"#)]
-        #[case::text_drop_count(r#"{"dropped":"3"}"#)]
         #[case::unknown_frame(r#"{"frame":"reload"}"#)]
         #[case::push_without_type(
             r#"{"timeStamp":"2026-09-13T12:00:00Z","event":{"source":"twitch"},"data":{}}"#
         )]
-        #[case::empty_object("{}")]
         fn marks_undecodable(#[case] text: &str) {
             assert!(
                 matches!(

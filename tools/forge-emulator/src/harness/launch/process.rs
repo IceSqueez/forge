@@ -378,23 +378,49 @@ mod tests {
     mod readiness {
         use super::*;
 
-        #[rstest]
-        #[case::connect(EmulatorError::Connect { reason: "refused".to_owned() })]
-        #[case::connect_timeout(EmulatorError::ConnectTimeout)]
-        #[case::connection_closed(EmulatorError::ConnectionClosed)]
-        #[case::request_timeout(EmulatorError::RequestTimeout { request: "auth" })]
-        fn retries_transient_connection_failure(#[case] error: EmulatorError) {
-            assert!(is_not_listening_yet(&error));
-        }
-
-        #[rstest]
-        #[case::auth_refused(EmulatorError::AuthRefused { message: "bad token".to_owned() })]
-        #[case::unexpected_response(EmulatorError::UnexpectedResponse {
-            request: "auth",
-            reason: "shape".to_owned(),
-        })]
-        fn stops_on_refusal(#[case] error: EmulatorError) {
-            assert!(!is_not_listening_yet(&error));
+        #[test]
+        fn retries_only_transient_connection_failures() {
+            let errors = [
+                (
+                    "connect",
+                    EmulatorError::Connect {
+                        reason: "refused".to_owned(),
+                    },
+                ),
+                ("connect_timeout", EmulatorError::ConnectTimeout),
+                ("connection_closed", EmulatorError::ConnectionClosed),
+                (
+                    "request_timeout",
+                    EmulatorError::RequestTimeout { request: "auth" },
+                ),
+                (
+                    "auth_refused",
+                    EmulatorError::AuthRefused {
+                        message: "bad token".to_owned(),
+                    },
+                ),
+                (
+                    "unexpected_response",
+                    EmulatorError::UnexpectedResponse {
+                        request: "auth",
+                        reason: "shape".to_owned(),
+                    },
+                ),
+            ];
+            let retried: Vec<&str> = errors
+                .iter()
+                .filter(|(_, error)| is_not_listening_yet(error))
+                .map(|(name, _)| *name)
+                .collect();
+            assert_eq!(
+                retried,
+                [
+                    "connect",
+                    "connect_timeout",
+                    "connection_closed",
+                    "request_timeout"
+                ]
+            );
         }
     }
 }

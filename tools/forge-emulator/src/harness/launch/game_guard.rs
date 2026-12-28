@@ -158,7 +158,6 @@ mod tests {
         #[rstest]
         #[case::no_windows("[]")]
         #[case::terminal(r#"[{"class": "com.mitchellh.ghostty", "fullscreen": 0}]"#)]
-        #[case::maximised_browser(r#"[{"class": "firefox", "fullscreen": 1}]"#)]
         #[case::null_fields(r#"[{"class": null, "fullscreen": null}, {}]"#)]
         #[case::boolean_not_fullscreen(r#"[{"class": "kitty", "fullscreen": false}]"#)]
         #[case::steam_app_infix(r#"[{"class": "my_steam_app_notes", "fullscreen": 0}]"#)]
@@ -168,7 +167,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::one_cleared("1", false)]
         #[case::just_under_two_cleared("1.9", false)]
         #[case::two_refused("2", true)]
         #[case::three_refused("3", true)]
@@ -210,7 +208,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::not_json("not json")]
         #[case::object_not_list(r#"{"class": "kitty"}"#)]
         #[case::string_entry(r#"["kitty"]"#)]

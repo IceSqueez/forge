@@ -1,5 +1,6 @@
 use forge_events::test_support::CapturingPublisher;
 use forge_vtube::vocabulary::event_kinds as vtube_kinds;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -244,14 +245,8 @@ mod forge_client {
         forge.client.shutdown().await;
     }
 
-    #[rstest]
-    #[case::model_loaded("ModelLoadedEvent")]
-    #[case::model_config_changed("ModelConfigChangedEvent")]
-    #[case::hotkey_triggered("HotkeyTriggeredEvent")]
-    #[case::tracking_status_changed("TrackingStatusChangedEvent")]
-    #[case::item("ItemEvent")]
     #[tokio::test]
-    async fn subscribes_to_mapped_event(#[case] event: &str) {
+    async fn subscribes_to_every_mapped_event() {
         let fake = start().await;
         let forge = connected_forge(&fake).await;
 
@@ -259,10 +254,16 @@ mod forge_client {
             .await
             .unwrap();
 
-        assert!(
-            session.subscriptions.iter().any(|known| known == event),
-            "{event} missing from {:?}",
-            session.subscriptions
+        let subscribed: BTreeSet<&str> = session.subscriptions.iter().map(String::as_str).collect();
+        assert_eq!(
+            subscribed,
+            BTreeSet::from([
+                "HotkeyTriggeredEvent",
+                "ItemEvent",
+                "ModelConfigChangedEvent",
+                "ModelLoadedEvent",
+                "TrackingStatusChangedEvent",
+            ])
         );
         forge.client.shutdown().await;
     }

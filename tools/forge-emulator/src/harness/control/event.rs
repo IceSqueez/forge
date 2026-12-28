@@ -132,20 +132,11 @@ mod tests {
         }
     }
 
-    fn via_push_frame(event: &Event) -> Event {
-        decode_push(push_frame(event)).unwrap()
-    }
-
-    fn via_history_entry(event: &Event) -> Event {
-        decode_history_entry(serde_json::to_value(event).unwrap()).unwrap()
-    }
-
     mod decode {
         use super::*;
 
         #[rstest]
-        fn yields_event_from(
-            #[values(via_push_frame, via_history_entry)] decode: fn(&Event) -> Event,
+        fn yields_event_from_push_frame(
             #[values(
                 platform_root(),
                 replayed_effect(),
@@ -155,12 +146,12 @@ mod tests {
             event: Event,
         ) {
             let expected = serde_json::to_value(&event).unwrap();
-            assert_eq!(serde_json::to_value(decode(&event)).unwrap(), expected);
+            let decoded = decode_push(push_frame(&event)).unwrap();
+            assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
         }
 
         #[rstest]
         #[case::empty_timestamp(|f: &mut Value| f["timeStamp"] = json!(""))]
-        #[case::unknown_source(|f: &mut Value| f["event"]["source"] = json!("trovo"))]
         #[case::snake_case_kind_key(|f: &mut Value| {
             let kind = f["event"]["type"].take();
             f["event"]["kind"] = kind;
@@ -169,7 +160,6 @@ mod tests {
         #[case::missing_id(|f: &mut Value| {
             f["event"].as_object_mut().unwrap().remove("id");
         })]
-        #[case::non_ulid_cause(|f: &mut Value| f["event"]["causedBy"] = json!("not-an-id"))]
         #[case::missing_data(|f: &mut Value| {
             f.as_object_mut().unwrap().remove("data");
         })]

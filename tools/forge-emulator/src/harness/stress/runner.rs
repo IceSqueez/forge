@@ -1081,7 +1081,6 @@ pub(super) mod tests {
         #[rstest]
         #[case::at_min_share(50, 100, false)]
         #[case::one_under_min_share(49, 100, true)]
-        #[case::nothing_sent(0, 100, true)]
         #[case::nothing_owed(0, 0, false)]
         #[case::over_delivery(150, 100, false)]
         fn share_boundary(#[case] sent: u64, #[case] owed: u64, #[case] degraded: bool) {

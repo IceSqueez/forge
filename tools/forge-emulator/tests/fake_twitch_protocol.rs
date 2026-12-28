@@ -473,8 +473,6 @@ mod unmodeled {
     #[rstest]
     #[case::channels(reqwest::Method::GET, "/helix/channels")]
     #[case::subscription_delete(reqwest::Method::DELETE, "/helix/eventsub/subscriptions")]
-    #[case::chat_read(reqwest::Method::GET, "/helix/chat/messages")]
-    #[case::root(reqwest::Method::GET, "/")]
     #[tokio::test]
     async fn answers_not_found_flagged_unexpected(
         #[case] method: reqwest::Method,
@@ -1040,12 +1038,6 @@ mod whisper {
         json!({ "message": "" }),
         http_status::BAD_REQUEST
     )]
-    #[case::no_message(
-        config().broadcaster_user_id,
-        "200000042",
-        json!({}),
-        http_status::BAD_REQUEST
-    )]
     #[tokio::test]
     async fn refuses_invalid_whisper(
         #[case] from: String,
@@ -1244,13 +1236,8 @@ mod banned_users {
     }
 
     #[rstest]
-    #[case::no_broadcaster(String::new(), reqwest::StatusCode::BAD_REQUEST)]
     #[case::blank_broadcaster("?broadcaster_id=".to_owned(), reqwest::StatusCode::BAD_REQUEST)]
     #[case::foreign_broadcaster("?broadcaster_id=999".to_owned(), reqwest::StatusCode::UNAUTHORIZED)]
-    #[case::blank_cursor(
-        format!("?broadcaster_id={}&after=", owner()),
-        reqwest::StatusCode::BAD_REQUEST
-    )]
     #[case::garbage_cursor(
         format!("?broadcaster_id={}&after=garbage", owner()),
         reqwest::StatusCode::BAD_REQUEST

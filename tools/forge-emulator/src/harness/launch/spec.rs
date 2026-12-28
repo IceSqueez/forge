@@ -145,7 +145,6 @@ mod tests {
 
     use forge_platform_kick::{KICK_CLIENT_ID_ENV, KICK_CLIENT_SECRET_ENV};
     use forge_platform_twitch::TWITCH_CLIENT_ID_ENV;
-    use rstest::rstest;
 
     use super::*;
     use crate::fixture::DATA_DIR_VARIABLE;
@@ -196,33 +195,32 @@ mod tests {
             ("SSH_AUTH_SOCK", "/run/user/1000/ssh"),
         ];
 
-        #[rstest]
-        #[case::wayland_display("WAYLAND_DISPLAY", "wayland-1")]
-        #[case::hyprland_signature("HYPRLAND_INSTANCE_SIGNATURE", "sig")]
-        fn inherits_allowlisted_variables(#[case] variable: &str, #[case] expected: &str) {
-            let data = tempfile::tempdir().unwrap();
-            let env = configured(&scratch_spec(&data), SESSION);
-            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+        fn picked<'a>(
+            env: &'a BTreeMap<String, String>,
+            variables: &[&'a str],
+        ) -> BTreeMap<&'a str, &'a str> {
+            variables
+                .iter()
+                .filter_map(|variable| Some((*variable, env.get(*variable)?.as_str())))
+                .collect()
         }
 
-        #[rstest]
-        #[case::kick_client_secret(KICK_CLIENT_SECRET_ENV)]
-        #[case::endpoint_override("FORGE_YOUTUBE_API_BASE_URL")]
-        #[case::toolchain_home("CARGO_HOME")]
-        #[case::ssh_agent("SSH_AUTH_SOCK")]
-        fn drops_other_variables(#[case] variable: &str) {
+        #[test]
+        fn inherits_only_allowlisted_session_variables() {
             let data = tempfile::tempdir().unwrap();
             let env = configured(&scratch_spec(&data), SESSION);
-            assert!(!env.contains_key(variable), "{env:?}");
+            let session: Vec<&str> = SESSION.iter().map(|(variable, _)| *variable).collect();
+            assert_eq!(
+                picked(&env, &session),
+                BTreeMap::from([
+                    ("HYPRLAND_INSTANCE_SIGNATURE", "sig"),
+                    ("WAYLAND_DISPLAY", "wayland-1"),
+                ])
+            );
         }
 
-        #[rstest]
-        #[case::home("HOME", "/scratch/home")]
-        #[case::xdg_data_home("XDG_DATA_HOME", "/scratch/home/.local/share")]
-        #[case::xdg_config_home("XDG_CONFIG_HOME", "/scratch/home/.config")]
-        #[case::xdg_cache_home("XDG_CACHE_HOME", "/scratch/home/.cache")]
-        #[case::xdg_state_home("XDG_STATE_HOME", "/scratch/home/.local/state")]
-        fn points_into_scratch_home(#[case] variable: &str, #[case] expected: &str) {
+        #[test]
+        fn points_every_home_variable_into_scratch_home() {
             let data = tempfile::tempdir().unwrap();
             let env = configured(
                 &scratch_spec(&data),
@@ -232,18 +230,48 @@ mod tests {
                     ("XDG_CONFIG_HOME", "/home/user/.config"),
                 ],
             );
-            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+            assert_eq!(
+                picked(
+                    &env,
+                    &[
+                        "HOME",
+                        "XDG_DATA_HOME",
+                        "XDG_CONFIG_HOME",
+                        "XDG_CACHE_HOME",
+                        "XDG_STATE_HOME",
+                    ]
+                ),
+                BTreeMap::from([
+                    ("HOME", "/scratch/home"),
+                    ("XDG_CACHE_HOME", "/scratch/home/.cache"),
+                    ("XDG_CONFIG_HOME", "/scratch/home/.config"),
+                    ("XDG_DATA_HOME", "/scratch/home/.local/share"),
+                    ("XDG_STATE_HOME", "/scratch/home/.local/state"),
+                ])
+            );
         }
 
-        #[rstest]
-        #[case::twitch_client_id(TWITCH_CLIENT_ID_ENV, "fixtureclient")]
-        #[case::endpoint_override("FORGE_TWITCH_API_BASE_URL", "http://127.0.0.1:1")]
-        #[case::log_directives("RUST_LOG", DEFAULT_LOG_DIRECTIVES)]
-        #[case::no_color("NO_COLOR", "1")]
-        fn sets_launch_variable(#[case] variable: &str, #[case] expected: &str) {
+        #[test]
+        fn sets_every_launch_variable() {
             let data = tempfile::tempdir().unwrap();
             let env = configured(&scratch_spec(&data), &[]);
-            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+            assert_eq!(
+                picked(
+                    &env,
+                    &[
+                        TWITCH_CLIENT_ID_ENV,
+                        "FORGE_TWITCH_API_BASE_URL",
+                        "RUST_LOG",
+                        "NO_COLOR",
+                    ]
+                ),
+                BTreeMap::from([
+                    (TWITCH_CLIENT_ID_ENV, "fixtureclient"),
+                    ("FORGE_TWITCH_API_BASE_URL", "http://127.0.0.1:1"),
+                    ("RUST_LOG", DEFAULT_LOG_DIRECTIVES),
+                    ("NO_COLOR", "1"),
+                ])
+            );
         }
 
         #[test]

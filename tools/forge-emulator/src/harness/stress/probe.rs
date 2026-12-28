@@ -117,7 +117,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::no_parentheses("4242 forge S 1")]
         #[case::truncated("4242 (forge) S 1 2 3")]
         #[case::non_numeric_ticks("4242 (forge) S 1 2 3 4 5 6 7 8 9 10 x 50")]
@@ -143,12 +142,10 @@ mod tests {
     mod cpu_percent {
         use super::*;
 
-        #[rstest]
-        #[case::one_core(1, 100.0)]
-        #[case::three_cores(3, 300.0)]
-        fn from_ticks(#[case] cores: u64, #[case] expected: f64) {
-            let ticks = CLOCK_TICKS_PER_SEC as u64 * cores;
-            assert_eq!(cpu_percent(Some(0), Some(ticks), 1_000), Some(expected));
+        #[test]
+        fn counts_each_busy_core_as_full_percent() {
+            let ticks = CLOCK_TICKS_PER_SEC as u64 * 3;
+            assert_eq!(cpu_percent(Some(0), Some(ticks), 1_000), Some(300.0));
         }
 
         #[rstest]

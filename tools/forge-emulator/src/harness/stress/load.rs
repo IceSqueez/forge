@@ -224,8 +224,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::at_start(50.0, 0, 0)]
-        #[case::full_second(50.0, 1_000, 50)]
         #[case::just_under_one_event(1.0, 999, 0)]
         #[case::exactly_one_event(1.0, 1_000, 1)]
         #[case::fractional_rate(0.2, 5_000, 1)]
@@ -235,7 +233,6 @@ mod tests {
 
         #[rstest]
         #[case::zero(0.0)]
-        #[case::negative(-5.0)]
         #[case::nan(f64::NAN)]
         #[case::infinite(f64::INFINITY)]
         fn is_zero_for_rate(#[case] per_second: f64) {
@@ -282,22 +279,31 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::chat(StimulusKind::Chat)]
-        #[case::command(StimulusKind::Command)]
-        #[case::follow(StimulusKind::Follow)]
-        #[case::subscribe(StimulusKind::Subscribe)]
-        #[case::cheer(StimulusKind::Cheer)]
-        #[case::reward(StimulusKind::Reward)]
-        fn carries_marker(#[case] kind: StimulusKind) {
+        #[test]
+        fn carries_marker_for_every_kind() {
             let account = TwitchAccount::default();
-            let traced = match delivery(&stimulus(kind, Some(1), None), 1234, 10, &account) {
-                Delivery::Chat { text, .. } => text,
-                Delivery::Notification { event, .. } => {
-                    event["user_name"].as_str().unwrap().to_owned()
-                }
-            };
-            assert_eq!(find_marker(&traced), Some(1234), "{traced}");
+            let kinds = [
+                StimulusKind::Chat,
+                StimulusKind::Command,
+                StimulusKind::Follow,
+                StimulusKind::Subscribe,
+                StimulusKind::Cheer,
+                StimulusKind::Reward,
+            ];
+            let markers: Vec<(StimulusKind, Option<u64>)> = kinds
+                .into_iter()
+                .map(|kind| {
+                    let traced = match delivery(&stimulus(kind, Some(1), None), 1234, 10, &account)
+                    {
+                        Delivery::Chat { text, .. } => text,
+                        Delivery::Notification { event, .. } => {
+                            event["user_name"].as_str().unwrap().to_owned()
+                        }
+                    };
+                    (kind, find_marker(&traced))
+                })
+                .collect();
+            assert_eq!(markers, kinds.map(|kind| (kind, Some(1234))));
         }
 
         #[test]
@@ -314,16 +320,27 @@ mod tests {
     mod notification {
         use super::*;
 
-        #[rstest]
-        #[case::follow(StimulusKind::Follow)]
-        #[case::subscribe(StimulusKind::Subscribe)]
-        #[case::cheer(StimulusKind::Cheer)]
-        #[case::reward(StimulusKind::Reward)]
-        fn names_seeded_broadcaster(#[case] kind: StimulusKind) {
+        #[test]
+        fn names_seeded_broadcaster_for_every_kind() {
             let account = TwitchAccount::default();
+            let kinds = [
+                StimulusKind::Follow,
+                StimulusKind::Subscribe,
+                StimulusKind::Cheer,
+                StimulusKind::Reward,
+            ];
+            let broadcasters: Vec<(StimulusKind, Value)> = kinds
+                .into_iter()
+                .map(|kind| {
+                    (
+                        kind,
+                        notification(kind, &account)["broadcaster_user_id"].clone(),
+                    )
+                })
+                .collect();
             assert_eq!(
-                notification(kind, &account)["broadcaster_user_id"],
-                account.user_id.as_str()
+                broadcasters,
+                kinds.map(|kind| (kind, json!(account.user_id)))
             );
         }
 

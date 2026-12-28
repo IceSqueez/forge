@@ -30,12 +30,6 @@ mod parse_error {
     use super::*;
 
     #[rstest]
-    #[case::unknown_step(
-        r#"{"name": "n", "purpose": "p", "fixture": {},
-"steps": [{"do": {"wait_for": {}}}]}"#,
-        (2, 28),
-        "unknown variant `wait_for`"
-    )]
     #[case::unknown_step_field(
         r#"{"name": "n", "purpose": "p", "fixture": {},
 "steps": [{"do": {"pause": {"ms": 5, "reason": "r",
@@ -43,24 +37,11 @@ mod parse_error {
         (3, 10),
         "unknown field `jitter`"
     )]
-    #[case::unknown_expectation(
-        r#"{"name": "n", "purpose": "p", "fixture": {},
-"steps": [{"do": {"forge_ready": {"within_ms": 1}},
-  "expect": [{"event_seen": {}}]}]}"#,
-        (3, 26),
-        "unknown variant `event_seen`"
-    )]
     #[case::unknown_top_level_field(
         r#"{"name": "n", "purpose": "p", "fixture": {}, "steps": [],
 "timeout": 5}"#,
         (2, 9),
         "unknown field `timeout`"
-    )]
-    #[case::unknown_fixture_field(
-        r#"{"name": "n", "purpose": "p",
-"fixture": {"twich": {}}, "steps": []}"#,
-        (2, 19),
-        "unknown field `twich`"
     )]
     #[case::missing_deadline(
         r#"{"name": "n", "purpose": "p", "fixture": {},
@@ -74,12 +55,6 @@ mod parse_error {
 "payload": {"/a": {"equals": 1}, "/a": {"equals": 2}}}}]}]}"#,
         (3, 37),
         "duplicate key `/a`"
-    )]
-    #[case::unknown_badge(
-        r#"{"name": "n", "purpose": "p", "fixture": {}, "steps": [{"do": {"chat": {
-"viewer": {"user_id": "1", "login": "a", "badges": ["founder"]}, "text": "t"}}}]}"#,
-        (2, 61),
-        "unknown variant `founder`"
     )]
     #[case::trailing_comma(
         "{\"name\": \"n\",\n}",

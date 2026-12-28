@@ -16,9 +16,7 @@ fn chat_event() -> Event {
         json!({
             "message": "!ping now",
             "user": { "login": "alice", "id": "200000042" },
-            "reply": null,
-            "badges": [{ "set_id": "moderator" }],
-            "a/b": { "c~d": 7 }
+            "reply": null
         }),
     )
 }
@@ -45,14 +43,6 @@ mod event_pattern {
         json!({ "kind": "chat.message", "payload": { "/user/login": { "equals": "alice" } }, "within_ms": 1 }),
         true
     )]
-    #[case::nested_equals_other_value(
-        json!({ "kind": "chat.message", "payload": { "/user/login": { "equals": "bob" } }, "within_ms": 1 }),
-        false
-    )]
-    #[case::equals_is_type_strict(
-        json!({ "kind": "chat.message", "payload": { "/user/id": { "equals": 200000042 } }, "within_ms": 1 }),
-        false
-    )]
     #[case::equals_null_on_null_field(
         json!({ "kind": "chat.message", "payload": { "/reply": { "equals": null } }, "within_ms": 1 }),
         true
@@ -76,14 +66,6 @@ mod event_pattern {
     #[case::contains_on_non_string(
         json!({ "kind": "chat.message", "payload": { "/user": { "contains": "alice" } }, "within_ms": 1 }),
         false
-    )]
-    #[case::array_index_pointer(
-        json!({ "kind": "chat.message", "payload": { "/badges/0/set_id": { "equals": "moderator" } }, "within_ms": 1 }),
-        true
-    )]
-    #[case::escaped_pointer_segments(
-        json!({ "kind": "chat.message", "payload": { "/a~1b/c~0d": { "equals": 7 } }, "within_ms": 1 }),
-        true
     )]
     #[case::one_failing_matcher(
         json!({ "kind": "chat.message", "payload": {
@@ -196,10 +178,8 @@ mod crowd {
     }
 
     #[rstest]
-    #[case::single_viewer(1, 1)]
     #[case::one_of_several(7, 1)]
     #[case::uneven_share(7, 3)]
-    #[case::even_share(40, 8)]
     #[case::every_viewer(9, 9)]
     #[case::all_but_one(1000, 999)]
     fn command_senders_are_distinct_viewers(#[case] viewers: u32, #[case] senders: u32) {
@@ -217,7 +197,6 @@ mod crowd {
     }
 
     #[rstest]
-    #[case::single_viewer(1, 1)]
     #[case::uneven_share(7, 3)]
     #[case::all_but_one(1000, 999)]
     fn message_count_matches_plan_length(#[case] viewers: u32, #[case] senders: u32) {

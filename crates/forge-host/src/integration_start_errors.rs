@@ -139,81 +139,118 @@ mod tests {
     mod hotkey_start_error {
         use super::*;
 
-        #[rstest]
-        #[case::portal_unavailable(
-            HotkeyError::PortalUnavailable { reason: UPSTREAM.to_owned() },
-            StartFailureCategory::Unreachable
-        )]
-        #[case::portal_cancelled(
-            HotkeyError::PortalCancelled { method: "BindShortcuts" },
-            StartFailureCategory::Unreachable
-        )]
-        #[case::portal_ended(
-            HotkeyError::PortalEnded { method: "BindShortcuts", code: 2 },
-            StartFailureCategory::Unreachable
-        )]
-        #[case::portal_call(
-            HotkeyError::PortalCall(UPSTREAM.to_owned()),
-            StartFailureCategory::Unreachable
-        )]
-        #[case::portal_session_missing(
-            HotkeyError::PortalSessionMissing,
-            StartFailureCategory::Unreachable
-        )]
-        #[case::portal_session_not_recreated(
-            HotkeyError::PortalSessionNotRecreated(Box::new(HotkeyError::PortalSessionMissing)),
-            StartFailureCategory::Unreachable
-        )]
-        #[case::backend_unavailable(
-            HotkeyError::BackendUnavailable,
-            StartFailureCategory::Unreachable
-        )]
-        #[case::permission_denied(HotkeyError::PermissionDenied, StartFailureCategory::Refused)]
-        #[case::already_registered(
-            HotkeyError::AlreadyRegistered { combo: "Ctrl+F1".to_owned() },
-            StartFailureCategory::Refused
-        )]
-        #[case::invalid_combo(
-            HotkeyError::InvalidCombo("Ctrl++".to_owned()),
-            StartFailureCategory::Refused
-        )]
-        #[case::bind_rejected(
-            HotkeyError::BindRejected {
-                combo: "Super+K".to_owned(),
-                reason: UPSTREAM.to_owned(),
-            },
-            StartFailureCategory::Refused
-        )]
-        #[case::binding_not_found(HotkeyError::BindingNotFound, StartFailureCategory::Refused)]
-        #[case::edge_taken(
-            HotkeyError::EdgeTaken { combo: "Ctrl+E".to_owned() },
-            StartFailureCategory::Refused
-        )]
-        #[case::supervisor_unavailable(
-            HotkeyError::SupervisorUnavailable,
-            StartFailureCategory::Internal
-        )]
-        #[case::main_thread_unavailable(
-            HotkeyError::MainThreadUnavailable,
-            StartFailureCategory::Internal
-        )]
-        #[case::backend(
-            HotkeyError::Backend("evdev read failed".to_owned()),
-            StartFailureCategory::Internal
-        )]
-        #[case::storage(
-            HotkeyError::Storage(forge_storage::StorageError::Connection {
-                reason: "disk full".to_owned(),
-            }),
-            StartFailureCategory::Internal
-        )]
-        fn maps_error_to_category(
-            #[case] error: HotkeyError,
-            #[case] category: StartFailureCategory,
-        ) {
+        #[test]
+        fn maps_every_error_to_its_category() {
+            use StartFailureCategory::{Internal, Refused, Unreachable};
+            let expected = [
+                (
+                    "portal_unavailable",
+                    HotkeyError::PortalUnavailable {
+                        reason: UPSTREAM.to_owned(),
+                    },
+                    Unreachable,
+                ),
+                (
+                    "portal_cancelled",
+                    HotkeyError::PortalCancelled {
+                        method: "BindShortcuts",
+                    },
+                    Unreachable,
+                ),
+                (
+                    "portal_ended",
+                    HotkeyError::PortalEnded {
+                        method: "BindShortcuts",
+                        code: 2,
+                    },
+                    Unreachable,
+                ),
+                (
+                    "portal_call",
+                    HotkeyError::PortalCall(UPSTREAM.to_owned()),
+                    Unreachable,
+                ),
+                (
+                    "portal_session_missing",
+                    HotkeyError::PortalSessionMissing,
+                    Unreachable,
+                ),
+                (
+                    "portal_session_not_recreated",
+                    HotkeyError::PortalSessionNotRecreated(Box::new(
+                        HotkeyError::PortalSessionMissing,
+                    )),
+                    Unreachable,
+                ),
+                (
+                    "backend_unavailable",
+                    HotkeyError::BackendUnavailable,
+                    Unreachable,
+                ),
+                ("permission_denied", HotkeyError::PermissionDenied, Refused),
+                (
+                    "already_registered",
+                    HotkeyError::AlreadyRegistered {
+                        combo: "Ctrl+F1".to_owned(),
+                    },
+                    Refused,
+                ),
+                (
+                    "invalid_combo",
+                    HotkeyError::InvalidCombo("Ctrl++".to_owned()),
+                    Refused,
+                ),
+                (
+                    "bind_rejected",
+                    HotkeyError::BindRejected {
+                        combo: "Super+K".to_owned(),
+                        reason: UPSTREAM.to_owned(),
+                    },
+                    Refused,
+                ),
+                ("binding_not_found", HotkeyError::BindingNotFound, Refused),
+                (
+                    "edge_taken",
+                    HotkeyError::EdgeTaken {
+                        combo: "Ctrl+E".to_owned(),
+                    },
+                    Refused,
+                ),
+                (
+                    "supervisor_unavailable",
+                    HotkeyError::SupervisorUnavailable,
+                    Internal,
+                ),
+                (
+                    "main_thread_unavailable",
+                    HotkeyError::MainThreadUnavailable,
+                    Internal,
+                ),
+                (
+                    "backend",
+                    HotkeyError::Backend("evdev read failed".to_owned()),
+                    Internal,
+                ),
+                (
+                    "storage",
+                    HotkeyError::Storage(forge_storage::StorageError::Connection {
+                        reason: "disk full".to_owned(),
+                    }),
+                    Internal,
+                ),
+            ];
+
+            let mapped: Vec<(&str, StartFailureCategory)> = expected
+                .iter()
+                .map(|(name, error, _)| (*name, super::super::hotkey_start_error(error).category()))
+                .collect();
+
             assert_eq!(
-                super::super::hotkey_start_error(&error).category(),
-                category
+                mapped,
+                expected
+                    .iter()
+                    .map(|(name, _, category)| (*name, *category))
+                    .collect::<Vec<_>>()
             );
         }
     }

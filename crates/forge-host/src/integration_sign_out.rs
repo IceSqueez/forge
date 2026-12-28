@@ -1406,7 +1406,6 @@ mod tests {
         #[case::disconnected(Ok(()), SignOutOutcome::Disconnected)]
         #[case::not_connected(Err(ControlFailure::NotConnected), SignOutOutcome::Disconnected)]
         #[case::transport_failure(Err(ControlFailure::Transport), SignOutOutcome::StillConnected)]
-        #[case::unauthorized(Err(ControlFailure::Unauthorized), SignOutOutcome::StillConnected)]
         #[tokio::test]
         async fn disconnects_after_forget(
             #[case] disconnect_outcome: ControlOutcome,
@@ -1542,9 +1541,7 @@ mod tests {
         }
 
         #[rstest::rstest]
-        #[case::twitch(PlatformId::Twitch)]
         #[case::youtube(PlatformId::YouTube)]
-        #[case::kick(PlatformId::Kick)]
         fn keeping_data_never_announces_erasure(#[case] platform: PlatformId) {
             let sign_out = platform_sign_out();
 

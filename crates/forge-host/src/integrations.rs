@@ -1078,8 +1078,6 @@ mod tests {
     }
 
     mod trigger_ownership {
-        use rstest::rstest;
-
         use super::*;
 
         #[tokio::test]
@@ -1093,25 +1091,28 @@ mod tests {
             assert!(violations.is_empty(), "{violations:#?}");
         }
 
-        #[rstest]
-        #[case::twitch(forge_platform_twitch::TWITCH_INTEGRATION.id)]
-        #[case::midi(forge_midi::MIDI_INTEGRATION.id)]
-        #[case::hotkey(forge_hotkey::HOTKEY_INTEGRATION.id)]
         #[tokio::test]
-        async fn integration_owns_trigger(#[case] integration: IntegrationId) {
+        async fn every_trigger_integration_owns_one() {
             let (triggers, _) = every_registry_entry().await;
+            let owners: Vec<IntegrationId> = triggers
+                .all()
+                .filter_map(|d| triggers.owning_integration(d.id()).cloned())
+                .collect();
 
-            assert!(
-                triggers
-                    .all()
-                    .any(|d| triggers.owning_integration(d.id()) == Some(&integration))
-            );
+            let unowned: Vec<IntegrationId> = [
+                forge_platform_twitch::TWITCH_INTEGRATION.id,
+                forge_midi::MIDI_INTEGRATION.id,
+                forge_hotkey::HOTKEY_INTEGRATION.id,
+            ]
+            .into_iter()
+            .filter(|integration| !owners.contains(integration))
+            .collect();
+
+            assert_eq!(unowned, Vec::<IntegrationId>::new());
         }
     }
 
     mod sub_action_ownership {
-        use rstest::rstest;
-
         use super::*;
 
         #[tokio::test]
@@ -1125,23 +1126,28 @@ mod tests {
             assert!(violations.is_empty(), "{violations:#?}");
         }
 
-        #[rstest]
-        #[case::twitch(forge_platform_twitch::TWITCH_INTEGRATION.id)]
-        #[case::youtube(forge_platform_youtube::YOUTUBE_INTEGRATION.id)]
-        #[case::kick(forge_platform_kick::KICK_INTEGRATION.id)]
-        #[case::obs(forge_obs::OBS_INTEGRATION.id)]
-        #[case::vtube(forge_vtube::VTUBE_INTEGRATION.id)]
-        #[case::discord(forge_discord::DISCORD_INTEGRATION.id)]
-        #[case::midi(forge_midi::MIDI_INTEGRATION.id)]
         #[tokio::test]
-        async fn integration_owns_sub_action(#[case] integration: IntegrationId) {
+        async fn every_step_integration_owns_one() {
             let (_, sub_actions) = every_registry_entry().await;
+            let owners: Vec<IntegrationId> = sub_actions
+                .all()
+                .filter_map(|r| sub_actions.owning_integration(r.id()).cloned())
+                .collect();
 
-            assert!(
-                sub_actions
-                    .all()
-                    .any(|r| sub_actions.owning_integration(r.id()) == Some(&integration))
-            );
+            let unowned: Vec<IntegrationId> = [
+                forge_platform_twitch::TWITCH_INTEGRATION.id,
+                forge_platform_youtube::YOUTUBE_INTEGRATION.id,
+                forge_platform_kick::KICK_INTEGRATION.id,
+                forge_obs::OBS_INTEGRATION.id,
+                forge_vtube::VTUBE_INTEGRATION.id,
+                forge_discord::DISCORD_INTEGRATION.id,
+                forge_midi::MIDI_INTEGRATION.id,
+            ]
+            .into_iter()
+            .filter(|integration| !owners.contains(integration))
+            .collect();
+
+            assert_eq!(unowned, Vec::<IntegrationId>::new());
         }
     }
 

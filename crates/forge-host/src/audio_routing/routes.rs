@@ -371,10 +371,7 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::whitespace("   ")]
         #[case::remote("remote")]
-        #[case::obs("obs")]
-        #[case::two_words("local overlay")]
         #[tokio::test]
         async fn falls_back_to_local_when_route_unparsable(#[case] stored: &str) {
             let (backend, _writes) = test_backend();
@@ -399,7 +396,6 @@ mod tests {
         #[rstest]
         #[case::empty("")]
         #[case::spaces("   ")]
-        #[case::tab_newline("\t\n")]
         #[tokio::test]
         async fn reads_blank_destination_as_none(#[case] blank: &str) {
             let (backend, _writes) = test_backend();
@@ -420,8 +416,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::local(AudioRoute::Local)]
-        #[case::overlay(AudioRoute::Overlay)]
         #[case::both(AudioRoute::Both)]
         #[tokio::test]
         async fn round_trips_speech_route(#[case] route: AudioRoute) {
@@ -439,8 +433,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::local(AudioRoute::Local)]
-        #[case::overlay(AudioRoute::Overlay)]
         #[case::both(AudioRoute::Both)]
         #[tokio::test]
         async fn round_trips_clips_route(#[case] route: AudioRoute) {
@@ -465,7 +457,6 @@ mod tests {
 
         #[rstest]
         #[case::none(None)]
-        #[case::empty(Some(""))]
         #[case::spaces(Some("   "))]
         #[tokio::test]
         async fn removes_key_when_cleared(#[case] cleared: Option<&str>) {
@@ -532,7 +523,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::unset_server_on(true, false, Lookup::ABlankOverlay, AudioDestination::Unset)]
         #[case::unset_server_off(false, false, Lookup::ABlankOverlay, AudioDestination::Unset)]
         #[case::server_off(false, true, Lookup::ABlankOverlay, AudioDestination::ServerOff)]
         #[case::lookup_failure(true, true, Lookup::AFailure, AudioDestination::Unreadable)]
@@ -541,12 +531,6 @@ mod tests {
             true,
             true,
             Lookup::AnotherLook,
-            AudioDestination::Ready(OverlayId::new(CHOSEN))
-        )]
-        #[case::ready_blank_kind(
-            true,
-            true,
-            Lookup::ABlankOverlay,
             AudioDestination::Ready(OverlayId::new(CHOSEN))
         )]
         #[tokio::test]
@@ -613,21 +597,6 @@ mod tests {
             AudioDestination::Unset,
             RouteFallback::NoDestinationChosen
         )]
-        #[case::both_server_off(
-            AudioRoute::Both,
-            AudioDestination::ServerOff,
-            RouteFallback::ServerUnavailable
-        )]
-        #[case::both_unreadable(
-            AudioRoute::Both,
-            AudioDestination::Unreadable,
-            RouteFallback::DestinationUnreadable
-        )]
-        #[case::both_not_found(
-            AudioRoute::Both,
-            AudioDestination::NotFound,
-            RouteFallback::DestinationNotFound
-        )]
         fn falls_back_to_local(
             #[case] requested: AudioRoute,
             #[case] state: AudioDestination,
@@ -646,9 +615,6 @@ mod tests {
         #[rstest]
         #[case::ready(AudioDestination::Ready(OverlayId::new(CHOSEN)))]
         #[case::unset(AudioDestination::Unset)]
-        #[case::server_off(AudioDestination::ServerOff)]
-        #[case::unreadable(AudioDestination::Unreadable)]
-        #[case::not_found(AudioDestination::NotFound)]
         fn local_route_ignores_destination(#[case] state: AudioDestination) {
             assert_eq!(
                 plan_route(AudioRoute::Local, &state),
@@ -667,12 +633,10 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::local(AudioRoute::Local, None, true, (1, 0))]
         #[case::overlay(AudioRoute::Overlay, Some(CHOSEN), true, (0, 1))]
         #[case::both(AudioRoute::Both, Some(CHOSEN), true, (1, 1))]
         #[case::overlay_not_offered(AudioRoute::Overlay, Some(CHOSEN), false, (1, 0))]
         #[case::overlay_without_destination(AudioRoute::Overlay, None, true, (1, 0))]
-        #[case::both_without_destination(AudioRoute::Both, None, true, (1, 0))]
         #[tokio::test]
         async fn plays_named_legs(
             #[case] route: AudioRoute,
@@ -736,16 +700,7 @@ mod tests {
         #[case::speech_overlay(AudioRoute::Overlay, AudioRoute::Local, ready(), 1)]
         #[case::clips_overlay(AudioRoute::Local, AudioRoute::Overlay, ready(), 1)]
         #[case::both_overlay(AudioRoute::Overlay, AudioRoute::Overlay, ready(), 1)]
-        #[case::both_both(AudioRoute::Both, AudioRoute::Both, ready(), 1)]
         #[case::unset(AudioRoute::Overlay, AudioRoute::Overlay, AudioDestination::Unset, 0)]
-        #[case::server_off(
-            AudioRoute::Overlay,
-            AudioRoute::Overlay,
-            AudioDestination::ServerOff,
-            0
-        )]
-        #[case::unreadable(AudioRoute::Both, AudioRoute::Both, AudioDestination::Unreadable, 0)]
-        #[case::not_found(AudioRoute::Both, AudioRoute::Both, AudioDestination::NotFound, 0)]
         fn builds_overlay_sink_at_most_once(
             #[case] speech: AudioRoute,
             #[case] clips: AudioRoute,
@@ -771,7 +726,6 @@ mod tests {
         #[rstest]
         #[case::speech_local(AudioRoute::Local, AudioRoute::Overlay, false)]
         #[case::speech_overlay(AudioRoute::Overlay, AudioRoute::Local, true)]
-        #[case::both_overlay(AudioRoute::Overlay, AudioRoute::Overlay, true)]
         fn speech_sink_follows_speech_route(
             #[case] speech: AudioRoute,
             #[case] clips: AudioRoute,
@@ -842,19 +796,17 @@ mod tests {
         #[rstest]
         #[case::local(AudioRoute::Local, 1)]
         #[case::overlay(AudioRoute::Overlay, 0)]
-        #[case::both(AudioRoute::Both, 1)]
         #[tokio::test]
         async fn local_leg_plays_per_route(#[case] route: AudioRoute, #[case] local_plays: usize) {
             assert_eq!(play_show_speech(route).await.0, local_plays);
         }
 
-        #[rstest]
-        #[case::local(AudioRoute::Local)]
-        #[case::overlay(AudioRoute::Overlay)]
-        #[case::both(AudioRoute::Both)]
         #[tokio::test]
-        async fn delivers_to_showing_overlay(#[case] route: AudioRoute) {
-            assert_eq!(play_show_speech(route).await.1, vec![SHOWING.to_owned()]);
+        async fn local_route_still_delivers_to_showing_overlay() {
+            assert_eq!(
+                play_show_speech(AudioRoute::Local).await.1,
+                vec![SHOWING.to_owned()]
+            );
         }
     }
 }

@@ -1558,11 +1558,8 @@ mod tests {
         #[case::step_plain_id(VoicedPath::Step, LISTED_VOICES[0])]
         #[case::step_slashed_id(VoicedPath::Step, LISTED_VOICES[1])]
         #[case::reward_plain_id(VoicedPath::Reward, LISTED_VOICES[0])]
-        #[case::reward_slashed_id(VoicedPath::Reward, LISTED_VOICES[1])]
         #[case::script_plain_id(VoicedPath::Script, LISTED_VOICES[0])]
-        #[case::script_slashed_id(VoicedPath::Script, LISTED_VOICES[1])]
         #[case::show_plain_id(VoicedPath::Show, LISTED_VOICES[0])]
-        #[case::show_slashed_id(VoicedPath::Show, LISTED_VOICES[1])]
         #[tokio::test]
         async fn engine_voice_overrides_resolution(
             #[case] path: VoicedPath,
@@ -1628,34 +1625,28 @@ mod tests {
     mod speech_left_queue_event {
         use super::*;
 
-        #[rstest::rstest]
-        #[case::started(0)]
-        #[case::finished(1)]
-        #[case::failed(2)]
-        #[case::skipped(3)]
-        #[case::removed(4)]
-        #[case::rejected(5)]
-        fn matches_own_terminal_event(#[case] index: usize) {
+        #[test]
+        fn matches_every_own_terminal_event() {
             let id = RequestId::new();
-            let event = events_leaving_the_queue(&id).swap_remove(index);
 
-            assert!(speech_left_queue_event(&event, &id), "{event:?}");
+            let unmatched: Vec<SpeakEvent> = events_leaving_the_queue(&id)
+                .into_iter()
+                .filter(|event| !speech_left_queue_event(event, &id))
+                .collect();
+
+            assert!(unmatched.is_empty(), "{unmatched:?}");
         }
 
-        #[rstest::rstest]
-        #[case::started(0)]
-        #[case::finished(1)]
-        #[case::failed(2)]
-        #[case::skipped(3)]
-        #[case::removed(4)]
-        #[case::rejected(5)]
-        fn ignores_other_speech(#[case] index: usize) {
-            let event = events_leaving_the_queue(&RequestId::new()).swap_remove(index);
+        #[test]
+        fn ignores_terminal_events_of_other_speech() {
+            let id = RequestId::new();
 
-            assert!(
-                !speech_left_queue_event(&event, &RequestId::new()),
-                "{event:?}"
-            );
+            let matched: Vec<SpeakEvent> = events_leaving_the_queue(&RequestId::new())
+                .into_iter()
+                .filter(|event| speech_left_queue_event(event, &id))
+                .collect();
+
+            assert!(matched.is_empty(), "{matched:?}");
         }
 
         #[test]

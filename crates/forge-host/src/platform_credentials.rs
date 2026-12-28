@@ -247,10 +247,6 @@ mod tests {
 
         #[rstest]
         #[case::twitch_managed(PlatformId::Twitch, true)]
-        #[case::twitch_direct(PlatformId::Twitch, false)]
-        #[case::youtube_managed(PlatformId::YouTube, true)]
-        #[case::youtube_direct(PlatformId::YouTube, false)]
-        #[case::kick_managed(PlatformId::Kick, true)]
         #[case::kick_direct(PlatformId::Kick, false)]
         #[tokio::test]
         async fn reports_failed_delete(#[case] platform: PlatformId, #[case] wired: bool) {

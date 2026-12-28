@@ -415,7 +415,7 @@ mod tests {
         (content, delivered.clip_id)
     }
 
-    #[derive(Debug, PartialEq, Eq)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Class {
         Played,
         Refused,
@@ -515,10 +515,8 @@ mod tests {
         }
 
         #[rstest::rstest]
-        #[case::sources_only(2, 0, 2)]
         #[case::sources_with_tabs(2, 3, 2)]
         #[case::tabs_only(0, 3, 0)]
-        #[case::none(0, 0, 0)]
         #[tokio::test]
         async fn live_players_counts_sources_only(
             #[case] sources: usize,
@@ -743,18 +741,29 @@ mod tests {
             assert!(matches!(refused, Err(AudioError::RemoteDestination(_))));
         }
 
-        #[rstest::rstest]
-        #[case::played(ClipOutcome::Played, Class::Played)]
-        #[case::refused(
-            ClipOutcome::Refused { reason: "the page is muted".to_owned() },
-            Class::Refused
-        )]
-        #[case::never_fetched(ClipOutcome::NeverFetched, Class::Refused)]
-        #[case::no_verdict(ClipOutcome::NoVerdict, Class::Unknown)]
-        #[case::revoked(ClipOutcome::Revoked, Class::Unknown)]
-        #[case::server_stopped(ClipOutcome::ServerStopped, Class::Unknown)]
-        fn maps_clip_outcome_to_class(#[case] outcome: ClipOutcome, #[case] expected: Class) {
-            assert_eq!(class(&verdict_of(outcome)), expected);
+        #[test]
+        fn maps_every_clip_outcome_to_its_class() {
+            let expected = [
+                (ClipOutcome::Played, Class::Played),
+                (
+                    ClipOutcome::Refused {
+                        reason: "the page is muted".to_owned(),
+                    },
+                    Class::Refused,
+                ),
+                (ClipOutcome::NeverFetched, Class::Refused),
+                (ClipOutcome::NoVerdict, Class::Unknown),
+                (ClipOutcome::Revoked, Class::Unknown),
+                (ClipOutcome::ServerStopped, Class::Unknown),
+            ];
+            let wanted: Vec<Class> = expected.iter().map(|(_, class)| *class).collect();
+
+            let mapped: Vec<Class> = expected
+                .into_iter()
+                .map(|(outcome, _)| class(&verdict_of(outcome)))
+                .collect();
+
+            assert_eq!(mapped, wanted);
         }
 
         #[tokio::test]

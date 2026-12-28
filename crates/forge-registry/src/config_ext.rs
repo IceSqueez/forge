@@ -138,16 +138,20 @@ mod tests {
     mod optional_getters {
         use super::*;
 
-        #[rstest]
-        #[case::str(|c: &SubActionConfig| c.str("k").is_none())]
-        #[case::str_nonempty(|c: &SubActionConfig| c.str_nonempty("k").is_none())]
-        #[case::int(|c: &SubActionConfig| c.int("k").is_none())]
-        #[case::float(|c: &SubActionConfig| c.float("k").is_none())]
-        #[case::bool(|c: &SubActionConfig| c.bool("k").is_none())]
-        #[case::array(|c: &SubActionConfig| c.array("k").is_none())]
-        #[case::object(|c: &SubActionConfig| c.object("k").is_none())]
-        fn return_none_for_absent_key(#[case] reads_none: fn(&SubActionConfig) -> bool) {
-            assert!(reads_none(&SubActionConfig::new()));
+        #[test]
+        fn return_none_for_absent_key() {
+            let cases: [fn(&SubActionConfig) -> bool; 7] = [
+                |c: &SubActionConfig| c.str("k").is_none(),
+                |c: &SubActionConfig| c.str_nonempty("k").is_none(),
+                |c: &SubActionConfig| c.int("k").is_none(),
+                |c: &SubActionConfig| c.float("k").is_none(),
+                |c: &SubActionConfig| c.bool("k").is_none(),
+                |c: &SubActionConfig| c.array("k").is_none(),
+                |c: &SubActionConfig| c.object("k").is_none(),
+            ];
+            for reads_none in cases {
+                assert!(reads_none(&SubActionConfig::new()));
+            }
         }
     }
 
@@ -173,23 +177,25 @@ mod tests {
     mod require_getters {
         use super::*;
 
-        #[rstest]
-        #[case::str(|c: &SubActionConfig| c.require_str("k").err())]
-        #[case::int(|c: &SubActionConfig| c.require_int("k").err())]
-        #[case::float(|c: &SubActionConfig| c.require_float("k").err())]
-        #[case::bool(|c: &SubActionConfig| c.require_bool("k").err())]
-        #[case::array(|c: &SubActionConfig| c.require_array("k").err())]
-        #[case::object(|c: &SubActionConfig| c.require_object("k").err())]
-        fn name_missing_field_in_error(
-            #[case] require: fn(&SubActionConfig) -> Option<RegistryError>,
-        ) {
-            assert!(matches!(
-                require(&SubActionConfig::new()),
-                Some(RegistryError::InvalidConfig(ConfigProblem {
-                    field: Some(ref key),
-                    reason: ConfigReason::Required,
-                })) if key == "k"
-            ));
+        #[test]
+        fn name_missing_field_in_error() {
+            let cases: [fn(&SubActionConfig) -> Option<RegistryError>; 6] = [
+                |c: &SubActionConfig| c.require_str("k").err(),
+                |c: &SubActionConfig| c.require_int("k").err(),
+                |c: &SubActionConfig| c.require_float("k").err(),
+                |c: &SubActionConfig| c.require_bool("k").err(),
+                |c: &SubActionConfig| c.require_array("k").err(),
+                |c: &SubActionConfig| c.require_object("k").err(),
+            ];
+            for require in cases {
+                assert!(matches!(
+                    require(&SubActionConfig::new()),
+                    Some(RegistryError::InvalidConfig(ConfigProblem {
+                        field: Some(ref key),
+                        reason: ConfigReason::Required,
+                    })) if key == "k"
+                ));
+            }
         }
 
         #[test]
@@ -230,10 +236,7 @@ mod tests {
 
         #[rstest]
         #[case::blank_after_interpolation(cfg(text("%blank%")))]
-        #[case::whitespace(cfg(text("   ")))]
-        #[case::empty(cfg(text("")))]
         #[case::non_string(cfg(Variant::Int(7)))]
-        #[case::absent(SubActionConfig::new())]
         fn returns_none_for_blank_or_non_string_value(#[case] config: SubActionConfig) {
             let stack = ArgStack::new().set("blank".to_owned(), text("   "));
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);

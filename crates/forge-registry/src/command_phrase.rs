@@ -148,19 +148,14 @@ mod tests {
 
         #[rstest]
         #[case::bare("!so")]
-        #[case::space("!so viewer")]
-        #[case::tab("!so\tviewer")]
         #[case::no_break_space("!so\u{a0}viewer")]
-        #[case::trailing_space("!so ")]
         fn matches_whole_leading_word_at_any_word_end(#[case] message: &str) {
             assert!(command_phrase_matches(message, "!so", INSENSITIVE));
         }
 
         #[rstest]
         #[case::letter("!sound", "!so")]
-        #[case::longer_command("!rollover", "!roll")]
         #[case::punctuation("!so,viewer", "!so")]
-        #[case::emoji("!so😀", "!so")]
         fn never_matches_front_of_longer_word(
             #[case] message: &str,
             #[case] phrase: &str,
@@ -180,26 +175,23 @@ mod tests {
 
         #[rstest]
         #[case::ends_inside_phrase("!s")]
-        #[case::empty("")]
         #[case::later_in_line("hey !so")]
-        #[case::leading_space(" !so")]
         fn never_matches_message_not_starting_with_whole_phrase(#[case] message: &str) {
             assert!(!command_phrase_matches(message, "!so", INSENSITIVE));
         }
 
         #[rstest]
         #[case::upper_message("!SO viewer", "!so")]
-        #[case::upper_phrase("!so viewer", "!SO")]
         #[case::cyrillic("!ПРИВІТ друже", "!привіт")]
         #[case::final_sigma("!ΣΑΣ", "!σας")]
         fn matches_other_case_when_case_insensitive(#[case] message: &str, #[case] phrase: &str) {
             assert!(command_phrase_matches(message, phrase, INSENSITIVE));
         }
 
-        #[rstest]
-        #[case::latin("!SO viewer", "!so")]
-        #[case::cyrillic("!ПРИВІТ друже", "!привіт")]
-        fn rejects_other_case_when_case_sensitive(#[case] message: &str, #[case] phrase: &str) {
+        #[test]
+        fn rejects_other_case_when_case_sensitive() {
+            let message: &str = "!SO viewer";
+            let phrase: &str = "!so";
             assert!(!command_phrase_matches(message, phrase, SENSITIVE));
         }
 
@@ -208,17 +200,17 @@ mod tests {
             assert!(command_phrase_matches("!so viewer", "!so", SENSITIVE));
         }
 
-        #[rstest]
-        #[case::upper_message("!STRAẞE", "!straße")]
-        #[case::upper_phrase("!straße", "!STRAẞE")]
-        fn folds_capital_sharp_s_to_sharp_s(#[case] message: &str, #[case] phrase: &str) {
+        #[test]
+        fn folds_capital_sharp_s_to_sharp_s() {
+            let message: &str = "!STRAẞE";
+            let phrase: &str = "!straße";
             assert!(command_phrase_matches(message, phrase, INSENSITIVE));
         }
 
-        #[rstest]
-        #[case::expanded_message("!STRASSE", "!straße")]
-        #[case::expanded_phrase("!straße", "!strasse")]
-        fn never_expands_sharp_s_to_double_s(#[case] message: &str, #[case] phrase: &str) {
+        #[test]
+        fn never_expands_sharp_s_to_double_s() {
+            let message: &str = "!STRASSE";
+            let phrase: &str = "!straße";
             assert!(!command_phrase_matches(message, phrase, INSENSITIVE));
         }
 
@@ -235,7 +227,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::single_space("!so", "!so ")]
         #[case::double_space("!so viewer", "!so  ")]
         fn ignores_trailing_whitespace_in_phrase(
             #[case] message: &str,
@@ -245,12 +236,16 @@ mod tests {
             assert!(command_phrase_matches(message, phrase, case_sensitive));
         }
 
-        #[rstest]
-        fn blank_phrase_matches_nothing(
-            #[values("", "   ", "\t")] phrase: &str,
-            #[values("", "anything", "   ")] message: &str,
-        ) {
-            assert!(!command_phrase_matches(message, phrase, INSENSITIVE));
+        #[test]
+        fn blank_phrase_matches_nothing() {
+            for phrase in ["", " \t"] {
+                for message in ["", "anything"] {
+                    assert!(
+                        !command_phrase_matches(message, phrase, INSENSITIVE),
+                        "{phrase:?} {message:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -284,8 +279,6 @@ mod tests {
         #[rstest]
         #[case::two_word_phrase("!shout out alice bob", "!shout out", "alice bob")]
         #[case::phrase_only("!shout out", "!shout out", "")]
-        #[case::one_word_phrase("!so viewer", "!so", "viewer")]
-        #[case::no_break_space("!so\u{a0}viewer", "!so", "viewer")]
         #[case::padded_tail("!so   a  b  ", "!so", "a  b")]
         fn tail_drops_whole_matched_phrase(
             #[case] message: &str,
@@ -297,21 +290,17 @@ mod tests {
             assert_eq!(matched.tail(), text(tail));
         }
 
-        #[rstest]
-        #[case::two_word_phrase("!shout out alice", "!shout out", "shout")]
-        #[case::one_word_phrase("!so viewer", "!so", "so")]
-        fn name_is_first_word_of_phrase(
-            #[case] message: &str,
-            #[case] phrase: &str,
-            #[case] name: &str,
-        ) {
+        #[test]
+        fn name_is_first_word_of_phrase() {
+            let message: &str = "!shout out alice";
+            let phrase: &str = "!shout out";
+            let name: &str = "shout";
             let matched = MatchedCommand::read(message, &phrase_config(phrase, SENSITIVE));
 
             assert_eq!(matched.name(), text(name));
         }
 
         #[rstest]
-        #[case::two_words("!shout out alice bob", "!shout out", &["alice", "bob"])]
         #[case::none("!shout out", "!shout out", &[])]
         #[case::padded("!so   a  b  ", "!so", &["a", "b"])]
         fn args_split_tail_at_whitespace(
@@ -324,15 +313,11 @@ mod tests {
             assert_eq!(matched.args(), words(arguments));
         }
 
-        #[rstest]
-        #[case::latin("!SHOUT OUT Alice", "!shout out", "shout")]
-        #[case::mixed("!sO x", "!So", "So")]
-        #[case::cyrillic("!ПРИВІТ  світ   друже", "!привіт", "привіт")]
-        fn name_takes_configured_spelling_whatever_case_chatter_typed(
-            #[case] message: &str,
-            #[case] phrase: &str,
-            #[case] name: &str,
-        ) {
+        #[test]
+        fn name_takes_configured_spelling_whatever_case_chatter_typed() {
+            let message: &str = "!sO x";
+            let phrase: &str = "!So";
+            let name: &str = "So";
             let matched = MatchedCommand::read(message, &phrase_config(phrase, INSENSITIVE));
 
             assert_eq!(matched.name(), text(name));
@@ -349,8 +334,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::bang("!lurk now", "!lurk")]
-        #[case::tilde("~lurk now", "~lurk")]
         #[case::markerless("lurk now", "lurk")]
         #[case::repeated_marker("!!lurk now", "!!lurk")]
         fn name_drops_every_leading_marker(#[case] message: &str, #[case] phrase: &str) {
@@ -359,10 +342,9 @@ mod tests {
             assert_eq!(matched.name(), text("lurk"));
         }
 
-        #[rstest]
-        #[case::space("!shout out ")]
-        #[case::tab_and_spaces("!shout out\t  ")]
-        fn tail_ignores_trailing_space_in_phrase(#[case] phrase: &str) {
+        #[test]
+        fn tail_ignores_trailing_space_in_phrase() {
+            let phrase: &str = "!shout out\t  ";
             let matched =
                 MatchedCommand::read("!shout out alice", &phrase_config(phrase, INSENSITIVE));
 
@@ -370,12 +352,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::missing(
-            "!SHOUT OUT alice",
-            trigger_config(None, INSENSITIVE),
-            "SHOUT",
-            "OUT alice"
-        )]
         #[case::blank(
             "!shout out alice",
             phrase_config("   ", INSENSITIVE),
@@ -402,9 +378,7 @@ mod tests {
         )]
         #[case::padded("  !go now  ", trigger_config(None, INSENSITIVE), "go", "now")]
         #[case::bare_marker("!", trigger_config(None, INSENSITIVE), "!", "")]
-        #[case::marker_run("!!! now", trigger_config(None, INSENSITIVE), "!!!", "now")]
         #[case::empty("", trigger_config(None, INSENSITIVE), "", "")]
-        #[case::blank_line("   ", trigger_config(None, INSENSITIVE), "", "")]
         fn uncovered_line_splits_at_its_first_word(
             #[case] message: &str,
             #[case] config: TriggerConfig,

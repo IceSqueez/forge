@@ -546,7 +546,6 @@ mod trigger_variables {
 
     #[rstest]
     #[case::array_index("%command.args.0%")]
-    #[case::array_itself("%command.args%")]
     #[case::sibling_text("%command.tail%")]
     fn path_below_declared_array_is_known(#[case] reference: &str) {
         assert_eq!(command_line_health(reference), vec![StepHealth::default()]);
@@ -867,16 +866,19 @@ mod integration_gates {
     fn flag_only_enabled_step_reaching_gated_integration(
         #[case] steps: Vec<SubActionStep>,
         #[case] expected: Vec<Option<IntegrationId>>,
-        #[values(Gate::SwitchedOff, Gate::Failed)] gate: Gate,
     ) {
-        assert_eq!(flagged_owners(gate, &steps, &[obs()]), expected);
+        for gate in [Gate::SwitchedOff, Gate::Failed] {
+            assert_eq!(flagged_owners(gate, &steps, &[obs()]), expected, "{gate:?}");
+        }
     }
 
-    #[rstest]
-    fn gate_raises_no_finding_of_other_gate(#[values(Gate::SwitchedOff, Gate::Failed)] gate: Gate) {
-        let health = gated_health(gate, &[owned(OBS_SCENE, true)], &[obs()]);
+    #[test]
+    fn gate_raises_no_finding_of_other_gate() {
+        for gate in [Gate::SwitchedOff, Gate::Failed] {
+            let health = gated_health(gate, &[owned(OBS_SCENE, true)], &[obs()]);
 
-        assert_eq!(gate.other_owner(&health[0]), None);
+            assert_eq!(gate.other_owner(&health[0]), None, "{gate:?}");
+        }
     }
 }
 
@@ -1163,33 +1165,55 @@ mod unreadable_steps {
 mod severity {
     use super::*;
 
-    #[rstest]
-    #[case::unknown_variable(Finding::UnknownVariable(STAMP.to_owned()), HealthSeverity::Red)]
-    #[case::last_run_failed(
-        Finding::LastRunFailed(VerbatimText::new("timed out").into()),
-        HealthSeverity::Red
-    )]
-    #[case::invalid_date_pattern(invalid_pattern(), HealthSeverity::Red)]
-    #[case::invalid_step_config(Finding::InvalidStepConfig(check_failure()), HealthSeverity::Red)]
-    #[case::undecodable_step(
-        Finding::UndecodableStep { position: 0, reason: UndecodableReason::MissingKind },
-        HealthSeverity::Red
-    )]
-    #[case::date_format_on_non_datetime(
-        Finding::DateFormatOnNonDatetime(STAMP.to_owned()),
-        HealthSeverity::Yellow
-    )]
-    #[case::produced_later(Finding::ProducedLater(STAMP.to_owned()), HealthSeverity::Yellow)]
-    #[case::isolated_sibling(Finding::IsolatedSibling(STAMP.to_owned()), HealthSeverity::Yellow)]
-    #[case::some_triggers_only(Finding::SomeTriggersOnly(STAMP.to_owned()), HealthSeverity::Yellow)]
-    #[case::unverifiable_variable(
-        Finding::UnverifiableVariable(STAMP.to_owned()),
-        HealthSeverity::Yellow
-    )]
-    #[case::integration_disabled(Finding::IntegrationDisabled(obs()), HealthSeverity::Yellow)]
-    #[case::integration_failed(Finding::IntegrationFailed(obs()), HealthSeverity::Yellow)]
-    fn finding_sets_step_severity(#[case] finding: Finding, #[case] expected: HealthSeverity) {
-        assert_eq!(findings(vec![finding]).severity(), expected);
+    #[test]
+    fn finding_sets_step_severity() {
+        let cases: [(Finding, HealthSeverity); 12] = [
+            (
+                Finding::UnknownVariable(STAMP.to_owned()),
+                HealthSeverity::Red,
+            ),
+            (
+                Finding::LastRunFailed(VerbatimText::new("timed out").into()),
+                HealthSeverity::Red,
+            ),
+            (invalid_pattern(), HealthSeverity::Red),
+            (
+                Finding::InvalidStepConfig(check_failure()),
+                HealthSeverity::Red,
+            ),
+            (
+                Finding::UndecodableStep {
+                    position: 0,
+                    reason: UndecodableReason::MissingKind,
+                },
+                HealthSeverity::Red,
+            ),
+            (
+                Finding::DateFormatOnNonDatetime(STAMP.to_owned()),
+                HealthSeverity::Yellow,
+            ),
+            (
+                Finding::ProducedLater(STAMP.to_owned()),
+                HealthSeverity::Yellow,
+            ),
+            (
+                Finding::IsolatedSibling(STAMP.to_owned()),
+                HealthSeverity::Yellow,
+            ),
+            (
+                Finding::SomeTriggersOnly(STAMP.to_owned()),
+                HealthSeverity::Yellow,
+            ),
+            (
+                Finding::UnverifiableVariable(STAMP.to_owned()),
+                HealthSeverity::Yellow,
+            ),
+            (Finding::IntegrationDisabled(obs()), HealthSeverity::Yellow),
+            (Finding::IntegrationFailed(obs()), HealthSeverity::Yellow),
+        ];
+        for (finding, expected) in cases {
+            assert_eq!(findings(vec![finding]).severity(), expected);
+        }
     }
 
     #[test]

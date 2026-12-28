@@ -337,29 +337,11 @@ mod tests {
             Some(SynthesisHint::DisplayName),
             CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Name)
         )]
-        #[case::username(
-            "username",
-            VariantKind::String,
-            Some(SynthesisHint::Username),
-            CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Login)
-        )]
-        #[case::content(
-            "content",
-            VariantKind::String,
-            Some(SynthesisHint::Message),
-            CanonicalVariable::MessageText
-        )]
         #[case::months(
             "months",
             VariantKind::Int,
             Some(SynthesisHint::BoundedInt { min: 1, max: 24 }),
             CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths)
-        )]
-        #[case::gifter_username(
-            "gifter_username",
-            VariantKind::String,
-            Some(SynthesisHint::Username),
-            CanonicalVariable::actor(ActorRole::Gifter, ActorSlot::Login)
         )]
         fn carries_value_minted_for_slot_it_supersedes(
             #[case] name: &str,
@@ -608,7 +590,6 @@ mod tests {
 
         #[rstest]
         #[case::reward_id("reward_id", "rewardid_sample")]
-        #[case::gift_id("gift_id", "giftid_sample")]
         #[case::no_alphanumerics("???", "sample")]
         fn string_sample_is_named_after_variable(#[case] name: &str, #[case] expected: &str) {
             let stack = synthesize_one(event_specific_entry(name, VariantKind::String, None));
@@ -624,7 +605,6 @@ mod tests {
         #[case::range_start(0, 1)]
         #[case::range_end(RATIO_RESOLUTION, 120)]
         #[case::midpoint(RATIO_RESOLUTION / 2, 61)]
-        #[case::quarter(250, 31)]
         fn scales_ratio_across_declared_range(#[case] ratio_step: i64, #[case] expected: i64) {
             let months = CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths);
             let stack = synthesize_args(

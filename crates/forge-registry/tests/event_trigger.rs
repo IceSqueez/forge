@@ -74,14 +74,12 @@ mod variables {
         assert_eq!(read(payload, name), Some(expected));
     }
 
-    #[rstest]
-    #[case::text(TEXT)]
-    #[case::flag(FLAG)]
-    #[case::int(INT)]
-    #[case::float(FLOAT)]
-    #[case::text_list(LIST)]
-    fn omits_variable_when_payload_field_absent(#[case] name: &str) {
-        assert_eq!(read(json!({}), name), None);
+    #[test]
+    fn omits_variable_when_payload_field_absent() {
+        let cases: [&str; 5] = [TEXT, FLAG, INT, FLOAT, LIST];
+        for name in cases {
+            assert_eq!(read(json!({}), name), None);
+        }
     }
 
     #[rstest]

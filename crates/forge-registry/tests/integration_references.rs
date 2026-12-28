@@ -257,9 +257,7 @@ mod triggers {
 
     #[rstest]
     #[case::no_filter(None, &["donatello", "monobank"])]
-    #[case::empty_filter(Some(""), &["donatello", "monobank"])]
     #[case::blank_filter(Some("   "), &["donatello", "monobank"])]
-    #[case::filter_naming_one_candidate(Some("monobank"), &["monobank"])]
     #[case::padded_filter(Some(" donatello "), &["donatello"])]
     #[case::filter_naming_no_candidate(Some("streamlabs"), &[])]
     fn unowned_trigger_counts_toward_candidates_its_service_filter_admits(

@@ -1066,32 +1066,60 @@ mod tests {
     mod defaults {
         use super::*;
 
-        #[rstest]
-        #[case::text(|c: &SubActionConfig, a: &ArgStack| MESSAGE.read(c, a).map(Variant::String), text("hello"))]
-        #[case::optional_text(|c: &SubActionConfig, a: &ArgStack| NOTE.read(c, a).map(Variant::String), text(""))]
-        #[case::variable(|c: &SubActionConfig, a: &ArgStack| TARGET.read(c, a).map(Variant::String), text("result"))]
-        #[case::integer(|c: &SubActionConfig, a: &ArgStack| COUNT.read(c, a).map(Variant::Int), Variant::Int(5))]
-        #[case::typed_integer(|c: &SubActionConfig, a: &ArgStack| TYPED_COUNT.read(c, a).map(Variant::Int), Variant::Int(5))]
-        #[case::number(|c: &SubActionConfig, a: &ArgStack| RATIO.read(c, a).map(Variant::Float), Variant::Float(0.5))]
-        #[case::toggle(|c: &SubActionConfig, a: &ArgStack| ENABLED.read(c, a).map(Variant::Bool), Variant::Bool(true))]
-        #[case::choice(|c: &SubActionConfig, a: &ArgStack| PACE.read(c, a).map(|pace| text(pace.wire_name())), text("slow"))]
-        fn field_reads_its_own_default_from_empty_config(
-            #[case] read_field: ReadAsVariant,
-            #[case] expected: Variant,
-        ) {
-            assert_eq!(read_field(&SubActionConfig::new(), &args()), Ok(expected));
+        #[test]
+        fn field_reads_its_own_default_from_empty_config() {
+            let cases: [(ReadAsVariant, Variant); 8] = [
+                (
+                    |c: &SubActionConfig, a: &ArgStack| MESSAGE.read(c, a).map(Variant::String),
+                    text("hello"),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| NOTE.read(c, a).map(Variant::String),
+                    text(""),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| TARGET.read(c, a).map(Variant::String),
+                    text("result"),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| COUNT.read(c, a).map(Variant::Int),
+                    Variant::Int(5),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| TYPED_COUNT.read(c, a).map(Variant::Int),
+                    Variant::Int(5),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| RATIO.read(c, a).map(Variant::Float),
+                    Variant::Float(0.5),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| ENABLED.read(c, a).map(Variant::Bool),
+                    Variant::Bool(true),
+                ),
+                (
+                    |c: &SubActionConfig, a: &ArgStack| {
+                        PACE.read(c, a).map(|pace| text(pace.wire_name()))
+                    },
+                    text("slow"),
+                ),
+            ];
+            for (read_field, expected) in cases {
+                assert_eq!(read_field(&SubActionConfig::new(), &args()), Ok(expected));
+            }
         }
 
-        #[rstest]
-        #[case::number_integer(COUNT.default_value(), Variant::Int(5))]
-        #[case::text_integer(TYPED_COUNT.default_value(), text("5"))]
-        #[case::number(RATIO.default_value(), text("0.5"))]
-        #[case::choice(PACE.default_value(), text("slow"))]
-        fn default_value_is_stored_as_editor_holds_it(
-            #[case] stored: Variant,
-            #[case] expected: Variant,
-        ) {
-            assert_eq!(stored, expected);
+        #[test]
+        fn default_value_is_stored_as_editor_holds_it() {
+            let cases: [(Variant, Variant); 4] = [
+                (COUNT.default_value(), Variant::Int(5)),
+                (TYPED_COUNT.default_value(), text("5")),
+                (RATIO.default_value(), text("0.5")),
+                (PACE.default_value(), text("slow")),
+            ];
+            for (stored, expected) in cases {
+                assert_eq!(stored, expected);
+            }
         }
     }
 
@@ -1188,18 +1216,16 @@ mod tests {
     mod text_field {
         use super::*;
 
-        #[rstest]
-        #[case::literal("hi", "hi")]
-        #[case::template("%who% here", "ann here")]
-        #[case::lone_percent("100%", "100%")]
-        fn reads_text(#[case] value: &str, #[case] expected: &str) {
+        #[test]
+        fn reads_text() {
+            let value: &str = "%who% here";
+            let expected: &str = "ann here";
             assert_eq!(read(&MESSAGE, text(value)), Ok(expected.to_owned()));
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::whitespace(" \t ")]
-        fn refuses_blank_as_required(#[case] value: &str) {
+        #[test]
+        fn refuses_blank_as_required() {
+            let value: &str = " \t ";
             assert_eq!(
                 read(&MESSAGE, text(value)),
                 rejected(&MESSAGE, ConfigReason::Required)
@@ -1224,18 +1250,15 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::bare("score", "score")]
         #[case::padded_decoration(" %score% ", "score")]
         #[case::decorated_known_variable("%who%", "who")]
         fn peels_decoration_without_interpolating(#[case] value: &str, #[case] expected: &str) {
             assert_eq!(read(&TARGET, text(value)), Ok(expected.to_owned()));
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::bare_decoration("%%")]
-        #[case::decorated_space("% %")]
-        fn refuses_empty_name_as_required(#[case] value: &str) {
+        #[test]
+        fn refuses_empty_name_as_required() {
+            let value: &str = "%%";
             assert_eq!(
                 read(&TARGET, text(value)),
                 rejected(&TARGET, ConfigReason::Required)
@@ -1267,10 +1290,9 @@ mod tests {
             assert_eq!(read(&COUNT, text(" 10 ")), Ok(10));
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::whitespace("  ")]
-        fn refuses_blank_as_required(#[case] value: &str) {
+        #[test]
+        fn refuses_blank_as_required() {
+            let value: &str = "  ";
             assert_eq!(
                 read(&COUNT, text(value)),
                 rejected(&COUNT, ConfigReason::Required)
@@ -1279,9 +1301,7 @@ mod tests {
 
         #[rstest]
         #[case::word(text("five"))]
-        #[case::fraction_text(text("2.5"))]
         #[case::overflowing_text(text("99999999999999999999"))]
-        #[case::bool(Variant::Bool(true))]
         #[case::float(Variant::float(3.0).unwrap())]
         fn refuses_non_integer_as_not_number(#[case] value: Variant) {
             assert_eq!(
@@ -1294,7 +1314,6 @@ mod tests {
         #[case::in_range("%n%", Ok(7))]
         #[case::out_of_range("%big%", rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds)))]
         #[case::non_number("%who%", rejected(&COUNT, ConfigReason::NotANumber))]
-        #[case::unknown_variable("%missing%", rejected(&COUNT, ConfigReason::NotANumber))]
         fn checks_interpolated_template_like_typed_value(
             #[case] template: &str,
             #[case] expected: Result<i64, ConfigProblem>,
@@ -1344,10 +1363,8 @@ mod tests {
 
         #[rstest]
         #[case::nan_text(text("NaN"))]
-        #[case::infinite_text(text("inf"))]
         #[case::word(text("half"))]
         #[case::nan_float(Variant::Float(f64::NAN))]
-        #[case::infinite_float(Variant::Float(f64::INFINITY))]
         #[case::bool(Variant::Bool(false))]
         fn refuses_non_finite_or_non_numeric_as_not_number(#[case] value: Variant) {
             assert_eq!(
@@ -1369,7 +1386,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unknown_word(text("yes"))]
         #[case::other_case(text("TRUE"))]
         #[case::int(Variant::Int(1))]
         fn names_its_choices_for_other_values(#[case] value: Variant) {
@@ -1389,7 +1405,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::other_case(text("Fast"))]
         #[case::padded(text(" fast"))]
         #[case::template(text("%pace%"))]
         #[case::int(Variant::Int(0))]

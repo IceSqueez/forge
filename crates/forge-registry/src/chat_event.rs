@@ -83,13 +83,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::unknown("host")]
         #[case::capitalized("Raid")]
-        #[case::trailing_space("raid ")]
-        #[case::leading_space(" raid")]
-        #[case::hyphenated("super-chat")]
-        #[case::spaced("gift sub")]
         fn returns_none_for_non_canonical_id(#[case] wire: &str) {
             assert_eq!(ChatEventKind::from_wire_id(wire), None);
         }

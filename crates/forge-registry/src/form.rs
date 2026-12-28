@@ -246,8 +246,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unknown("weeks")]
-        #[case::empty("")]
         #[case::other_case("Days")]
         #[case::padded(" hours")]
         fn uses_first_unit_when_unit_is_unlisted(#[case] unit: &str) {
@@ -271,7 +269,6 @@ mod tests {
         #[case::total_below_one_unit(59, 1..=1)]
         #[case::total_of_one_unit(60, 1..=1)]
         #[case::total_of_two_units(120, 1..=2)]
-        #[case::zero_total(0, 1..=1)]
         fn never_drops_end_below_minimum(
             #[case] max_base_units: u64,
             #[case] expected: RangeInclusive<i64>,

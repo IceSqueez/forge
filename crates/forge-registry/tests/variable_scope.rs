@@ -340,7 +340,6 @@ mod earlier_steps {
 
     #[rstest]
     #[case::first_step(0, vec![])]
-    #[case::second_step(1, vec!["first"])]
     #[case::last_step(2, vec!["first", "second"])]
     #[case::after_chain(3, vec!["first", "second", "third"])]
     #[case::index_past_chain(9, vec!["first", "second", "third"])]

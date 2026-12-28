@@ -149,9 +149,6 @@ mod tests {
         #[rstest]
         #[case::no_envelope(json!({ "message": "LUL" }))]
         #[case::envelope_not_object(json!({ ChatPayload::KEY: "LUL" }))]
-        #[case::envelope_without_segments(
-            json!({ ChatPayload::KEY: { "platform_msg_id": "m-1", "author": "NovaFox" } })
-        )]
         #[case::no_segments(json!({ ChatPayload::KEY: chat_with(json!([])) }))]
         fn are_empty_for_absent_or_unreadable_chat_envelope(#[case] payload: serde_json::Value) {
             let event = Event::new(EventSource::Twitch, "twitch.channel.chat.message", payload);

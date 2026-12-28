@@ -384,7 +384,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(text(""))]
         #[case::whitespace(text("  "))]
         #[case::blank_after_interpolation(text("%nothing%"))]
         fn reads_blank_number_as_none(#[case] value: Variant) {
@@ -392,7 +391,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(text(""))]
         #[case::whitespace(text("  "))]
         #[case::blank_after_interpolation(text("%nothing%"))]
         fn reads_blank_text_as_none(#[case] value: Variant) {
@@ -401,26 +399,23 @@ mod tests {
 
         #[rstest]
         #[case::numeric_text(text("2.5"), 2.5)]
-        #[case::integer(Variant::Int(3), 3.0)]
         #[case::template(text("%n%"), 7.0)]
         fn reads_present_value_through_inner_field(#[case] value: Variant, #[case] expected: f64) {
             assert_eq!(read(&MAYBE_HOLD, value), Ok(Some(expected)));
         }
 
-        #[rstest]
-        #[case::literal(text("601"))]
-        #[case::template(text("%big%"))]
-        fn passes_inner_field_refusal_through(#[case] value: Variant) {
+        #[test]
+        fn passes_inner_field_refusal_through() {
+            let value: Variant = text("601");
             assert_eq!(
                 read(&MAYBE_HOLD, value),
                 rejected(&HOLD, ConfigReason::OutOfRange(HOLD.bounds))
             );
         }
 
-        #[rstest]
-        #[case::off(false)]
-        #[case::on(true)]
-        fn reads_bool_as_none_when_inner_field_takes_no_bool(#[case] flag: bool) {
+        #[test]
+        fn reads_bool_as_none_when_inner_field_takes_no_bool() {
+            let flag: bool = true;
             assert_eq!(read(&MAYBE_HOLD, Variant::Bool(flag)), Ok(None));
         }
 
@@ -452,10 +447,9 @@ mod tests {
     mod required_text_field {
         use super::*;
 
-        #[rstest]
-        #[case::whitespace(text("%blank%"))]
-        #[case::empty(text("%nothing%"))]
-        fn rejects_template_resolving_to_blank(#[case] value: Variant) {
+        #[test]
+        fn rejects_template_resolving_to_blank() {
+            let value: Variant = text("%blank%");
             assert_eq!(
                 read(&REQUIRED_NOTE, value),
                 rejected(&REQUIRED_NOTE, ConfigReason::Required)

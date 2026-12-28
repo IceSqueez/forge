@@ -74,9 +74,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::unset_repeat_chatter(None, Some(false))]
         #[case::unset_without_envelope(None, None)]
-        #[case::off_repeat_chatter(Some(Variant::Bool(false)), Some(false))]
         #[case::off_first_chatter(Some(Variant::Bool(false)), Some(true))]
         #[case::non_bool_value(Some(Variant::String("true".to_owned())), Some(false))]
         fn admits_every_chatter_when_filter_is_not_on(

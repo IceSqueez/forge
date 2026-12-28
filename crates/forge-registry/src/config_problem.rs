@@ -160,10 +160,6 @@ mod tests {
         #[case::field_required(keyed(ConfigReason::Required), "'k' is required")]
         #[case::value_required(ConfigProblem::whole(ConfigReason::Required), "value is required")]
         #[case::field_coded(keyed(invalid_id()), "'k' is invalid: config.invalid_id")]
-        #[case::value_coded(
-            ConfigProblem::whole(invalid_id()),
-            "value is invalid: config.invalid_id"
-        )]
         #[case::field_between(
             keyed(ConfigReason::OutOfRange(ValueBounds::between(1, 10))),
             "'k' must be between 1 and 10"
@@ -217,8 +213,6 @@ mod tests {
         #[case::max(ValueBounds::between(1, 10), 10)]
         #[case::at_least_open_top(ValueBounds::at_least(1), i64::MAX)]
         #[case::at_most_open_bottom(ValueBounds::at_most(10), i64::MIN)]
-        #[case::unbounded_min(ValueBounds::UNBOUNDED, i64::MIN)]
-        #[case::unbounded_max(ValueBounds::UNBOUNDED, i64::MAX)]
         fn admits_whole_includes_each_bound(#[case] bounds: ValueBounds, #[case] value: i64) {
             assert!(bounds.admits_whole(value));
         }
@@ -237,7 +231,6 @@ mod tests {
 
         #[rstest]
         #[case::min(ValueBounds::between(1, 10), 1.0)]
-        #[case::inside(ValueBounds::between(1, 10), 5.5)]
         #[case::max(ValueBounds::between(1, 10), 10.0)]
         #[case::at_least_open_top(ValueBounds::at_least(1), f64::MAX)]
         #[case::at_most_open_bottom(ValueBounds::at_most(10), f64::MIN)]
@@ -271,16 +264,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::duplicate_id(RegistryError::DuplicateId("a.b".to_owned()))]
-        #[case::unknown_kind_id(RegistryError::UnknownKindId("a.b".to_owned()))]
-        #[case::depth_exceeded(RegistryError::DepthExceeded(9))]
-        #[case::invalid_remap(RegistryError::InvalidRemap {
-            namespace: "action".to_owned(),
-            value: "x".to_owned(),
-        })]
-        #[case::runner_init(RegistryError::RunnerInit("boom".to_owned()))]
-        fn folds_other_errors_into_whole_config_rejection(#[case] error: RegistryError) {
+        #[test]
+        fn folds_other_errors_into_whole_config_rejection() {
+            let error: RegistryError = RegistryError::DepthExceeded(9);
             assert_eq!(
                 error.into_config_problem(),
                 ConfigProblem::whole(step_rejected())

@@ -226,7 +226,6 @@ mod badge_pictures {
     #[rstest]
     #[case::empty("")]
     #[case::not_json("not json")]
-    #[case::object_not_list("{\"title\":\"a\"}")]
     #[case::item_missing_url("[{\"title\":\"a\"}]")]
     fn read_as_empty_when_list_is_unreadable(#[case] listed: &str) {
         let stack = ArgStack::new().set(

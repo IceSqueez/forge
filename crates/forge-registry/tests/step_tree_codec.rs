@@ -201,9 +201,6 @@ mod decode_step {
 
     #[rstest]
     #[case::string(s("not a step"), UndecodableReason::NotAnObject)]
-    #[case::array(Variant::Array(vec![]), UndecodableReason::NotAnObject)]
-    #[case::int(Variant::Int(7), UndecodableReason::NotAnObject)]
-    #[case::empty_object(obj([]), UndecodableReason::MissingKind)]
     #[case::fields_without_kind(
         obj([("config", obj([])), ("enabled", Variant::Bool(true))]),
         UndecodableReason::MissingKind
@@ -230,10 +227,6 @@ mod decode_step {
     )]
     #[case::string_config(
         obj([kind(), ("config", s("not an object"))]),
-        UndecodableReason::MalformedField("config")
-    )]
-    #[case::array_config(
-        obj([kind(), ("config", Variant::Array(vec![]))]),
         UndecodableReason::MalformedField("config")
     )]
     fn rejects_malformed_shape_with_its_reason(

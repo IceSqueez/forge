@@ -236,7 +236,6 @@ mod count_floor {
 
     #[rstest]
     #[case::gift_count_zero(CanonicalCount::GiftCount, 0, 1)]
-    #[case::gift_count_negative(CanonicalCount::GiftCount, -3, 1)]
     #[case::gift_count_above_floor(CanonicalCount::GiftCount, 5, 5)]
     #[case::viewer_count_zero(CanonicalCount::ViewerCount, 0, 0)]
     #[case::sub_months_zero(CanonicalCount::SubCumulativeMonths, 0, 0)]

@@ -6,9 +6,10 @@ use std::time::Duration;
 use forge_registry::{
     AmountUnit, BlankableSelectField, ChainLayout, CodeField, CodeKind, CodeLanguage,
     ConfigProblem, ConfigReason, ConfigSpec, DateTimeField, DeclaredField, DependentSelectField,
-    DurationBounds, DurationField, DynamicSelectField, FormField, Interpolation, JsonObjectField,
-    LinesField, ListedChoiceField, OptionalField, OptionalSwitch, StepChainField, TemplateField,
-    TextEditor, TextField, TypedField, UnitAmountBounds, UnitAmountField, ValueBounds, ValueField,
+    DurationBounds, DurationField, DynamicSelectField, EncodedTextField, FormField, Interpolation,
+    JsonObjectField, LinesField, ListedChoiceField, OptionalField, OptionalSwitch, StepChainField,
+    TemplateEncoding, TemplateField, TextEditor, TextField, TypedField, UnitAmountBounds,
+    UnitAmountField, ValueBounds, ValueField,
 };
 use forge_types::{ActionId, ArgStack, MessageCode, MessageRef, SubActionConfig, Variant};
 use rstest::rstest;
@@ -1009,5 +1010,50 @@ mod unit_amount_field {
         let config = delay_config(text("%n%"), Some(text("hours")));
 
         assert_eq!(DELAY.check(&config, Interpolation::Deferred), Ok(()));
+    }
+
+    #[test]
+    fn deferred_check_refuses_literal_amount_outside_range() {
+        let config = delay_config(Variant::Int(121), Some(text("minutes")));
+
+        assert_eq!(
+            DELAY.check(&config, Interpolation::Deferred),
+            rejected(
+                "delay_amount",
+                ConfigReason::OutOfRange(ValueBounds::between(1, 120))
+            )
+        );
+    }
+}
+
+mod encoded_text_field {
+    use super::*;
+
+    const NOTE: EncodedTextField = EncodedTextField {
+        key: "note",
+        label: "Note",
+        editor: TextEditor::Area,
+        default: "fallback",
+        required: true,
+        encoding: TemplateEncoding::Verbatim,
+    };
+
+    fn read_note(field: &EncodedTextField, template: &str) -> Result<String, ConfigProblem> {
+        field.read(&stored("note", text(template)), &json_args())
+    }
+
+    #[test]
+    fn verbatim_renders_reference_as_plain_text() {
+        assert_eq!(read_note(&NOTE, "hi %who%"), Ok("hi ann".to_owned()));
+    }
+
+    #[test]
+    fn encoded_as_json_renders_reference_as_json_string() {
+        let json = NOTE.encoded_as(TemplateEncoding::Json);
+
+        assert_eq!(
+            read_note(&json, "%msg%"),
+            Ok(r#""say \"hi\" to C:\\temp\nnext line""#.to_owned())
+        );
     }
 }

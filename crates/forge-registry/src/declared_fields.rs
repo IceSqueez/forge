@@ -1054,11 +1054,11 @@ mod tests {
     }
 
     fn read<F: TypedField>(field: &F, value: Variant) -> Result<F::Value, ConfigProblem> {
-        field.read(&stored(field.key(), value), &args())
+        field.read(&stored(field.form_field().key(), value), &args())
     }
 
     fn rejected<T>(field: &impl TypedField, reason: ConfigReason) -> Result<T, ConfigProblem> {
-        Err(ConfigProblem::field(field.key(), reason))
+        Err(ConfigProblem::field(field.form_field().key(), reason))
     }
 
     type ReadAsVariant = fn(&SubActionConfig, &ArgStack) -> Result<Variant, ConfigProblem>;

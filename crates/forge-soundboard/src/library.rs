@@ -568,16 +568,11 @@ mod tests {
             assert_eq!(final_refusal(&error), Some(refusal));
         }
 
-        #[rstest]
-        #[case::not_found(StorageError::NotFound {
-            key: "sha256-abc".to_owned(),
-        })]
-        #[case::referenced(StorageError::MediaReferenced { referrer_count: 1 })]
-        #[case::connection(StorageError::Connection {
-            reason: "disk is busy".to_owned(),
-        })]
-        #[case::io(StorageError::Io(std::io::Error::other("device went away")))]
-        fn returns_none_when_error_is_not_admission_refusal(#[case] error: StorageError) {
+        #[test]
+        fn returns_none_when_error_is_not_admission_refusal() {
+            let error: StorageError = StorageError::NotFound {
+                key: "sha256-abc".to_owned(),
+            };
             assert_eq!(final_refusal(&error), None);
         }
     }

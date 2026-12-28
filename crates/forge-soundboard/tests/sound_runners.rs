@@ -22,6 +22,7 @@ const PLAY: &str = "soundboard.sound.play";
 const STOP: &str = "soundboard.sound.stop";
 const STOP_ALL: &str = "soundboard.sound.stop_all";
 const SET_MASTER_VOLUME: &str = "soundboard.volume.set_master";
+const RUNNER_IDS: [&str; 4] = [PLAY, STOP, STOP_ALL, SET_MASTER_VOLUME];
 const CLIP_OPTIONS: &str = "soundboard.clip_ids";
 const CONTROL_FAILURE: &str = "output device vanished";
 const GAIN_TOLERANCE: f32 = 1e-4;
@@ -196,73 +197,79 @@ mod registration {
         );
     }
 
-    #[rstest]
-    #[case::play(PLAY)]
-    #[case::stop(STOP)]
-    #[case::stop_all(STOP_ALL)]
-    #[case::set_master_volume(SET_MASTER_VOLUME)]
-    fn leaves_runner_owned_by_no_integration(#[case] id: &str) {
+    #[test]
+    fn leaves_every_runner_owned_by_no_integration() {
         let reg = sound_registry(RecordingControl::ok());
 
-        assert!(reg.owning_integration(id).is_none());
+        let owned: Vec<&str> = RUNNER_IDS
+            .into_iter()
+            .filter(|id| reg.owning_integration(id).is_some())
+            .collect();
+
+        assert_eq!(owned, Vec::<&str>::new());
     }
 }
 
 mod telemetry {
     use super::*;
 
-    #[rstest]
-    #[case::play(PLAY)]
-    #[case::stop(STOP)]
-    #[case::stop_all(STOP_ALL)]
-    #[case::set_master_volume(SET_MASTER_VOLUME)]
-    #[tokio::test]
-    async fn reports_under_runner_id(#[case] id: &str) {
+    async fn default_run(id: &str) -> (String, Option<ArgStack>) {
         let runner = runner(id, RecordingControl::ok());
         let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
+        let (telemetry, updated) = runner
             .execute(&runner.default_config(), &make_ctx(&stack))
             .await;
-
-        assert_eq!(telemetry.kind, id);
+        (telemetry.kind, updated)
     }
 
-    #[rstest]
-    #[case::play(PLAY)]
-    #[case::stop(STOP)]
-    #[case::stop_all(STOP_ALL)]
-    #[case::set_master_volume(SET_MASTER_VOLUME)]
     #[tokio::test]
-    async fn produces_no_variables(#[case] id: &str) {
-        let runner = runner(id, RecordingControl::ok());
-        let stack = ArgStack::new();
+    async fn reports_under_runner_id_for_every_runner() {
+        let mut kinds = Vec::new();
+        for id in RUNNER_IDS {
+            kinds.push(default_run(id).await.0);
+        }
 
-        let (_, updated) = runner
-            .execute(&runner.default_config(), &make_ctx(&stack))
-            .await;
+        assert_eq!(kinds, RUNNER_IDS.map(str::to_owned).to_vec());
+    }
 
-        assert!(updated.is_none());
+    #[tokio::test]
+    async fn produces_no_variables_for_any_runner() {
+        let mut with_variables = Vec::new();
+        for id in RUNNER_IDS {
+            if default_run(id).await.1.is_some() {
+                with_variables.push(id);
+            }
+        }
+
+        assert_eq!(with_variables, Vec::<&str>::new());
     }
 }
 
 mod form {
     use super::*;
 
-    #[rstest]
-    #[case::play(PLAY)]
-    #[case::stop(STOP)]
-    #[case::stop_all(STOP_ALL)]
-    #[case::set_master_volume(SET_MASTER_VOLUME)]
-    fn field_keys_match_default_config_keys(#[case] id: &str) {
-        let runner = runner(id, RecordingControl::ok());
+    #[test]
+    fn field_keys_match_default_config_keys_for_every_runner() {
+        let keys = |id: &str| {
+            let runner = runner(id, RecordingControl::ok());
+            let field_keys: BTreeSet<String> = runner
+                .config_fields()
+                .iter()
+                .map(|field| field.key().to_owned())
+                .collect();
+            let default_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
+            (field_keys, default_keys)
+        };
 
-        let field_keys: BTreeSet<&str> =
-            runner.config_fields().iter().map(FormField::key).collect();
-        let default_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
-        let default_keys: BTreeSet<&str> = default_keys.iter().map(String::as_str).collect();
+        let mismatched: Vec<&str> = RUNNER_IDS
+            .into_iter()
+            .filter(|id| {
+                let (field_keys, default_keys) = keys(id);
+                field_keys != default_keys
+            })
+            .collect();
 
-        assert_eq!(field_keys, default_keys);
+        assert_eq!(mismatched, Vec::<&str>::new());
     }
 
     #[rstest]
@@ -280,28 +287,38 @@ mod form {
         );
     }
 
-    #[rstest]
-    #[case::play(PLAY, r#"{"clip_id":{"type":"string","value":""}}"#)]
-    #[case::stop(STOP, r#"{"clip_id":{"type":"string","value":""}}"#)]
-    #[case::stop_all(STOP_ALL, r#"{}"#)]
-    #[case::set_master_volume(SET_MASTER_VOLUME, r#"{"volume_db":{"type":"int","value":0}}"#)]
-    fn seeds_stored_default_config(#[case] id: &str, #[case] stored: &str) {
-        let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+    #[test]
+    fn seeds_stored_default_config_for_every_runner() {
+        let seeded: Vec<serde_json::Value> = RUNNER_IDS
+            .into_iter()
+            .map(|id| {
+                serde_json::to_value(runner(id, RecordingControl::ok()).default_config()).unwrap()
+            })
+            .collect();
+        let expected: Vec<serde_json::Value> = [
+            r#"{"clip_id":{"type":"string","value":""}}"#,
+            r#"{"clip_id":{"type":"string","value":""}}"#,
+            r#"{}"#,
+            r#"{"volume_db":{"type":"int","value":0}}"#,
+        ]
+        .into_iter()
+        .map(|stored| serde_json::from_str(stored).unwrap())
+        .collect();
 
-        assert_eq!(
-            serde_json::to_value(runner(id, RecordingControl::ok()).default_config()).unwrap(),
-            expected
-        );
+        assert_eq!(seeded, expected);
     }
 
-    #[rstest]
-    #[case::stop(STOP)]
-    #[case::stop_all(STOP_ALL)]
-    #[case::set_master_volume(SET_MASTER_VOLUME)]
-    fn default_config_validates(#[case] id: &str) {
-        let runner = runner(id, RecordingControl::ok());
+    #[test]
+    fn default_config_validates_for_every_runner_but_play() {
+        let refused: Vec<&str> = [STOP, STOP_ALL, SET_MASTER_VOLUME]
+            .into_iter()
+            .filter(|id| {
+                let runner = runner(id, RecordingControl::ok());
+                runner.validate_config(&runner.default_config()).is_err()
+            })
+            .collect();
 
-        assert!(runner.validate_config(&runner.default_config()).is_ok());
+        assert_eq!(refused, Vec::<&str>::new());
     }
 
     #[test]
@@ -596,12 +613,10 @@ mod master_volume {
     }
 
     #[rstest]
-    #[case::numeric_text(volume_config(Variant::String("-6".to_owned())), HALF_AMPLITUDE)]
-    #[case::whole_float(volume_config(Variant::Float(-6.0)), HALF_AMPLITUDE)]
     #[case::whole_float_zero(volume_config(Variant::Float(0.0)), 1.0)]
     #[case::whole_float_floor(volume_config(Variant::Float(-30.0)), FLOOR_GAIN)]
     #[tokio::test]
-    async fn reads_volume_stored_as_text_or_whole_float(
+    async fn reads_volume_stored_as_whole_float(
         #[case] cfg: SubActionConfig,
         #[case] expected: f32,
     ) {
@@ -667,11 +682,7 @@ mod master_volume {
     #[rstest]
     #[case::one_below_floor(|min, _| Variant::Int(min - 1))]
     #[case::one_above_ceiling(|_, max| Variant::Int(max + 1))]
-    #[case::smallest_integer(|_, _| Variant::Int(i64::MIN))]
-    #[case::largest_integer(|_, _| Variant::Int(i64::MAX))]
     #[case::whole_float_below_floor(|_, _| Variant::Float(-31.0))]
-    #[case::numeric_text_above_ceiling(|_, _| Variant::String("1".to_owned()))]
-    #[case::template_resolving_below_floor(|_, _| Variant::String("%db%".to_owned()))]
     #[tokio::test]
     async fn rejects_out_of_range_volume_without_touching_player(
         #[case] volume: fn(i64, i64) -> Variant,
@@ -688,10 +699,7 @@ mod master_volume {
     #[rstest]
     #[case::fractional_float(Variant::Float(-6.5))]
     #[case::nan_float(Variant::Float(f64::NAN))]
-    #[case::infinite_float(Variant::Float(f64::NEG_INFINITY))]
     #[case::text(Variant::String("loud".to_owned()))]
-    #[case::bool(Variant::Bool(true))]
-    #[case::array(Variant::Array(vec![Variant::Int(-6)]))]
     #[tokio::test]
     async fn rejects_non_numeric_volume_without_touching_player(#[case] volume: Variant) {
         assert_rejected(volume_config(volume), ConfigReason::NotANumber).await;

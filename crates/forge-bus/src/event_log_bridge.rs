@@ -415,6 +415,23 @@ mod tests {
                 nested_leaf(MAX_DEPTH, expected)
             );
         }
+
+        #[test]
+        fn nested_arrays_count_toward_cap() {
+            let mut value = json!([1, 2, 3]);
+            for _ in 0..MAX_DEPTH {
+                value = json!([value]);
+            }
+
+            assert_eq!(
+                project(value),
+                format!(
+                    "{}[3 items]{}",
+                    "[".repeat(MAX_DEPTH),
+                    "]".repeat(MAX_DEPTH)
+                )
+            );
+        }
     }
 
     mod entry_cap {

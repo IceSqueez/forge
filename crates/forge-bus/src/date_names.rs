@@ -16,3 +16,18 @@ impl DateNamesHandle {
         *self.0.load()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clone_reads_language_set_through_original() {
+        let handle = DateNamesHandle::new(NamesLanguage::En);
+        let reader = handle.clone();
+
+        handle.set_language(NamesLanguage::Uk);
+
+        assert_eq!(reader.language(), NamesLanguage::Uk);
+    }
+}

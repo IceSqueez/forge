@@ -195,3 +195,20 @@ impl LossWatch {
         Some(self.ledger.upgrade()?.report())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn total_sums_every_loss_kind() {
+        let loss = LossCount {
+            priority_dropped: 1,
+            bulk_dropped: 2,
+            skipped: 4,
+            unwritten: 8,
+        };
+
+        assert_eq!(loss.total(), 15);
+    }
+}

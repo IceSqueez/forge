@@ -1668,4 +1668,110 @@ mod tests {
             assert_eq!(bus.lookup(id).is_some(), kept);
         }
     }
+
+    fn test_marked_root() -> Event {
+        Event::new(
+            EventSource::Twitch,
+            "twitch.chat",
+            serde_json::json!({ "test": true }),
+        )
+    }
+
+    fn live_root() -> Event {
+        Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null)
+    }
+
+    mod rehearsal {
+        use super::*;
+
+        #[rstest]
+        #[case::live(live_root(), None)]
+        #[case::test_marked(test_marked_root(), Some(RehearsalKind::TestRun))]
+        #[case::replayed(replayed_root("twitch.chat"), Some(RehearsalKind::Replay))]
+        fn held_child_reports_rehearsal_kind_of_its_root(
+            #[case] root: Event,
+            #[case] expected: Option<RehearsalKind>,
+        ) {
+            let bus = null_bus();
+            let start = child_of(&root, "action.start", 1);
+            let start_id = start.id;
+            bus.publish(root);
+            let _held = bus.publish_held(start);
+
+            assert_eq!(bus.rehearsal_of(start_id), expected);
+        }
+
+        #[rstest]
+        #[case::live(live_root(), false)]
+        #[case::test_marked(test_marked_root(), true)]
+        fn object_payload_child_carries_test_mark_of_its_root(
+            #[case] root: Event,
+            #[case] expected: bool,
+        ) {
+            let bus = null_bus();
+            let child = Event::child_of(
+                EventSource::Core,
+                "action.start",
+                serde_json::json!({}),
+                root.id,
+            );
+            let child_id = child.id;
+            bus.publish(root);
+
+            bus.publish(child);
+
+            assert_eq!(bus.lookup(child_id).unwrap().is_rehearsal(), expected);
+        }
+    }
+
+    mod data_origin_of {
+        use super::*;
+
+        #[test]
+        fn returns_platform_of_seen_platform_event() {
+            let bus = null_bus();
+            let event = platform_event(EventSource::Kick);
+            let id = event.id;
+            bus.publish(event);
+
+            assert_eq!(
+                bus.data_origin_of(id),
+                DataOrigin::Platform(PlatformId::Kick)
+            );
+        }
+    }
+
+    mod through_traits {
+        use super::*;
+
+        #[test]
+        fn publisher_publish_stores_event_in_ring() {
+            let bus = null_bus();
+            let event = core_event("action.start");
+            let id = event.id;
+
+            EventPublisher::publish(&*bus, event);
+
+            assert!(bus.lookup(id).is_some());
+        }
+
+        #[tokio::test]
+        async fn history_recent_since_returns_published_events() {
+            let bus = null_bus();
+            let ids = published_ids(&bus, 1);
+
+            let recent = EventHistory::recent_since(&*bus, 10, None).await;
+
+            assert_eq!(ids_of(&recent), ids);
+        }
+
+        #[tokio::test]
+        async fn history_replay_reports_unknown_event() {
+            let bus = null_bus();
+
+            let result = EventHistory::replay_and_publish(&*bus, EventId::new()).await;
+
+            assert!(matches!(result, Err(BusError::EventNotFound(_))));
+        }
+    }
 }

@@ -51,4 +51,23 @@ mod tests {
         assert!(tracked_gone.await.is_err());
         assert!(absorbed_gone.await.is_err());
     }
+
+    #[tokio::test]
+    async fn absorbed_task_keeps_running_after_its_group_is_absorbed() {
+        let (absorbed_alive, mut absorbed_gone) = tokio::sync::oneshot::channel::<()>();
+        let mut absorbed = TaskGroup::default();
+        absorbed.track(tokio::spawn(async move {
+            let _alive = absorbed_alive;
+            std::future::pending::<()>().await;
+        }));
+        let mut group = TaskGroup::default();
+
+        group.absorb(absorbed);
+        tokio::task::yield_now().await;
+
+        assert_eq!(
+            absorbed_gone.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+    }
 }

@@ -449,6 +449,27 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn linger_stops_collecting_once_batch_reaches_max_rows() {
+        let policy = BatchPolicy {
+            max_rows: 2,
+            linger: Duration::from_secs(60),
+        };
+        let (tx, rx) = mpsc::channel(4);
+        let sink = RecordingSink::default();
+        let (_stop, ticket, done) = ticket();
+        tx.send(1).await.unwrap();
+        tokio::spawn(run_batched(rx, sink.clone(), policy, ticket));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        tx.send(2).await.unwrap();
+        tx.send(3).await.unwrap();
+        drop(tx);
+        done.await.unwrap();
+
+        assert_eq!(sink.sizes(), vec![2, 1]);
+    }
+
     #[tokio::test]
     async fn stop_drains_every_queued_row_in_capped_batches_then_reports_done() {
         let max = default_policy().max_rows;
@@ -607,5 +628,88 @@ mod tests {
         tokio::time::timeout(DEADLINE, done).await.unwrap().unwrap();
 
         assert_eq!(sink.sizes(), vec![1]);
+    }
+
+    mod flush_ticket {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn stopping_waits_for_stop_request() {
+            let (_stop, mut ticket, _done) = ticket();
+
+            let waited = tokio::time::timeout(DEADLINE, ticket.stopping()).await;
+
+            assert!(waited.is_err());
+        }
+
+        #[tokio::test]
+        async fn stopping_resolves_on_stop_request() {
+            let (stop, mut ticket, _done) = ticket();
+            stop.send_replace(true);
+
+            let waited = tokio::time::timeout(DEADLINE, ticket.stopping()).await;
+
+            assert!(waited.is_ok());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn abandoning_waits_for_abandon_request() {
+            let (_stop, ticket, _done) = ticket();
+            let (_abandon, abandoning) = watch::channel(false);
+            let mut ticket = ticket.abandonable(abandoning, Arc::new(AtomicU64::new(0)));
+
+            let waited = tokio::time::timeout(DEADLINE, ticket.abandoning()).await;
+
+            assert!(waited.is_err());
+        }
+
+        #[tokio::test]
+        async fn finish_reports_done() {
+            let (_stop, ticket, done) = ticket();
+
+            ticket.finish();
+
+            assert!(done.await.is_ok());
+        }
+    }
+
+    mod mapped_events {
+        use super::*;
+        use crate::{EventBus, NullEventLogRepo};
+        use forge_events::EventSource;
+
+        fn kept_kinds(
+            bus: &EventBus,
+        ) -> MappedEvents<impl FnMut(&Event) -> Option<String> + Send + use<>> {
+            let intake = MappedEvents::new(bus.subscribe_critical("probe"), |event: &Event| {
+                (event.kind == "keep").then(|| event.kind.clone())
+            });
+            for kind in ["skip", "keep"] {
+                bus.publish(Event::new(EventSource::Core, kind, serde_json::Value::Null));
+            }
+            intake
+        }
+
+        fn bus() -> Arc<EventBus> {
+            EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default())
+        }
+
+        #[tokio::test]
+        async fn recv_skips_events_map_rejects() {
+            let bus = bus();
+            let mut intake = kept_kinds(&bus);
+
+            let item = tokio::time::timeout(DEADLINE, intake.recv()).await.unwrap();
+
+            assert_eq!(item.as_deref(), Some("keep"));
+        }
+
+        #[test]
+        fn try_recv_skips_events_map_rejects() {
+            let bus = bus();
+            let mut intake = kept_kinds(&bus);
+
+            assert_eq!(intake.try_recv().as_deref(), Some("keep"));
+        }
     }
 }

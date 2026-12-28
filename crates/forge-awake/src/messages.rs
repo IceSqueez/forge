@@ -71,7 +71,6 @@ impl AwakeError {
 #[cfg(test)]
 mod tests {
     use forge_types::MessageArg;
-    use rstest::rstest;
 
     use super::*;
 
@@ -107,14 +106,20 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::service_missing(AwakeError::ServiceMissing {
-            service: AwakeService::ScreenSaver,
-        })]
-        #[case::unsupported(AwakeError::Unsupported)]
-        #[case::stopped(AwakeError::Stopped)]
-        fn has_no_detail_without_cause(#[case] error: AwakeError) {
-            assert!(error.message().detail().is_none());
+        #[test]
+        fn has_no_detail_without_cause() {
+            let detailed: Vec<AwakeError> = [
+                AwakeError::ServiceMissing {
+                    service: AwakeService::ScreenSaver,
+                },
+                AwakeError::Unsupported,
+                AwakeError::Stopped,
+            ]
+            .into_iter()
+            .filter(|error| error.message().detail().is_some())
+            .collect();
+
+            assert!(detailed.is_empty(), "{detailed:?}");
         }
     }
 }

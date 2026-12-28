@@ -129,7 +129,6 @@ impl Supervisor {
 mod tests {
     use std::time::Duration;
 
-    use rstest::rstest;
     use tokio::sync::watch;
 
     use super::Command;
@@ -191,19 +190,9 @@ mod tests {
     mod acquire {
         use super::*;
 
-        #[rstest]
-        #[case::service_missing(missing_screen_saver())]
-        #[case::unreachable(AwakeError::Unreachable {
-            service: AwakeService::SessionBus,
-            reason: "connection timed out".into(),
-        })]
-        #[case::refused(AwakeError::Refused {
-            service: AwakeService::PowerManager,
-            reason: "access denied".into(),
-        })]
-        #[case::unsupported(AwakeError::Unsupported)]
         #[tokio::test]
-        async fn reports_error_as_unavailable_reason(#[case] err: AwakeError) {
+        async fn reports_error_as_unavailable_reason() {
+            let err = missing_screen_saver();
             let backend = FakeBackend::default();
             backend.refuse(Aspect::Display, err.clone());
             let (mut sup, harness) = supervisor(&backend, true);

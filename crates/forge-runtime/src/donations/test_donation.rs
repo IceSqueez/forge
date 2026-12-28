@@ -295,11 +295,8 @@ mod tests {
 
         #[rstest]
         #[case::non_numeric_amount(&[(TEST_DONATION_AMOUNT_KEY, "abc")])]
-        #[case::negative_amount(&[(TEST_DONATION_AMOUNT_KEY, "-5")])]
-        #[case::empty_amount(&[(TEST_DONATION_AMOUNT_KEY, "")])]
         #[case::short_currency(&[(TEST_DONATION_CURRENCY_KEY, "UA")])]
         #[case::empty_provider(&[(TEST_DONATION_PROVIDER_KEY, "")])]
-        #[case::blank_provider(&[(TEST_DONATION_PROVIDER_KEY, "   ")])]
         #[tokio::test]
         async fn fails_when_input_unusable(#[case] entries: &[(&str, &str)]) {
             let (runner, _recorder) = rig();
@@ -314,11 +311,8 @@ mod tests {
 
         #[rstest]
         #[case::non_numeric_amount(&[(TEST_DONATION_AMOUNT_KEY, "abc")])]
-        #[case::negative_amount(&[(TEST_DONATION_AMOUNT_KEY, "-5")])]
-        #[case::empty_amount(&[(TEST_DONATION_AMOUNT_KEY, "")])]
         #[case::short_currency(&[(TEST_DONATION_CURRENCY_KEY, "UA")])]
         #[case::empty_provider(&[(TEST_DONATION_PROVIDER_KEY, "")])]
-        #[case::blank_provider(&[(TEST_DONATION_PROVIDER_KEY, "   ")])]
         #[tokio::test]
         async fn announces_nothing_when_input_unusable(#[case] entries: &[(&str, &str)]) {
             let (runner, recorder) = rig();

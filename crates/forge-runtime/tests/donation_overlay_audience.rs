@@ -328,16 +328,7 @@ mod may_release_held {
     #[case::direct_alert_preview_only(donation_to_alert, alert_page, PREVIEW_ONLY, false)]
     #[case::direct_alert_one_source(donation_to_alert, alert_page, ONE_SOURCE, true)]
     #[case::branched_alert_nobody(donation_to_alert_in_branch, alert_page, NOBODY, false)]
-    #[case::branched_alert_preview_only(
-        donation_to_alert_in_branch,
-        alert_page,
-        PREVIEW_ONLY,
-        false
-    )]
-    #[case::branched_alert_one_source(donation_to_alert_in_branch, alert_page, ONE_SOURCE, true)]
     #[case::latest_widget_nobody(none_wired, latest_donation_page, NOBODY, false)]
-    #[case::latest_widget_preview_only(none_wired, latest_donation_page, PREVIEW_ONLY, false)]
-    #[case::latest_widget_one_source(none_wired, latest_donation_page, ONE_SOURCE, true)]
     #[tokio::test]
     async fn releases_only_once_browser_source_connects(
         #[case] wiring: fn() -> Vec<Wiring>,

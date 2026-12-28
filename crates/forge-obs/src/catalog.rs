@@ -319,6 +319,7 @@ mod tests {
 
     use super::*;
     use crate::client::ObsClient;
+    use crate::client::tests::stopped_client;
 
     fn source(visible: bool, locked: bool, audio_db: Option<f32>, kind: &str) -> SourceInfo {
         SourceInfo {
@@ -344,16 +345,16 @@ mod tests {
     mod sections {
         use super::*;
 
-        #[test]
-        fn render_empty_two_column_lists_when_catalog_is_empty() {
-            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        #[tokio::test]
+        async fn render_empty_two_column_lists_when_catalog_is_empty() {
+            let client = stopped_client().await;
 
             assert_eq!(two_column_lists(&client), (Vec::new(), Vec::new()));
         }
 
-        #[test]
-        fn list_scenes_left_and_current_scene_sources_right() {
-            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        #[tokio::test]
+        async fn list_scenes_left_and_current_scene_sources_right() {
+            let client = stopped_client().await;
             {
                 let mut catalog = client.mirror.write_for_test();
                 catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
@@ -678,28 +679,25 @@ mod tests {
         use forge_platform_core::QuickActions;
         use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-        fn empty() -> ObsClient {
-            ObsClient::new_for_test("localhost:4455".to_owned())
-        }
+        fn leave_empty(_: &ObsClient) {}
 
-        fn populated() -> ObsClient {
-            let client = empty();
-            {
-                let mut catalog = client.mirror.write_for_test();
-                catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
-                catalog.current_scene = Some("Gameplay".to_owned());
-                catalog.sources.insert(
-                    "Gameplay".to_owned(),
-                    vec![source(true, false, Some(-12.5), "wasapi_input_capture")],
-                );
-            }
-            client
+        fn populate(client: &ObsClient) {
+            let mut catalog = client.mirror.write_for_test();
+            catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
+            catalog.current_scene = Some("Gameplay".to_owned());
+            catalog.sources.insert(
+                "Gameplay".to_owned(),
+                vec![source(true, false, Some(-12.5), "wasapi_input_capture")],
+            );
         }
 
         #[rstest]
-        #[case::empty_catalog(empty())]
-        #[case::populated_catalog(populated())]
-        fn are_catalogued(#[case] client: ObsClient) {
+        #[case::empty_catalog(leave_empty)]
+        #[case::populated_catalog(populate)]
+        #[tokio::test]
+        async fn are_catalogued(#[case] seed: fn(&ObsClient)) {
+            let client = stopped_client().await;
+            seed(&client);
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());

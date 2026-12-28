@@ -346,8 +346,8 @@ mod tests {
         }
     }
 
-    fn disconnected() -> ObsClient {
-        ObsClient::new_for_test("localhost:4455".to_owned())
+    async fn disconnected() -> ObsClient {
+        crate::client::tests::stopped_client().await
     }
 
     fn select_keys(field: &forge_registry::FormField, out: &mut Vec<&'static str>) {
@@ -381,8 +381,8 @@ mod tests {
             );
         }
 
-        #[test]
-        fn declare_no_dependency() {
+        #[tokio::test]
+        async fn declare_no_dependency() {
             let editor_keys = [
                 SCENE_NAMES,
                 SOURCE_NAMES,
@@ -391,6 +391,7 @@ mod tests {
                 AUDIO_INPUT_NAMES,
             ];
             let declared: Vec<OptionListMetadata> = disconnected()
+                .await
                 .option_lists()
                 .into_iter()
                 .filter(|list| editor_keys.contains(&list.id.as_str()))
@@ -401,8 +402,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn option_lists_serve_every_declared_picker() {
+    #[tokio::test]
+    async fn option_lists_serve_every_declared_picker() {
         let mut sub_actions = forge_registry::SubActionRegistry::new();
         crate::register_obs_sub_actions(&mut sub_actions, crate::SwitchableObsSink::new()).unwrap();
         let mut triggers = forge_registry::TriggerRegistry::new();
@@ -418,7 +419,7 @@ mod tests {
                 select_keys(&field, &mut declared);
             }
         }
-        let served = disconnected().option_lists();
+        let served = disconnected().await.option_lists();
 
         assert!(!declared.is_empty());
         for key in declared {
@@ -640,7 +641,7 @@ mod tests {
 
         #[tokio::test]
         async fn returns_not_connected_for_every_list_when_disconnected() {
-            let client = disconnected();
+            let client = disconnected().await;
             let picked = BTreeMap::from([(
                 SCENE_FIELD.to_owned(),
                 QuickActionFieldValue::Text("Gameplay".to_owned()),
@@ -663,7 +664,7 @@ mod tests {
         #[case::inputs(INPUT_LIST)]
         #[tokio::test]
         async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
-            let client = disconnected();
+            let client = disconnected().await;
             *client.mirror.write_for_test() = fixture();
 
             assert_eq!(
@@ -684,6 +685,7 @@ mod tests {
         async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
             assert_eq!(
                 disconnected()
+                    .await
                     .resolve(&OptionListId::new(list), &BTreeMap::new())
                     .await,
                 Err(CollectionFailure::NotEligible)

@@ -704,14 +704,30 @@ fn clear_connected_at(connected_at: &RwLock<Option<Instant>>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    use forge_events::test_support::CapturingPublisher;
+    use forge_events::test_support::{CapturingPublisher, NullPublisher};
     use obws::events::Event as ObsEvent;
     use rstest::rstest;
 
     use crate::source::SourceInfo;
+
+    const UNROUTABLE_LOOPBACK_PORT: u16 = 0;
+
+    pub(crate) async fn stopped_client() -> ObsClient {
+        let client = ObsClient::connect(
+            ObsConnectConfig {
+                endpoint: ObsEndpoint::new("127.0.0.1", UNROUTABLE_LOOPBACK_PORT, ""),
+                timing: ObsTiming::default(),
+            },
+            Arc::new(NullPublisher),
+        )
+        .await
+        .expect("client constructed");
+        client.disconnect().await.expect("supervisor stopped");
+        client
+    }
 
     fn last_payload(publisher: &CapturingPublisher, field: &str) -> Option<serde_json::Value> {
         publisher
@@ -868,14 +884,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn auto_reconnect_is_enabled_by_default() {
-        assert!(ObsClient::new_for_test("localhost:4455".to_owned()).auto_reconnect_enabled());
-    }
-
-    #[test]
-    fn status_revision_moves_when_connection_state_changes() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+    #[tokio::test]
+    async fn status_revision_moves_when_connection_state_changes() {
+        let client = stopped_client().await;
         let mut revisions = client
             .status_revisions()
             .expect("obs declares a status signal");
@@ -1170,11 +1181,15 @@ mod tests {
     #[case::connecting(ConnectionState::Connecting, false)]
     #[case::connected(ConnectionState::Connected, true)]
     #[case::reconnecting(ConnectionState::Reconnecting, false)]
-    fn row_actions_follow_connection(#[case] state: ConnectionState, #[case] connected: bool) {
+    #[tokio::test]
+    async fn row_actions_follow_connection(
+        #[case] state: ConnectionState,
+        #[case] connected: bool,
+    ) {
         use forge_platform_core::{BuiltinContent, DetailSection, TrailingToken};
         use forge_types::Variant;
 
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        let client = stopped_client().await;
         {
             let mut catalog = client.mirror.write_for_test();
             catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
@@ -1303,7 +1318,7 @@ mod tests {
     async fn resolve_lists_sources_of_picked_scene_when_connected() {
         use forge_platform_core::{BuiltinOptionSource, OptionListId, QuickActionFieldValue};
 
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        let client = stopped_client().await;
         {
             let mut catalog = client.mirror.write_for_test();
             catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];

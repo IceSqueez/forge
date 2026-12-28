@@ -1354,14 +1354,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn health_deltas_target_declared_metrics() {
-        let declared: Vec<HealthMetricId> =
-            crate::client::ObsClient::new_for_test("localhost:4455".to_owned())
-                .metrics()
-                .into_iter()
-                .map(|metric| metric.id)
-                .collect();
+    #[tokio::test]
+    async fn health_deltas_target_declared_metrics() {
+        let declared: Vec<HealthMetricId> = crate::client::tests::stopped_client()
+            .await
+            .metrics()
+            .into_iter()
+            .map(|metric| metric.id)
+            .collect();
         let mut snapshot = HealthSnapshot::default();
 
         let mut deltas =

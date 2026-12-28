@@ -189,7 +189,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::client::ObsClient;
+    use crate::client::tests::stopped_client;
 
     fn status(label: MessageRef, active: bool, detail: HealthText) -> HealthValue {
         HealthValue::Status {
@@ -325,9 +325,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn metrics_have_unique_ids() {
-        let metrics = ObsClient::new_for_test("localhost:4455".to_owned()).metrics();
+    #[tokio::test]
+    async fn metrics_have_unique_ids() {
+        let metrics = stopped_client().await.metrics();
 
         let ids: std::collections::HashSet<_> = metrics.iter().map(|metric| &metric.id).collect();
 

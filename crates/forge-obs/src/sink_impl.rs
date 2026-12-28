@@ -503,11 +503,11 @@ fn duration_millis(duration: time::Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::ObsClient;
+    use crate::client::tests::stopped_client;
 
     #[tokio::test]
     async fn set_scene_returns_not_connected_when_disconnected() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        let client = stopped_client().await;
         let result = client.set_scene("Gameplay").await;
         assert!(matches!(result, Err(ObsError::NotConnected)));
     }

@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use forge_events::ConnectionState;
 use forge_events::test_support::CapturingPublisher;
 use forge_storage::test_support::{MemoryCredentials, MemorySettings};
-use forge_test_support::HANG_GUARD;
+use forge_test_support::{HANG_GUARD, settle_until};
 use forge_types::RecoverMutex;
 use futures_util::{SinkExt, StreamExt};
 use rstest::rstest;
@@ -151,6 +152,20 @@ async fn answering_obs_port() -> u16 {
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(serve_obs(stream));
+        }
+    });
+    port
+}
+
+async fn obs_port_answering_probe_only() -> u16 {
+    let listener = TcpListener::bind((LOOPBACK, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        if let Ok((probe, _)) = listener.accept().await {
+            serve_obs(probe).await;
+        }
+        while let Ok((stream, _)) = listener.accept().await {
+            drop(stream);
         }
     });
     port
@@ -451,7 +466,10 @@ mod adjust {
             .expect("flag stored");
 
         let live = harness.slot.installed().expect("live client");
-        assert!(!live.auto_reconnect_enabled());
+        settle_until("refused client parks disconnected", || {
+            live.connection_state() == ConnectionState::Disconnected
+        })
+        .await;
     }
 
     #[rstest]
@@ -589,12 +607,15 @@ mod commit {
     async fn new_client_follows_saved_auto_reconnect_flag() {
         let harness = harness();
         harness.settings.seed(&OBS_AUTO_RECONNECT, &false).unwrap();
-        let port = answering_obs_port().await;
+        let port = obs_port_answering_probe_only().await;
 
         settled(Arc::clone(&harness.setup).commit(draft_for(port))).await;
 
         let installed = harness.slot.installed().expect("installed client");
-        assert!(!installed.auto_reconnect_enabled());
+        settle_until("refused client parks disconnected", || {
+            installed.connection_state() == ConnectionState::Disconnected
+        })
+        .await;
     }
 
     #[tokio::test]

@@ -368,7 +368,8 @@ mod tests {
     use forge_registry::SubActionRegistry;
 
     use super::*;
-    use crate::client::ObsClient;
+    use crate::SwitchableObsSink;
+    use crate::client::tests::stopped_client;
     use crate::runners::register_obs_sub_actions;
     use crate::sink::ObsSink;
     use forge_platform_core::{
@@ -376,20 +377,19 @@ mod tests {
     };
     use std::collections::BTreeMap;
 
-    fn roster() -> Vec<QuickAction> {
-        ObsClient::new_for_test("localhost:4455".to_owned()).actions()
+    async fn roster() -> Vec<QuickAction> {
+        stopped_client().await.actions()
     }
 
     fn registry() -> SubActionRegistry {
-        let client = Arc::new(ObsClient::new_for_test("localhost:4455".to_owned()));
         let mut reg = SubActionRegistry::new();
-        register_obs_sub_actions(&mut reg, client as Arc<dyn ObsSink>).unwrap();
+        register_obs_sub_actions(&mut reg, SwitchableObsSink::new() as Arc<dyn ObsSink>).unwrap();
         reg
     }
 
-    #[test]
-    fn are_disabled_when_disconnected() {
-        for action in &roster() {
+    #[tokio::test]
+    async fn are_disabled_when_disconnected() {
+        for action in &roster().await {
             assert!(
                 !action.enabled,
                 "expected {} to be disabled",
@@ -420,10 +420,10 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn merged_config_passes_runner_validation() {
+    #[tokio::test]
+    async fn merged_config_passes_runner_validation() {
         let reg = registry();
-        for action in &roster() {
+        for action in &roster().await {
             let kind_id = &action.subaction_template.kind_id;
             let runner = reg.get(kind_id).unwrap_or_else(|| {
                 panic!(
@@ -441,10 +441,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn blank_required_field_is_rejected_on_its_key() {
+    #[tokio::test]
+    async fn blank_required_field_is_rejected_on_its_key() {
         let reg = registry();
-        for action in &roster() {
+        for action in &roster().await {
             let runner = reg.get(&action.subaction_template.kind_id).unwrap();
             for field in action
                 .fields
@@ -477,10 +477,10 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn template_keys_are_read_by_runner() {
+    #[tokio::test]
+    async fn template_keys_are_read_by_runner() {
         let reg = registry();
-        for action in &roster() {
+        for action in &roster().await {
             let kind_id = &action.subaction_template.kind_id;
             let known = runner_keys(&reg, kind_id);
             for key in action.subaction_template.config.keys() {
@@ -493,10 +493,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn field_keys_are_read_by_runner() {
+    #[tokio::test]
+    async fn field_keys_are_read_by_runner() {
         let reg = registry();
-        for action in &roster() {
+        for action in &roster().await {
             let kind_id = &action.subaction_template.kind_id;
             let known = runner_keys(&reg, kind_id);
             for field in &action.fields {
@@ -510,9 +510,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn marks_only_stream_toggle_destructive() {
+    #[tokio::test]
+    async fn marks_only_stream_toggle_destructive() {
         let destructive: Vec<String> = roster()
+            .await
             .iter()
             .filter(|a| a.destructive)
             .map(|a| a.subaction_template.kind_id.clone())
@@ -520,8 +521,8 @@ mod tests {
         assert_eq!(destructive, vec!["obs.streaming.set_active".to_owned()]);
     }
 
-    #[test]
-    fn use_only_screen_groups() {
+    #[tokio::test]
+    async fn use_only_screen_groups() {
         let expected = BTreeSet::from([
             labels::PROFILES.to_string(),
             labels::REPLAY_CAPTURE.to_string(),
@@ -530,6 +531,7 @@ mod tests {
             labels::STREAM_RECORD.to_string(),
         ]);
         let groups: BTreeSet<String> = roster()
+            .await
             .iter()
             .filter_map(|a| a.group.as_ref())
             .map(|group| group.label.code_or_text())
@@ -537,9 +539,9 @@ mod tests {
         assert_eq!(groups, expected);
     }
 
-    #[test]
-    fn every_action_carries_group() {
-        for action in &roster() {
+    #[tokio::test]
+    async fn every_action_carries_group() {
+        for action in &roster().await {
             assert!(action.group.is_some(), "{}", action.label.code_or_text());
         }
     }
@@ -560,8 +562,8 @@ mod tests {
     mod picker_fields {
         use super::*;
 
-        #[test]
-        fn read_option_list_matching_runner_key() {
+        #[tokio::test]
+        async fn read_option_list_matching_runner_key() {
             let expected: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::from([
                 ("obs.scene.switch_current", vec![("scene", SCENE_LIST)]),
                 ("obs.scene.set_preview", vec![("scene", SCENE_LIST)]),
@@ -586,6 +588,7 @@ mod tests {
                 ),
             ]);
             let actual: BTreeMap<String, Vec<(String, String)>> = roster()
+                .await
                 .iter()
                 .map(|a| (a.subaction_template.kind_id.clone(), option_list_fields(a)))
                 .filter(|(_, fields)| !fields.is_empty())
@@ -605,9 +608,9 @@ mod tests {
             assert_eq!(actual, expected);
         }
 
-        #[test]
-        fn read_only_declared_lists() {
-            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        #[tokio::test]
+        async fn read_only_declared_lists() {
+            let client = stopped_client().await;
             let declared: BTreeSet<String> = client
                 .option_lists()
                 .into_iter()
@@ -624,10 +627,10 @@ mod tests {
             }
         }
 
-        #[test]
-        fn carry_dependency_field_when_runner_reads_it() {
+        #[tokio::test]
+        async fn carry_dependency_field_when_runner_reads_it() {
             let registry = registry();
-            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+            let client = stopped_client().await;
             let lists = client.option_lists();
             for action in &client.actions() {
                 for (key, list) in option_list_fields(action) {

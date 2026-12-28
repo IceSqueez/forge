@@ -92,6 +92,22 @@ mod transport {
     }
 
     #[tokio::test]
+    async fn refused_connection_cause_carries_os_refusal() {
+        let harness = Harness::new(&refused_base(), platform());
+
+        let failure = harness.fail(GatewayRequest::get("x")).await;
+
+        let GatewayFailure::Transport(transport) = failure else {
+            panic!("expected a transport failure, got {failure:?}");
+        };
+        assert!(
+            transport.cause().to_lowercase().contains("refused"),
+            "{}",
+            transport.cause()
+        );
+    }
+
+    #[tokio::test]
     async fn refused_connection_fails_with_connect_kind() {
         let harness = Harness::new(&refused_base(), platform());
         let failure = harness.fail(GatewayRequest::get("x")).await;

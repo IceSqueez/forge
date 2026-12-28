@@ -273,11 +273,13 @@ mod tests {
             assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
         }
 
-        #[test]
-        fn throttle_wait_equals_deficit_refill_time() {
+        #[rstest]
+        #[case::from_empty(10, 3)]
+        #[case::from_partial(8, 5)]
+        fn throttle_wait_equals_deficit_refill_time(#[case] debited: u32, #[case] weight: u32) {
             let (rl, t0) = bucket(10, secs(10));
-            assert_eq!(rl.acquire_at(t0, 10), RateLimitOutcome::Granted);
-            assert_eq!(wait_of(rl.acquire_at(t0, 3)), secs(3));
+            assert_eq!(rl.acquire_at(t0, debited), RateLimitOutcome::Granted);
+            assert_eq!(wait_of(rl.acquire_at(t0, weight)), secs(3));
         }
 
         #[test]
@@ -427,6 +429,14 @@ mod tests {
         use super::*;
 
         #[tokio::test]
+        async fn usage_reports_debited_weight() {
+            let rl = TokenBucketRateLimiter::new(10, HOUR);
+            rl.acquire(4).await.unwrap();
+
+            assert_eq!(RateLimiter::usage(&rl).used, Some(4));
+        }
+
+        #[tokio::test]
         async fn remote_throttle_delays_acquire() {
             let rl = TokenBucketRateLimiter::new(10, secs(1));
             rl.observe_remote_throttle(secs(8)).await;
@@ -484,6 +494,13 @@ mod tests {
             let (rl, t0) = bucket(1, Duration::MAX);
             rl.observe_remote_throttle_at(t0, secs(60));
             assert_eq!(rl.usage_at(t0).resets_in, Some(Duration::MAX));
+        }
+
+        #[test]
+        fn reset_eta_is_zero_when_refill_window_is_zero() {
+            let (rl, t0) = bucket(1, Duration::ZERO);
+            assert_eq!(rl.acquire_at(t0, 1), RateLimitOutcome::Granted);
+            assert_eq!(rl.usage_at(t0).resets_in, Some(Duration::ZERO));
         }
 
         #[test]

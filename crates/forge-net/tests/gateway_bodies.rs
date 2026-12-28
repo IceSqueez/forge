@@ -74,6 +74,14 @@ async fn raw_body_is_sent_verbatim_with_content_type() {
 }
 
 #[tokio::test]
+async fn untyped_body_is_sent_verbatim() {
+    let request =
+        sent(GatewayRequest::post("hook").body(RequestBody::untyped(b"ping".to_vec()))).await;
+
+    assert_eq!(request.body, b"ping");
+}
+
+#[tokio::test]
 async fn form_body_url_encodes_plain_secret_fields() {
     let request = sent(
         GatewayRequest::post("oauth/token").body(

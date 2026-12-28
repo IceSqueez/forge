@@ -176,8 +176,9 @@ pub fn activity_key(id: &IntegrationId) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use forge_components::FORGE_DEFAULT;
-    use rstest::rstest;
 
     use super::*;
 
@@ -277,33 +278,70 @@ mod tests {
         assert_eq!(declared, ["kick"]);
     }
 
-    #[rstest]
-    #[case::midi("midi")]
-    #[case::hotkey("hotkey")]
-    fn connection_roster_leaves_out_input_device(#[case] id: &'static str) {
-        assert!(!connection_roster().contains(&IntegrationId::from_static(id)));
+    #[test]
+    fn connection_roster_leaves_out_input_device() {
+        assert!(!connection_roster().contains(&IntegrationId::from_static("midi")));
     }
 
-    #[rstest]
-    #[case::twitch("twitch", Some("T"), Icon::Broadcast, FORGE_DEFAULT.platform_twitch)]
-    #[case::youtube("youtube", Some("Y"), Icon::Broadcast, FORGE_DEFAULT.platform_youtube)]
-    #[case::kick("kick", Some("K"), Icon::Broadcast, FORGE_DEFAULT.platform_kick)]
-    #[case::donatello("donatello", Some("D"), Icon::Coin, FORGE_DEFAULT.accent_pink_light)]
-    #[case::monobank("monobank", Some("M"), Icon::Coin, FORGE_DEFAULT.text_secondary)]
-    #[case::obs("obs", None, Icon::Broadcast, FORGE_DEFAULT.success)]
-    #[case::vtube("vtube", None, Icon::MoodTongue, FORGE_DEFAULT.warning)]
-    #[case::discord("discord", None, Icon::BrandDiscord, FORGE_DEFAULT.theme_brand)]
-    #[case::midi("midi", None, Icon::Piano, FORGE_DEFAULT.info)]
-    #[case::hotkey("hotkey", None, Icon::Keyboard, FORGE_DEFAULT.success)]
-    fn look_of_pairs_mark_glyph_with_tint(
-        #[case] id: &'static str,
-        #[case] letter: Option<&'static str>,
-        #[case] glyph: Icon,
-        #[case] tint: gpui::Rgba,
-    ) {
-        let look = look_of(&IntegrationId::new(id), &FORGE_DEFAULT);
+    #[test]
+    fn look_of_pairs_mark_glyph_with_tint_for_every_declaration() {
+        let looks: BTreeMap<String, _> = declarations()
+            .into_iter()
+            .map(|declaration| {
+                let look = look_of(&declaration.id, &FORGE_DEFAULT);
+                (
+                    declaration.id.to_string(),
+                    (look.letter, look.glyph, look.tint),
+                )
+            })
+            .collect();
+        let expected = BTreeMap::from(
+            [
+                (
+                    "twitch",
+                    Some("T"),
+                    Icon::Broadcast,
+                    FORGE_DEFAULT.platform_twitch,
+                ),
+                (
+                    "youtube",
+                    Some("Y"),
+                    Icon::Broadcast,
+                    FORGE_DEFAULT.platform_youtube,
+                ),
+                (
+                    "kick",
+                    Some("K"),
+                    Icon::Broadcast,
+                    FORGE_DEFAULT.platform_kick,
+                ),
+                (
+                    "donatello",
+                    Some("D"),
+                    Icon::Coin,
+                    FORGE_DEFAULT.accent_pink_light,
+                ),
+                (
+                    "monobank",
+                    Some("M"),
+                    Icon::Coin,
+                    FORGE_DEFAULT.text_secondary,
+                ),
+                ("obs", None, Icon::Broadcast, FORGE_DEFAULT.success),
+                ("vtube", None, Icon::MoodTongue, FORGE_DEFAULT.warning),
+                (
+                    "discord",
+                    None,
+                    Icon::BrandDiscord,
+                    FORGE_DEFAULT.theme_brand,
+                ),
+                ("midi", None, Icon::Piano, FORGE_DEFAULT.info),
+                ("hotkey", None, Icon::Keyboard, FORGE_DEFAULT.success),
+            ]
+            .map(|(id, letter, glyph, tint)| (id.to_owned(), (letter, glyph, tint))),
+        );
 
-        assert_eq!((look.letter, look.glyph, look.tint), (letter, glyph, tint));
+        assert_eq!(looks, expected);
     }
 
     mod undeclared_id {

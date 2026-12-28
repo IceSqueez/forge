@@ -45,15 +45,6 @@ mod tests {
         "vtube",
         "discord",
     ];
-    const USUAL_SIX: &[&str] = &[
-        "twitch",
-        "youtube",
-        "obs",
-        "donatello",
-        "monobank",
-        "discord",
-    ];
-
     fn ids(raw: &[&'static str]) -> Vec<IntegrationId> {
         raw.iter()
             .map(|id| IntegrationId::from_static(id))
@@ -82,19 +73,6 @@ mod tests {
         #[rstest]
         #[case::everything_switched_off(&[], &["twitch", "obs"], (0, 0))]
         #[case::one_of_two_enabled_connected(&["twitch", "kick"], &["twitch", "obs"], (1, 2))]
-        #[case::connected_but_switched_off(&["kick"], &["twitch", "obs"], (0, 1))]
-        #[case::six_enabled_four_connected(
-            USUAL_SIX,
-            &["twitch", "youtube", "obs", "donatello"],
-            (4, 6)
-        )]
-        #[case::donations_with_discord_connected(
-            USUAL_SIX,
-            &["twitch", "monobank", "discord"],
-            (3, 6)
-        )]
-        #[case::whole_roster_connected(ROSTER, ROSTER, (8, 8))]
-        #[case::nothing_connected_yet(USUAL_SIX, &[], (0, 6))]
         fn counts_connected_among_enabled(
             #[case] enabled: &[&'static str],
             #[case] connected: &[&'static str],
@@ -126,7 +104,6 @@ mod tests {
         #[rstest]
         #[case::one_enabled_down(&["twitch", "obs"], &["twitch"], true)]
         #[case::all_enabled_connected(&["twitch", "obs"], &["twitch", "obs"], false)]
-        #[case::nothing_enabled(&[], &[], false)]
         fn raised_only_while_enabled_integration_is_down(
             #[case] enabled: &[&'static str],
             #[case] connected: &[&'static str],

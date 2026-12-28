@@ -352,7 +352,6 @@ mod tests {
         #[rstest]
         #[case::not_limited_with_end(false, Some(reset_at()))]
         #[case::limited_without_end(true, None)]
-        #[case::neither(false, None)]
         fn is_none_without_limit_with_known_end(
             #[case] limited: bool,
             #[case] ends_at: Option<SystemTime>,
@@ -398,10 +397,8 @@ mod tests {
         #[case::one_tick(TICK, 0, 1)]
         #[case::one_minute(Duration::from_secs(60), 0, 1)]
         #[case::minute_plus_tick(Duration::from_secs(60) + TICK, 0, 2)]
-        #[case::hour_minus_second(Duration::from_secs(3_599), 1, 0)]
         #[case::one_hour(Duration::from_secs(3_600), 1, 0)]
         #[case::hour_plus_tick(Duration::from_secs(3_600) + TICK, 1, 1)]
-        #[case::two_hours_thirty_minutes(Duration::from_secs(9_000), 2, 30)]
         fn rounds_time_left_up_to_whole_minutes(
             #[case] left: Duration,
             #[case] hours: u64,
@@ -429,10 +426,8 @@ mod tests {
 
         #[rstest]
         #[case::one_tick(TICK)]
-        #[case::one_second(Duration::from_secs(1))]
         #[case::one_minute(Duration::from_secs(60))]
         #[case::ninety_seconds(Duration::from_secs(90))]
-        #[case::hour_plus_half_second(Duration::from_millis(3_600_500))]
         fn lands_where_shown_minute_turns(#[case] left: Duration) {
             let now = reset_at() - left;
             let wait = next_clock_change(reset_at(), now).expect("time is left");

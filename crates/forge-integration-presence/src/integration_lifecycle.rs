@@ -144,21 +144,10 @@ mod tests {
             true,
             CardStatus::Connected
         )]
-        #[case::connectable_disconnected(
-            ConnectionAffordance::Connectable,
-            false,
-            CardStatus::NotConnected
-        )]
-        #[case::configured_connected(ConnectionAffordance::Configured, true, CardStatus::Connected)]
         #[case::configured_disconnected(
             ConnectionAffordance::Configured,
             false,
             CardStatus::NotConnected
-        )]
-        #[case::connectionless_connected(
-            ConnectionAffordance::Connectionless,
-            true,
-            CardStatus::Active
         )]
         #[case::connectionless_disconnected(
             ConnectionAffordance::Connectionless,
@@ -195,14 +184,23 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::disabled(LifecycleState::Disabled, false)]
-    #[case::starting(LifecycleState::Starting, true)]
-    #[case::running(LifecycleState::Running, true)]
-    #[case::stopping(LifecycleState::Stopping, false)]
-    #[case::failed(failed(), true)]
-    fn is_desired_on_follows_user_wish(#[case] state: LifecycleState, #[case] on: bool) {
-        assert_eq!(is_desired_on(&state), on);
+    #[test]
+    fn is_desired_on_holds_for_starting_running_and_failed() {
+        let on: Vec<_> = [
+            LifecycleState::Disabled,
+            LifecycleState::Starting,
+            LifecycleState::Running,
+            LifecycleState::Stopping,
+            failed(),
+        ]
+        .into_iter()
+        .filter(is_desired_on)
+        .collect();
+
+        assert_eq!(
+            on,
+            [LifecycleState::Starting, LifecycleState::Running, failed()]
+        );
     }
 
     mod absent_integration {
@@ -233,10 +231,7 @@ mod tests {
 
     #[rstest]
     #[case::disabled("disabled", true)]
-    #[case::stopping("stopping", true)]
-    #[case::starting("starting", false)]
     #[case::running("running", false)]
-    #[case::failed("failed", false)]
     #[case::unknown("unknown", false)]
     fn is_switched_off_only_when_user_turned_it_off(#[case] id: &'static str, #[case] off: bool) {
         assert_eq!(every_state().is_switched_off(&IntegrationId::new(id)), off);

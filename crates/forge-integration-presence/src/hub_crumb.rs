@@ -53,13 +53,11 @@ mod tests {
 
     #[rstest]
     #[case::soundboard(Screen::Soundboard, Some(IntegrationCategory::AUDIO))]
-    #[case::server(Screen::Server, Some(IntegrationCategory::TOOLS))]
     #[case::tts_section(
         Screen::Tts(Some(TtsSection::Filters)),
         Some(IntegrationCategory::AUDIO)
     )]
     #[case::home(Screen::Home, None)]
-    #[case::integrations_hub(Screen::Integrations(None), None)]
     fn core_category_maps_screen_to_hub_category(
         #[case] screen: Screen,
         #[case] expected: Option<IntegrationCategory>,

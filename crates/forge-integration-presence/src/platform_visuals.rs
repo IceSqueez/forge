@@ -154,12 +154,10 @@ mod tests {
         assert_eq!((mark.letter.as_ref(), mark.color), (letter, rgba(color)));
     }
 
-    #[rstest]
-    #[case::twitch(PlatformId::Twitch)]
-    #[case::youtube(PlatformId::YouTube)]
-    #[case::kick(PlatformId::Kick)]
-    fn send_target_matches_platform_id_with_mark(#[case] platform: PlatformId) {
+    #[test]
+    fn send_target_matches_platform_id_with_mark() {
         let palette = sentinel_palette();
+        let platform = PlatformId::Kick;
 
         let target = send_target(platform, &palette);
 

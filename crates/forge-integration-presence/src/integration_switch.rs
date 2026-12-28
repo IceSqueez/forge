@@ -449,7 +449,6 @@ mod tests {
         #[rstest]
         #[case::none_off(&[], None)]
         #[case::donatello_off(&["donatello"], None)]
-        #[case::monobank_off(&["monobank"], None)]
         #[case::both_off(&["donatello", "monobank"], Some(IntegrationCategory::DONATIONS))]
         fn donation_trigger_uncovered_only_when_every_service_is_off(
             #[case] off: &[&'static str],

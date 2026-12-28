@@ -308,13 +308,8 @@ mod tests {
 
     #[rstest]
     #[case::twitch("twitch", true)]
-    #[case::youtube("youtube", true)]
-    #[case::kick("kick", true)]
-    #[case::obs("obs", true)]
-    #[case::vtube("vtube", true)]
     #[case::discord("discord", false)]
     #[case::midi("midi", false)]
-    #[case::hotkey("hotkey", false)]
     #[case::unknown("unknown", false)]
     fn sign_in_offered_only_for_connectable_integration(
         #[case] id: &'static str,

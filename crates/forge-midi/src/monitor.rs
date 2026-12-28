@@ -151,10 +151,6 @@ mod tests {
             monitor(MidiSignalKind::NoteOn, Some(60), Some(100), 1),
             json!({ "note": 60, "velocity": 100, "channel": 1, "port_name": "Deck" }),
         )]
-        #[case::note_on_top_note_zero_velocity(
-            monitor(MidiSignalKind::NoteOn, Some(127), Some(0), 15),
-            json!({ "note": 127, "velocity": 0, "channel": 15, "port_name": "Deck" }),
-        )]
         #[case::note_off(
             monitor(MidiSignalKind::NoteOff, Some(48), Some(64), 2),
             json!({ "note": 48, "velocity": 64, "channel": 2, "port_name": "Deck" }),

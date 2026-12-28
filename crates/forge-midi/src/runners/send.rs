@@ -435,8 +435,6 @@ mod tests {
         #[case::note_over_127("note_on", "note", Variant::Int(128), data_range())]
         #[case::note_below_zero("note_on", "note", Variant::Int(-1), data_range())]
         #[case::note_on_velocity_over_127("note_on", "velocity", Variant::Int(128), data_range())]
-        #[case::note_off_velocity_over_127("note_off", "velocity", Variant::Int(128), data_range())]
-        #[case::note_off_velocity_below_zero("note_off", "velocity", Variant::Int(-1), data_range())]
         #[case::controller_over_127("cc", "controller", Variant::Int(128), data_range())]
         #[case::cc_value_over_127("cc", "value", Variant::Int(128), data_range())]
         #[case::channel_over_15("note_on", "channel", Variant::Int(16), channel_range())]

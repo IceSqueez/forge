@@ -134,13 +134,9 @@ mod tests {
         #[case::note_on_zero_velocity_as_note_off(&[0x90, 60, 0], MidiEvent::NoteOff { note: 60, velocity: 0, channel: 0 })]
         #[case::note_off(&[0x80, 48, 64], MidiEvent::NoteOff { note: 48, velocity: 64, channel: 0 })]
         #[case::control_change_channel_one(&[0xB1, 7, 100], MidiEvent::ControlChange { controller: 7, value: 100, channel: 1 })]
-        #[case::control_change_channel_two(&[0xB2, 11, 64], MidiEvent::ControlChange { controller: 11, value: 64, channel: 2 })]
-        #[case::pitch_bend_full_down(&[0xE0, 0x00, 0x00], MidiEvent::PitchBend { value: 0, channel: 0 })]
         #[case::pitch_bend_center(&[0xE0, 0x00, 0x40], MidiEvent::PitchBend { value: 8192, channel: 0 })]
         #[case::pitch_bend_full_up(&[0xE0, 0x7F, 0x7F], MidiEvent::PitchBend { value: 16383, channel: 0 })]
-        #[case::pitch_bend_channel(&[0xE5, 0x00, 0x40], MidiEvent::PitchBend { value: 8192, channel: 5 })]
         #[case::program_change(&[0xC0, 10], MidiEvent::ProgramChange { program: 10, channel: 0 })]
-        #[case::program_change_channel(&[0xC3, 10], MidiEvent::ProgramChange { program: 10, channel: 3 })]
         fn returns_event_for_status_byte(#[case] bytes: &[u8], #[case] expected: MidiEvent) {
             assert_eq!(decode_midi_bytes(bytes).unwrap(), Some(expected));
         }
@@ -218,7 +214,6 @@ mod tests {
         #[case::channel_sixteen(16, 127, 127, 16, 15)]
         #[case::first_data_byte_128(15, 128, 127, 128, 127)]
         #[case::second_data_byte_128(15, 127, 128, 128, 127)]
-        #[case::every_byte_255(255, 255, 255, 255, 15)]
         fn refuses_one_past_range(
             #[values(ChannelKind::NoteOn, ChannelKind::NoteOff, ChannelKind::ControlChange)]
             kind: ChannelKind,

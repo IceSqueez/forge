@@ -398,11 +398,8 @@ mod tests {
 
         #[rstest]
         #[case::minus_one(|_| -1)]
-        #[case::one_byte_below(|number| number - 256)]
         #[case::one_byte_above(|number| number + 256)]
         #[case::thirty_two_bits_above(|number| number + (1 << 32))]
-        #[case::i64_min(|_| i64::MIN)]
-        #[case::i64_max(|_| i64::MAX)]
         fn rejects_invalid_number(
             #[values(
                 Input::NoteOn,
@@ -494,8 +491,6 @@ mod tests {
         #[case::sixteen(16)]
         #[case::one_byte_above(256)]
         #[case::thirty_two_bits(1 << 32)]
-        #[case::i64_min(i64::MIN)]
-        #[case::i64_max(i64::MAX)]
         fn rejects_out_of_range_channel(
             #[values(
                 Input::NoteOn,

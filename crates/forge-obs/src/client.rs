@@ -22,8 +22,6 @@ use crate::catalog_revisions::CatalogRevisions;
 use crate::catalog_sync::{CatalogFeeds, CatalogSink, prime_session, snapshot_catalog};
 use crate::connect_failure::{connect_failure_message, credential_state_after};
 use crate::endpoint::ObsEndpoint;
-#[cfg(test)]
-use crate::endpoint::parse_endpoint;
 use crate::error::ObsError;
 use crate::event_dispatch::{changes_content_rows_only, changes_option_lists, handle_obs_event};
 use crate::health::{HealthSnapshot, make_health_channel};
@@ -193,50 +191,9 @@ impl ObsClient {
         self.auto_reconnect.set(enabled);
     }
 
-    #[cfg(test)]
-    pub(crate) fn auto_reconnect_enabled(&self) -> bool {
-        self.auto_reconnect.is_enabled()
-    }
-
     pub(crate) async fn active_session(&self) -> Result<LiveSession, ObsError> {
         let guard = self.inner.read().await;
         guard.clone().ok_or(ObsError::NotConnected)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_test(endpoint: String) -> Self {
-        let (host, port) = parse_endpoint(&endpoint)
-            .unwrap_or(("localhost".to_owned(), crate::endpoint::DEFAULT_OBS_PORT));
-        let (health_tx, health_state) = make_health_channel();
-        let state = Arc::new(AtomicConnectionState::new(ConnectionState::Disconnected));
-        let stream_output = StreamOutputFeed::new(Arc::clone(&state), Arc::clone(&health_state));
-        Self {
-            inner: Arc::new(tokio::sync::RwLock::new(None)),
-            endpoint,
-            state,
-            shutdown: Arc::new(tokio::sync::Mutex::new(Arc::new(Notify::new()))),
-            supervisor: Arc::new(std::sync::Mutex::new(None)),
-            connected_at: Arc::new(RwLock::new(None)),
-            obs_id: IntegrationId::new(OBS_PLATFORM_ID),
-            obs_version: Arc::new(RwLock::new(None)),
-            obs_ws_version: Arc::new(RwLock::new(None)),
-            health_state,
-            health_tx,
-            mirror: Arc::new(ObsMirror::default()),
-            catalog_revisions: Arc::new(CatalogRevisions::default()),
-            target: ObsTarget {
-                host,
-                port,
-                password: None,
-            },
-            publisher: Arc::new(forge_events::test_support::NullPublisher),
-            auto_reconnect: AutoReconnectSwitch::new(true),
-            last_failure: Arc::new(RwLock::new(None)),
-            resync_nudge: Arc::new(Notify::new()),
-            stream_output,
-
-            timing: ObsTiming::default(),
-        }
     }
 }
 

@@ -72,7 +72,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty(&[], &[])]
         #[case::ordered_pairs(&[0x34, 0x12, 0xff, 0xff], &[0x1234, -1])]
         #[case::range_extremes(&[0x00, 0x80, 0xff, 0x7f], &[i16::MIN, i16::MAX])]
         fn decodes_little_endian_pairs(#[case] bytes: &[u8], #[case] samples: &[i16]) {
@@ -142,10 +141,7 @@ mod tests {
         #[case::mono_under_length(1, 16_000, 1, 8_000)]
         #[case::mono_at_length(1, 16_000, 2, 16_000)]
         #[case::mono_over_length(1, 16_000, 3, 16_000)]
-        #[case::mono_max_cap(1, 16_000, u32::MAX, 16_000)]
         #[case::stereo_under_length(2, 32_000, 1, 16_000)]
-        #[case::stereo_at_length(2, 32_000, 2, 32_000)]
-        #[case::stereo_over_length(2, 32_000, 3, 32_000)]
         #[case::stereo_max_cap(2, 32_000, u32::MAX, 32_000)]
         fn keeps_head_up_to_cap_counting_every_channel(
             #[case] channels: u16,

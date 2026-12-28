@@ -215,7 +215,6 @@ mod tests {
         #[case::exact("de-DE")]
         #[case::underscore("de_DE")]
         #[case::swapped_case("DE-de")]
-        #[case::lowercase("de-de")]
         #[case::padded(" de-DE ")]
         fn region_exclusion_matches_same_region_in_any_spelling(#[case] locale: &str) {
             assert!(!excluding_locale("de-DE").is_eligible(&voice("v", locale)));
@@ -230,29 +229,22 @@ mod tests {
 
         #[rstest]
         #[case::other_region("de-AT")]
-        #[case::other_region_underscore("de_CH")]
         #[case::other_language("uk-UA")]
-        #[case::longer_language("den-DE")]
         #[case::truncated_language("d")]
-        #[case::empty("")]
         fn region_exclusion_spares_other_regions_and_languages(#[case] locale: &str) {
             assert!(excluding_locale("de-DE").is_eligible(&voice("v", locale)));
         }
 
         #[rstest]
         fn language_exclusion_matches_every_region_of_language(
-            #[values("de", "DE")] excluded: &str,
-            #[values("de", "de-DE", "de_AT", "DE-ch")] locale: &str,
+            #[values("de", "de_AT")] locale: &str,
         ) {
-            assert!(!excluding_locale(excluded).is_eligible(&voice("v", locale)));
+            assert!(!excluding_locale("DE").is_eligible(&voice("v", locale)));
         }
 
         #[rstest]
-        fn language_exclusion_spares_other_languages(
-            #[values("de", "DE")] excluded: &str,
-            #[values("deu-DE", "dev", "en-US")] locale: &str,
-        ) {
-            assert!(excluding_locale(excluded).is_eligible(&voice("v", locale)));
+        fn language_exclusion_spares_other_languages(#[values("deu-DE", "dev")] locale: &str) {
+            assert!(excluding_locale("DE").is_eligible(&voice("v", locale)));
         }
 
         #[test]

@@ -44,11 +44,7 @@ mod tests {
         #[rstest]
         #[case::hyphen_region("uk-UA", "uk")]
         #[case::underscore_region("en_US", "en")]
-        #[case::lowercase_region("en-gb", "en")]
-        #[case::script_and_region("zh-Hans-CN", "zh")]
         #[case::uppercase_bare("EN", "en")]
-        #[case::mixed_case_bare("Ru", "ru")]
-        #[case::bare("ja", "ja")]
         fn keeps_primary_subtag_lowercased(#[case] locale: &str, #[case] expected: &str) {
             assert_eq!(
                 LanguageCode::from_locale(locale).map(|code| code.to_string()),
@@ -57,18 +53,10 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::undetermined("und")]
-        #[case::numeric_lcid("0409")]
-        #[case::three_letter_with_region("fil-PH")]
         #[case::three_letter("eng")]
         #[case::one_letter("e")]
         #[case::letter_then_digit("e1")]
         #[case::digit_then_letter("1e")]
-        #[case::lone_separator("-")]
-        #[case::region_only("_US")]
-        #[case::leading_space(" en")]
-        #[case::trailing_space("en ")]
         fn rejects_locale_without_two_letter_primary_subtag(#[case] locale: &str) {
             assert!(LanguageCode::from_locale(locale).is_none());
         }

@@ -548,7 +548,7 @@ mod tests {
     };
     use forge_storage::DataProvider;
     use forge_storage_sqlite::SqliteBackend;
-    use forge_test_support::log_capture::{capture, on_target};
+    use forge_test_support::log_capture::{capture, capture_on, on_target};
     use forge_types::{
         Action, ActionId, AuthorAccount, ChatSegment, DeclaredVariable, ModerationMarks,
         PlatformId, PlatformScope, Queue, QueueId, SubActionStep, TriggerInstance,
@@ -1804,6 +1804,25 @@ mod tests {
                     .map(|line| (line.level, line.field("line")))
                     .collect::<Vec<_>>(),
                 [(Level::TRACE, Some(LINE))]
+            );
+        }
+
+        #[tokio::test]
+        async fn raises_full_line_when_only_command_target_is_traced() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let event = command_event(LINE, "alice", vec![]);
+
+            let (_, lines) = capture_on(COMMAND_LINE_TARGET, Level::TRACE, || {
+                evaluator.decide(&instance, &event);
+            });
+
+            assert_eq!(
+                lines
+                    .iter()
+                    .map(|line| line.field("line"))
+                    .collect::<Vec<_>>(),
+                [Some(LINE)]
             );
         }
 

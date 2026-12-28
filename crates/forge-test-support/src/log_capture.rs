@@ -94,6 +94,7 @@ fn locked(lines: &SharedLines) -> MutexGuard<'_, Vec<CapturedLine>> {
 struct CaptureSubscriber {
     lines: SharedLines,
     max: Level,
+    only_target: Option<String>,
 }
 
 impl Subscriber for CaptureSubscriber {
@@ -103,6 +104,10 @@ impl Subscriber for CaptureSubscriber {
 
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         *metadata.level() <= self.max
+            && self
+                .only_target
+                .as_deref()
+                .is_none_or(|target| metadata.target() == target)
     }
 
     fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
@@ -135,11 +140,20 @@ pub struct LogRecording {
 
 impl LogRecording {
     pub fn start(max: Level) -> Self {
+        Self::record(max, None)
+    }
+
+    pub fn start_on(target: &str, max: Level) -> Self {
+        Self::record(max, Some(target.to_owned()))
+    }
+
+    fn record(max: Level, only_target: Option<String>) -> Self {
         install_interest_floor();
         let lines = SharedLines::default();
         let installed = tracing::subscriber::set_default(CaptureSubscriber {
             lines: Arc::clone(&lines),
             max,
+            only_target,
         });
         tracing::callsite::rebuild_interest_cache();
         Self {
@@ -155,6 +169,12 @@ impl LogRecording {
 
 pub fn capture<T>(max: Level, body: impl FnOnce() -> T) -> (T, Vec<CapturedLine>) {
     let recording = LogRecording::start(max);
+    let output = body();
+    (output, recording.lines())
+}
+
+pub fn capture_on<T>(target: &str, max: Level, body: impl FnOnce() -> T) -> (T, Vec<CapturedLine>) {
+    let recording = LogRecording::start_on(target, max);
     let output = body();
     (output, recording.lines())
 }

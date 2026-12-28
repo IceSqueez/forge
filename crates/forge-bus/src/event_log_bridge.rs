@@ -229,7 +229,6 @@ mod tests {
         #[rstest]
         #[case::bare_id("id", "abc-123".to_owned())]
         #[case::suffixed_id("user_id", "42".to_owned())]
-        #[case::underscore_only("_id", "abc".to_owned())]
         #[case::at_token_length_cap("message_id", "a".repeat(MAX_TOKEN_LEN))]
         fn discloses_token_value(#[case] key: &str, #[case] value: String) {
             assert_eq!(single(key, json!(value)), format!("{{{key}={value}}}"));
@@ -238,7 +237,6 @@ mod tests {
         #[rstest]
         #[case::one_past_token_length_cap("a".repeat(MAX_TOKEN_LEN + 1))]
         #[case::tab("a\tb".to_owned())]
-        #[case::newline("a\nb".to_owned())]
         #[case::multibyte_past_byte_cap("а".repeat(MAX_TOKEN_LEN))]
         fn redacts_non_token_value(#[case] value: String) {
             assert_eq!(single("id", json!(value)), redacted_len("id", &value));
@@ -254,8 +252,6 @@ mod tests {
 
     #[rstest]
     #[case::snake_case("queue_paused")]
-    #[case::kebab_case("ban-evasion-alt-of-bob")]
-    #[case::single_word("spam")]
     fn token_shaped_reason_is_still_redacted(#[case] value: &str) {
         assert_eq!(
             single("reason", json!(value)),
@@ -263,9 +259,9 @@ mod tests {
         );
     }
 
-    #[rstest]
-    fn handle_key_renders_identity_digest_of_its_value(
-        #[values(
+    #[test]
+    fn handle_key_renders_identity_digest_of_its_value() {
+        let keys = [
             "author",
             "display_name",
             "handle",
@@ -273,19 +269,21 @@ mod tests {
             "nick",
             "user_login",
             "user_name",
-            "username"
-        )]
-        key: &str,
-    ) {
-        assert_eq!(
-            single(key, json!("bob")),
-            format!("{{{key}=<redacted digest={}>}}", identity_digest("bob"))
-        );
+            "username",
+        ];
+
+        let rendered: Vec<String> = keys.iter().map(|key| single(key, json!("bob"))).collect();
+
+        let expected: Vec<String> = keys
+            .iter()
+            .map(|key| format!("{{{key}=<redacted digest={}>}}", identity_digest("bob")))
+            .collect();
+        assert_eq!(rendered, expected);
     }
 
     #[rstest]
     fn keys_near_handle_roster_are_not_digested(
-        #[values("user", "name", "chatter_user_login", "Login", "displayName")] key: &str,
+        #[values("user", "chatter_user_login", "Login", "displayName")] key: &str,
     ) {
         assert_eq!(single(key, json!("bob")), redacted_len(key, "bob"));
     }

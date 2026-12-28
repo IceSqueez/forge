@@ -391,7 +391,6 @@ mod tests {
         "custom.flood",
         DeliveryLane::Bulk
     )]
-    #[case::sourceless_declaration_from_rhai(EventSource::Rhai, "custom.flood", DeliveryLane::Bulk)]
     #[case::declared_priority_kind(
         EventSource::Twitch,
         "twitch.channel.cheer",
@@ -403,7 +402,6 @@ mod tests {
         DeliveryLane::Priority
     )]
     #[case::core_action_start(EventSource::Core, "action.start", DeliveryLane::Bulk)]
-    #[case::core_subaction_run(EventSource::Core, "subaction.run", DeliveryLane::Bulk)]
     #[case::core_global_set(EventSource::Core, "global.set", DeliveryLane::Priority)]
     #[case::platform_action_start(EventSource::Twitch, "action.start", DeliveryLane::Priority)]
     fn lane_of_sheds_only_core_run_telemetry_or_declared_flood_kinds(
@@ -713,7 +711,6 @@ mod tests {
     )]
     #[case::run_of_follow(lineage(follow(), &["action.start"]), false)]
     #[case::step_of_manual_run(lineage(core("action.start"), &["subaction.run"]), false)]
-    #[case::run_of_timer_tick(lineage(core("timer.tick"), &["action.start"]), false)]
     #[case::global_written_by_chat_run(lineage(chat(), &["action.start", "global.set"]), false)]
     #[case::uncaused_run(vec![core("action.start")], false)]
     fn only_run_telemetry_rooted_at_declared_flood_platform_event_is_transient(

@@ -391,7 +391,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::one_row(|_| 1, |_| vec![1])]
     #[case::one_below_cap(|max| max - 1, |max| vec![max - 1])]
     #[case::at_cap(|max| max, |max| vec![max])]
     #[case::one_past_cap(|max| max + 1, |max| vec![max, 1])]

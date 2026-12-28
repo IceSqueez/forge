@@ -12,21 +12,27 @@ jobs:
   audit:
     name: Security audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Week of the year
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
       - name: Cache advisory-db
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/advisory-db
-          key: advisory-db
+          key: advisory-db-${{ steps.week.outputs.week }}
+          restore-keys: advisory-db-
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
 
       - name: Run cargo audit
         run: cargo audit || cargo audit -n --stale

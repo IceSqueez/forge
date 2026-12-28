@@ -143,7 +143,7 @@ fn init_supervisor_logging(data_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use forge_storage::{DATABASE_FILE_NAME, EXPECTED_SCHEMA_VERSION};
-    use forge_update::exit_code::{SUPERVISOR_ERROR, USAGE_ERROR};
+    use forge_update::exit_code::{SUCCESS, SUPERVISOR_ERROR, USAGE_ERROR};
     use forge_update::{SchemaProbe, SupervisorOutcome};
 
     use super::{StoredSchemaVersion, supervisor_exit_code};
@@ -160,7 +160,7 @@ mod tests {
         #[case::updated(SupervisorOutcome::Updated)]
         #[case::awaiting_first_start(SupervisorOutcome::AwaitingFirstStart)]
         fn zero_when_new_version_kept_or_nothing_due(#[case] outcome: SupervisorOutcome) {
-            assert_eq!(supervisor_exit_code(outcome), 0);
+            assert_eq!(supervisor_exit_code(outcome), SUCCESS);
         }
 
         #[rstest]

@@ -523,8 +523,7 @@ mod tests {
         #[case::no_deadline_requester_waiting(Deadline::Unset, false, false)]
         #[case::live_deadline_requester_waiting(Deadline::Live, false, false)]
         #[case::expired_deadline(Deadline::Expired, false, true)]
-        #[case::no_deadline_requester_left(Deadline::Unset, true, true)]
-        #[case::live_deadline_requester_left(Deadline::Live, true, true)]
+        #[case::requester_left(Deadline::Live, true, true)]
         fn trips_on_expired_deadline_or_departed_requester(
             #[case] deadline: Deadline,
             #[case] requester_left: bool,

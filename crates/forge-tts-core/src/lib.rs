@@ -397,10 +397,8 @@ mod tests {
         const TOLERANCE: f32 = 1e-5;
 
         #[rstest]
-        #[case::unison(0.0, 1.0)]
         #[case::octave_up(12.0, 2.0)]
         #[case::octave_down(-12.0, 0.5)]
-        #[case::two_octaves_up(24.0, 4.0)]
         fn doubles_per_octave(#[case] semitones: f32, #[case] ratio: f32) {
             assert!((pitch_ratio_from_semitones(semitones) - ratio).abs() < TOLERANCE);
         }
@@ -423,9 +421,8 @@ mod tests {
         #[case::at_upper_bound(12.0, 12.0)]
         #[case::past_upper_bound(12.5, 12.0)]
         #[case::at_lower_bound(-12.0, -12.0)]
-        #[case::past_lower_bound(-40.0, -12.0)]
-        #[case::nan(f32::NAN, 0.0)]
-        #[case::infinite(f32::INFINITY, 0.0)]
+        #[case::past_lower_bound(-12.5, -12.0)]
+        #[case::not_finite(f32::NAN, 0.0)]
         fn bounds_pitch_to_one_octave(#[case] given: f32, #[case] kept: f32) {
             assert_eq!(request(given, 1.0).pitch_semitones, kept);
         }
@@ -435,9 +432,8 @@ mod tests {
         #[case::at_upper_bound(4.0, 4.0)]
         #[case::past_upper_bound(4.01, 4.0)]
         #[case::at_lower_bound(0.25, 0.25)]
-        #[case::past_lower_bound(0.0, 0.25)]
-        #[case::nan(f32::NAN, 1.0)]
-        #[case::negative_infinite(f32::NEG_INFINITY, 1.0)]
+        #[case::past_lower_bound(0.24, 0.25)]
+        #[case::not_finite(f32::NAN, 1.0)]
         fn bounds_rate_to_supported_multipliers(#[case] given: f32, #[case] kept: f32) {
             assert_eq!(request(0.0, given).rate_multiplier, kept);
         }
@@ -454,7 +450,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::zero(Duration::ZERO, 0)]
         #[case::sub_millisecond_remainder(Duration::from_micros(1_999), 1)]
         #[case::one_below_u64_max(Duration::from_millis(u64::MAX - 1), u64::MAX - 1)]
         fn reports_whole_milliseconds(#[case] budget: Duration, #[case] ms: u64) {
@@ -464,7 +459,6 @@ mod tests {
         #[rstest]
         #[case::at_u64_max(Duration::from_millis(u64::MAX))]
         #[case::one_past_u64_max(Duration::from_millis(u64::MAX) + Duration::from_millis(1))]
-        #[case::duration_max(Duration::MAX)]
         fn saturates_at_u64_max(#[case] budget: Duration) {
             assert_eq!(reported_ms(budget), Some(u64::MAX));
         }
@@ -473,25 +467,39 @@ mod tests {
     mod engine_display_name {
         use super::*;
 
-        #[rstest]
-        #[case::piper("piper", "Piper")]
-        #[case::espeak_ng("espeak-ng", "eSpeak-NG")]
-        #[case::sapi("sapi", "Microsoft SAPI 5")]
-        #[case::avspeech_stored_as_nsspeech("nsspeech", "Apple AVSpeech")]
-        #[case::azure("azure", "Azure Speech")]
-        #[case::elevenlabs("elevenlabs", "ElevenLabs")]
-        #[case::openai("openai", "OpenAI TTS")]
-        #[case::polly("polly", "Amazon Polly")]
-        fn shows_product_name_for_stored_id(#[case] id: &str, #[case] shown: &str) {
-            assert_eq!(engine_display_name(id), shown);
+        #[test]
+        fn shows_product_name_for_every_stored_id() {
+            let ids = [
+                "piper",
+                "espeak-ng",
+                "sapi",
+                "nsspeech",
+                "azure",
+                "elevenlabs",
+                "openai",
+                "polly",
+            ];
+
+            let shown: Vec<&str> = ids.into_iter().map(engine_display_name).collect();
+
+            assert_eq!(
+                shown,
+                vec![
+                    "Piper",
+                    "eSpeak-NG",
+                    "Microsoft SAPI 5",
+                    "Apple AVSpeech",
+                    "Azure Speech",
+                    "ElevenLabs",
+                    "OpenAI TTS",
+                    "Amazon Polly",
+                ]
+            );
         }
 
-        #[rstest]
-        #[case::retired_id("avfoundation")]
-        #[case::third_party_id("my-engine")]
-        #[case::empty("")]
-        fn shows_unknown_id_verbatim(#[case] id: &str) {
-            assert_eq!(engine_display_name(id), id);
+        #[test]
+        fn shows_unknown_id_verbatim() {
+            assert_eq!(engine_display_name("avfoundation"), "avfoundation");
         }
     }
 

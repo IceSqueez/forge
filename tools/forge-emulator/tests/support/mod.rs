@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use forge_emulator::fakes::twitch::FakeTwitch;
 use forge_emulator::fakes::youtube::FakeYouTube;
@@ -9,8 +9,7 @@ use forge_emulator::fixture::{TwitchAccount, YouTubeAccount};
 use forge_emulator::harness::launch::{ForgeCommand, GameGuard, HyprlandProbe, LivePaths};
 use forge_events::EventPublisher;
 use forge_platform_core::{BuiltinStatus, PlatformEndpoints, PlatformError, RevisionWait};
-use forge_platform_twitch::credentials::{StoredCredential, store_credential};
-use forge_platform_twitch::{TwitchAssembly, TwitchIntegrationBundle};
+use forge_platform_twitch::{TWITCH_CREDENTIAL_ID, TwitchAssembly, TwitchIntegrationBundle};
 use forge_platform_youtube::{
     ActiveBroadcastIdHandle, AvatarBook, BroadcastLookupWake, ChatPollTimings,
     GOOGLE_OAUTH_BUDGET_CAPACITY, GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle,
@@ -18,8 +17,8 @@ use forge_platform_youtube::{
     YouTubePlatformConfig, google_oauth_gateway,
 };
 use forge_registry::SubActionRegistry;
-use forge_storage::CredentialsRepo;
 use forge_storage::test_support::MemoryCredentials;
+use forge_storage::{CredentialId, CredentialsRepo};
 use forge_types::OAuthToken;
 use futures_util::future::BoxFuture;
 use reqwest::header::AUTHORIZATION;
@@ -52,18 +51,22 @@ pub async fn twitch_credentials(
     access_token: &str,
 ) -> Arc<dyn CredentialsRepo> {
     let creds: Arc<dyn CredentialsRepo> = Arc::new(MemoryCredentials::default());
-    store_credential(
-        creds.as_ref(),
-        &StoredCredential {
-            access_token: OAuthToken::new(access_token.to_owned()),
-            refresh_token: None,
-            user_id: account.user_id.clone(),
-            login: account.login.clone(),
-            expires_at: Some(SystemTime::now() + STORED_TOKEN_LIFETIME),
-        },
-    )
-    .await
-    .unwrap();
+    let bundle = serde_json::json!({
+        "access_token": access_token,
+        "user_id": account.user_id,
+        "login": account.login,
+        "expires_at_unix": (SystemTime::now() + STORED_TOKEN_LIFETIME)
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    });
+    creds
+        .store(
+            &CredentialId::new(TWITCH_CREDENTIAL_ID),
+            &bundle.to_string(),
+        )
+        .await
+        .unwrap();
     creds
 }
 

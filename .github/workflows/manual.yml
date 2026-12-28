@@ -26,6 +26,7 @@ jobs:
   manual:
     name: manual (${{ inputs.os }}, ${{ inputs.command }})
     runs-on: ${{ inputs.os }}
+    timeout-minutes: 90
 
     steps:
       - name: Checkout

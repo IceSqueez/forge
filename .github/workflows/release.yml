@@ -33,6 +33,7 @@ jobs:
     name: Publish
     needs: [checks, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # The update signing key lives only in this environment (restricted to
     # v* tags); the build matrix never sees it.
     environment: release

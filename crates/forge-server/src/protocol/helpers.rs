@@ -116,4 +116,17 @@ mod tests {
             ));
         }
     }
+
+    mod code_event_name {
+        use super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::one_under_the_cap(MAX_CODE_EVENT_NAME_LEN - 1, true)]
+        #[case::at_the_cap(MAX_CODE_EVENT_NAME_LEN, true)]
+        #[case::one_over_the_cap(MAX_CODE_EVENT_NAME_LEN + 1, false)]
+        fn length_is_capped(#[case] len: usize, #[case] accepted: bool) {
+            assert_eq!(valid_code_event_name(&"a".repeat(len)), accepted);
+        }
+    }
 }

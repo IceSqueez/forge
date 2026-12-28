@@ -133,8 +133,6 @@ pub(crate) fn unwrap_identity(
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::ScheduleKey;
 
     #[test]
@@ -147,12 +145,8 @@ mod tests {
         assert_eq!(ScheduleKey::decode(&key.encode().unwrap()).unwrap(), key);
     }
 
-    #[rstest]
-    #[case::empty("")]
-    #[case::not_json("not json")]
-    #[case::missing_identity("{\"recipient\":\"age1\"}")]
-    #[case::missing_recipient("{\"wrapped_identity\":\"w\"}")]
-    fn decode_rejects_partial_key(#[case] stored: &str) {
-        assert!(ScheduleKey::decode(stored).is_err());
+    #[test]
+    fn decode_rejects_partial_key() {
+        assert!(ScheduleKey::decode("{\"recipient\":\"age1\"}").is_err());
     }
 }

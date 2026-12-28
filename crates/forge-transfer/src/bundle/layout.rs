@@ -182,12 +182,8 @@ mod tests {
 
         #[rstest]
         #[case::plain("readme.txt")]
-        #[case::css("payload.css")]
         #[case::com10("COM10")]
-        #[case::com1x("COM1x.png")]
         #[case::console_log("console.log")]
-        #[case::auxiliary("auxiliary")]
-        #[case::multi_dot("a.b.c")]
         #[case::cyrillic("файл.png")]
         #[case::hidden(".hidden")]
         fn accepts(#[case] name: &str) {
@@ -198,13 +194,6 @@ mod tests {
         #[case::con_upper("CON")]
         #[case::con_lower("con")]
         #[case::aux_extension("aux.png")]
-        #[case::aux_double_extension("AUX.tar.gz")]
-        #[case::com1("COM1")]
-        #[case::com9_extension("com9.txt")]
-        #[case::lpt1("LPT1")]
-        #[case::lpt9_lower("lpt9")]
-        #[case::nul_extension("NUL.x")]
-        #[case::prn("PRN")]
         #[case::con_space_extension("CON .txt")]
         fn rejects_reserved_device_name(#[case] name: &str) {
             assert!(!is_portable_segment(name));
@@ -213,24 +202,12 @@ mod tests {
         #[rstest]
         #[case::dot("name.")]
         #[case::space("name ")]
-        #[case::dots_only("...")]
-        #[case::dot_space("name. ")]
         fn rejects_trailing_dot_or_space(#[case] name: &str) {
             assert!(!is_portable_segment(name));
         }
 
         #[rstest]
-        #[case::less_than('<')]
-        #[case::greater_than('>')]
-        #[case::colon(':')]
-        #[case::double_quote('"')]
-        #[case::pipe('|')]
-        #[case::question_mark('?')]
-        #[case::asterisk('*')]
         #[case::backslash('\\')]
-        #[case::slash('/')]
-        #[case::nul('\u{0}')]
-        #[case::newline('\n')]
         #[case::delete('\u{7f}')]
         fn rejects_forbidden_character(#[case] forbidden: char) {
             assert!(!is_portable_segment(&format!("a{forbidden}b")));

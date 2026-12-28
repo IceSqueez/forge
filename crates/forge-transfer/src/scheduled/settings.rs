@@ -182,20 +182,27 @@ mod tests {
             assert_eq!(loaded.categories, [BackupCategory::Database]);
         }
 
-        #[rstest]
-        #[case::enabled(BACKUP_SCHEDULE_ENABLED.name())]
-        #[case::include_media(BACKUP_SCHEDULE_INCLUDE_MEDIA.name())]
-        #[case::include_voices(BACKUP_SCHEDULE_INCLUDE_VOICES.name())]
-        #[case::include_overlays(BACKUP_SCHEDULE_INCLUDE_OVERLAYS.name())]
-        #[case::include_assets(BACKUP_SCHEDULE_INCLUDE_ASSETS.name())]
         #[tokio::test]
-        async fn load_fails_when_switch_read_fails(#[case] key: &str) {
-            let repo = MemorySettings::new();
-            repo.fail_reads_for(key);
+        async fn load_fails_when_switch_read_fails() {
+            let switches = [
+                BACKUP_SCHEDULE_ENABLED.name(),
+                BACKUP_SCHEDULE_INCLUDE_MEDIA.name(),
+                BACKUP_SCHEDULE_INCLUDE_VOICES.name(),
+                BACKUP_SCHEDULE_INCLUDE_OVERLAYS.name(),
+                BACKUP_SCHEDULE_INCLUDE_ASSETS.name(),
+            ];
 
-            let loaded = ScheduleSettings::load(&repo).await;
+            let mut loaded_despite_failure = Vec::new();
+            for key in switches {
+                let repo = MemorySettings::new();
+                repo.fail_reads_for(key);
+                let loaded = ScheduleSettings::load(&repo).await;
+                if !matches!(loaded, Err(StorageError::Connection { .. })) {
+                    loaded_despite_failure.push(key);
+                }
+            }
 
-            assert!(matches!(loaded, Err(StorageError::Connection { .. })));
+            assert_eq!(loaded_despite_failure, Vec::<&str>::new());
         }
 
         fn readable_key() -> ScheduleKey {

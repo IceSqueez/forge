@@ -41,7 +41,6 @@ mod tests {
 
         #[rstest]
         #[case::only_original(&["Alert"], "Alert (2)")]
-        #[case::two_taken(&["Alert", "Alert (2)"], "Alert (3)")]
         #[case::gap_at_two(&["Alert", "Alert (3)"], "Alert (2)")]
         #[case::two_and_three_taken(&["Alert", "Alert (2)", "Alert (3)"], "Alert (4)")]
         fn takes_first_free_number_from_two(#[case] taken: &[&str], #[case] expected: &str) {

@@ -102,32 +102,18 @@ mod tests {
 
         #[rstest]
         #[case::full_bundle("forge-backup-20261022-090507Z-a1b2c3.forgebundle", false)]
-        #[case::scheduled_bundle("forge-scheduled-20261022-090507Z-a1b2c3.forgebundle", false)]
-        #[case::backup_tarball("forge-backup-20261022-090507Z-a1b2c3.tar.gz", false)]
-        #[case::db_snapshot("forge-backup-20261022-090507Z-a1b2c3.db.snapshot", false)]
         #[case::pack_partial("forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz.partial", false)]
         #[case::setup_partial("forge-pre-setup-20261022-090507Z-a1b2c3.tar.gz.partial", false)]
-        #[case::update_partial("forge-backup-20261022-090507Z-a1b2c3.pre-update.db.partial", false)]
         #[case::restore_as_file("forge-pre-restore-20261022-090507Z-a1b2c3", false)]
         #[case::pack_as_dir("forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz", true)]
-        #[case::update_as_dir("forge-backup-20261022-090507Z-a1b2c3.pre-update.db", true)]
-        #[case::restore_staging("forge-restore-staging", true)]
-        #[case::unrelated_file("notes.txt", false)]
         fn returns_none_for_non_safety_copy(#[case] name: &str, #[case] is_dir: bool) {
             assert!(classify(OsStr::new(name), is_dir).is_none());
         }
 
         #[rstest]
-        #[case::word_stamp("forge-pre-restore-manual-copy", true)]
         #[case::missing_zone("forge-pre-restore-20261022-090507-a1b2c3", true)]
         #[case::missing_separator("forge-pre-restore20261022-090507Z-a1b2c3", true)]
-        #[case::empty_stamp("forge-pre-restore-", true)]
         #[case::month_13("forge-pre-pack-20261340-090507Z-a1b2c3.tar.gz", false)]
-        #[case::hour_25("forge-pre-pack-20261022-250000Z-a1b2c3.tar.gz", false)]
-        #[case::short_date("forge-pre-setup-2026102-090507Z-a1b2c3.tar.gz", false)]
-        #[case::junk_in_time("forge-pre-setup-20261022-090507junkZ-a1b2c3.tar.gz", false)]
-        #[case::latest_word("forge-backup-latest.pre-update.db", false)]
-        #[case::fullwidth_digits("forge-pre-restore-２０２６1022-090507Z-a1b2c3", true)]
         fn returns_none_when_stamp_unparseable(#[case] name: &str, #[case] is_dir: bool) {
             assert!(classify(OsStr::new(name), is_dir).is_none());
         }

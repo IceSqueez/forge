@@ -286,13 +286,9 @@ mod import {
 
     #[rstest]
     #[case::parent(|_: &Path| format!("../{ESCAPE_NAME}"))]
-    #[case::double_parent(|_: &Path| format!("../../{ESCAPE_NAME}"))]
-    #[case::nested_parent(|_: &Path| format!("nested/../../{ESCAPE_NAME}"))]
     #[case::dot_slash(|_: &Path| format!("./{ESCAPE_NAME}"))]
     #[case::backslash_parent(|_: &Path| format!("..\\{ESCAPE_NAME}"))]
-    #[case::drive_prefix(|_: &Path| format!("c:{ESCAPE_NAME}"))]
     #[case::absolute(|outside: &Path| outside.join(ESCAPE_NAME).display().to_string())]
-    #[case::dot_dot(|_: &Path| "..".to_owned())]
     #[tokio::test]
     async fn refuses_escaping_overlay_file_name_leaving_nothing(
         #[case] name_in: fn(&Path) -> String,

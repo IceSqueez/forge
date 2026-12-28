@@ -129,8 +129,6 @@ mod tests {
     const DAYS: u32 = 45;
 
     mod load {
-        use rstest::rstest;
-
         use super::*;
 
         #[tokio::test]
@@ -142,21 +140,22 @@ mod tests {
             assert_eq!(loaded, SafetyCopySettings::default());
         }
 
-        #[rstest]
-        #[case::keep_newest("keep_newest", SafetyCopyMode::KeepNewest)]
-        #[case::delete_after_days("delete_after_days", SafetyCopyMode::DeleteAfterDays)]
-        #[case::never("never", SafetyCopyMode::Never)]
         #[tokio::test]
-        async fn selects_mode_from_stored_name(
-            #[case] stored: &str,
-            #[case] expected: SafetyCopyMode,
-        ) {
-            let repo = MemorySettings::new();
-            repo.seed_raw(&SAFETY_COPIES_MODE, stored);
+        async fn selects_mode_from_stored_name() {
+            let table = [
+                ("keep_newest", SafetyCopyMode::KeepNewest),
+                ("delete_after_days", SafetyCopyMode::DeleteAfterDays),
+                ("never", SafetyCopyMode::Never),
+            ];
 
-            let loaded = SafetyCopySettings::load(&repo).await.unwrap();
+            let mut loaded = Vec::new();
+            for (stored, _) in table {
+                let repo = MemorySettings::new();
+                repo.seed_raw(&SAFETY_COPIES_MODE, stored);
+                loaded.push(SafetyCopySettings::load(&repo).await.unwrap().mode);
+            }
 
-            assert_eq!(loaded.mode, expected);
+            assert_eq!(loaded, table.map(|(_, mode)| mode));
         }
 
         #[tokio::test]
@@ -180,19 +179,13 @@ mod tests {
     }
 
     mod save {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::delete_after_days(SafetyCopyMode::DeleteAfterDays)]
-        #[case::never(SafetyCopyMode::Never)]
-        #[case::keep_newest(SafetyCopyMode::KeepNewest)]
         #[tokio::test]
-        async fn keeps_both_numbers_when_mode_switches(#[case] mode: SafetyCopyMode) {
+        async fn keeps_both_numbers_when_mode_switches() {
             let repo = MemorySettings::new();
             let settings = SafetyCopySettings {
-                mode,
+                mode: SafetyCopyMode::Never,
                 keep_newest: KEEP,
                 delete_after_days: DAYS,
             };

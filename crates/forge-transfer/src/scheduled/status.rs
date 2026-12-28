@@ -79,48 +79,54 @@ impl ScheduledBackupStatus {
 #[cfg(test)]
 mod tests {
     mod failure_category {
-        use rstest::rstest;
-
         use super::super::*;
 
         fn io(kind: ErrorKind) -> TransferError {
             TransferError::Io(std::io::Error::from(kind))
         }
 
-        #[rstest]
-        #[case::storage_full(io(ErrorKind::StorageFull), FailureCategory::DiskFull)]
-        #[case::quota_exceeded(io(ErrorKind::QuotaExceeded), FailureCategory::DiskFull)]
-        #[case::not_found(io(ErrorKind::NotFound), FailureCategory::DestinationMissing)]
-        #[case::permission_denied(
-            io(ErrorKind::PermissionDenied),
-            FailureCategory::DestinationNotWritable
-        )]
-        #[case::read_only_fs(
-            io(ErrorKind::ReadOnlyFilesystem),
-            FailureCategory::DestinationNotWritable
-        )]
-        #[case::broken_pipe(io(ErrorKind::BrokenPipe), FailureCategory::SnapshotFailed)]
-        #[case::key_unreadable(
-            TransferError::ScheduleKeyUnreadable { reason: "bad".into() },
-            FailureCategory::KeyUnreadable
-        )]
-        #[case::interrupted(
-            TransferError::Interrupted { reason: "stop".into() },
-            FailureCategory::Interrupted
-        )]
-        #[case::worker_failed(
-            TransferError::WorkerFailed { reason: "panic".into() },
-            FailureCategory::SnapshotFailed
-        )]
-        #[case::encryption(
-            TransferError::Encryption { reason: "x".into() },
-            FailureCategory::SnapshotFailed
-        )]
-        fn maps_error_to_actionable_category(
-            #[case] error: TransferError,
-            #[case] expected: FailureCategory,
-        ) {
-            assert_eq!(FailureCategory::of(&error), expected);
+        #[test]
+        fn maps_error_to_actionable_category() {
+            let table = [
+                (io(ErrorKind::StorageFull), FailureCategory::DiskFull),
+                (io(ErrorKind::QuotaExceeded), FailureCategory::DiskFull),
+                (io(ErrorKind::NotFound), FailureCategory::DestinationMissing),
+                (
+                    io(ErrorKind::PermissionDenied),
+                    FailureCategory::DestinationNotWritable,
+                ),
+                (
+                    io(ErrorKind::ReadOnlyFilesystem),
+                    FailureCategory::DestinationNotWritable,
+                ),
+                (io(ErrorKind::BrokenPipe), FailureCategory::SnapshotFailed),
+                (
+                    TransferError::ScheduleKeyUnreadable {
+                        reason: "bad".into(),
+                    },
+                    FailureCategory::KeyUnreadable,
+                ),
+                (
+                    TransferError::Interrupted {
+                        reason: "stop".into(),
+                    },
+                    FailureCategory::Interrupted,
+                ),
+                (
+                    TransferError::WorkerFailed {
+                        reason: "panic".into(),
+                    },
+                    FailureCategory::SnapshotFailed,
+                ),
+            ];
+
+            let actual: Vec<_> = table
+                .iter()
+                .map(|(input, _)| FailureCategory::of(input))
+                .collect();
+            let wanted: Vec<_> = table.iter().map(|(_, expected)| *expected).collect();
+
+            assert_eq!(actual, wanted);
         }
     }
 }

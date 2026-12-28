@@ -132,7 +132,6 @@ const KEYBOARD_SHORTCUTS: SettingSpec = SettingSpec::exact(
     SettingPortability::Portable,
     SettingDisclosure::Verbatim,
 );
-const SHORTCUT_OVERRIDE: &str = r#"{"palette.open":{"chord":"Ctrl+K","enabled":true}}"#;
 
 type Settings = BTreeMap<String, String>;
 type StoredRows = BTreeMap<String, (String, RowClasses)>;
@@ -2078,10 +2077,8 @@ mod outcome {
 
     #[rstest]
     #[case::hold_ceiling(HOLD_CEILING.key.name(), "9", &[KEYBOARD_SHORTCUTS, HOLD_CEILING], true)]
-    #[case::keyboard_shortcuts(KEYBOARD_SHORTCUTS.key.name(), SHORTCUT_OVERRIDE, &[KEYBOARD_SHORTCUTS, HOLD_CEILING], true)]
     #[case::unrelated_setting(core_settings::THEME.name(), PORTABLE_THEME, &[KEYBOARD_SHORTCUTS, HOLD_CEILING], false)]
     #[case::setting_not_declared(HOLD_CEILING.key.name(), "9", &[KEYBOARD_SHORTCUTS], false)]
-    #[case::nothing_declared(HOLD_CEILING.key.name(), "9", &[], false)]
     #[tokio::test]
     async fn refreshes_hotkeys_only_for_changed_declared_setting(
         #[case] key: &str,

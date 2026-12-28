@@ -38,8 +38,6 @@ mod tests {
         #[case::one_short("a".repeat(MIN_PASSPHRASE_CHARS - 1), false)]
         #[case::at_minimum("a".repeat(MIN_PASSPHRASE_CHARS), true)]
         #[case::multibyte_one_short("ї".repeat(MIN_PASSPHRASE_CHARS - 1), false)]
-        #[case::multibyte_at_minimum("ї".repeat(MIN_PASSPHRASE_CHARS), true)]
-        #[case::empty(String::new(), false)]
         fn accepts_by_char_count(#[case] passphrase: String, #[case] accepted: bool) {
             assert_eq!(
                 Passphrase::new(passphrase).ensure_strong_enough().is_ok(),

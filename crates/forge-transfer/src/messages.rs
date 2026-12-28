@@ -143,131 +143,152 @@ mod tests {
     }
 
     mod user_message {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::empty_pack(TransferError::EmptyPack, "msg-transfer-empty_pack", None, None)]
-        #[case::pack_name_required(
-            TransferError::PackNameRequired,
-            "msg-transfer-pack_name_required",
-            None,
-            None
-        )]
-        #[case::unknown_pack_item(
-            TransferError::UnknownPackItem { item: "a".into() },
-            "msg-transfer-unknown_pack_item",
-            Some(("item", "a")),
-            None
-        )]
-        #[case::pack_resolution_not_allowed(
-            TransferError::PackResolutionNotAllowed { item: "b".into() },
-            "msg-transfer-pack_resolution_not_allowed",
-            Some(("item", "b")),
-            None
-        )]
-        #[case::pack_plan_stale(
-            TransferError::PackPlanStale,
-            "msg-transfer-pack_plan_stale",
-            None,
-            None
-        )]
-        #[case::invalid_overlay_config(
-            invalid_overlay_config(),
-            "msg-transfer-invalid_overlay_config",
-            Some(("overlay", "alerts")),
-            Some("unknown overlay type: upstream-cause-text")
-        )]
-        #[case::pack_action_without_queue(
-            TransferError::PackActionWithoutQueue { action: "act".into() },
-            "msg-transfer-pack_action_without_queue",
-            Some(("action", "act")),
-            None
-        )]
-        #[case::data_changed_during_backup(
-            TransferError::DataChangedDuringBackup { path: "p1".into() },
-            "msg-transfer-data_changed_during_backup",
-            Some(("path", "p1")),
-            None
-        )]
-        #[case::unsupported_file_name(
-            TransferError::UnsupportedFileName { path: "p2".into() },
-            "msg-transfer-unsupported_file_name",
-            Some(("path", "p2")),
-            None
-        )]
-        #[case::encryption(
-            TransferError::Encryption { reason: UPSTREAM.into() },
-            "msg-transfer-encryption_failed",
-            None,
-            Some(UPSTREAM)
-        )]
-        #[case::interrupted(
-            TransferError::Interrupted { reason: UPSTREAM.into() },
-            "msg-transfer-interrupted",
-            None,
-            Some(UPSTREAM)
-        )]
-        #[case::foreign_staging(
-            TransferError::ForeignStaging,
-            "msg-transfer-foreign_staging",
-            None,
-            None
-        )]
-        #[case::malformed_record(
-            TransferError::MalformedRecord { reason: UPSTREAM.into() },
-            "msg-transfer-malformed_record",
-            None,
-            Some(UPSTREAM)
-        )]
-        #[case::restore_unsettled(
-            TransferError::RestoreUnsettled,
-            "msg-transfer-restore_unsettled",
-            None,
-            None
-        )]
-        #[case::restore_blocked(
-            TransferError::RestoreBlocked { path: "p3".into() },
-            "msg-transfer-restore_blocked",
-            Some(("path", "p3")),
-            None
-        )]
-        #[case::io(
-            TransferError::Io(std::io::Error::other(UPSTREAM)),
-            "msg-transfer-operation_failed",
-            None,
-            Some("io error: upstream-cause-text")
-        )]
-        fn maps_error_to_code_argument_and_detail(
-            #[case] error: TransferError,
-            #[case] key: &str,
-            #[case] arg: Option<(&str, &str)>,
-            #[case] detail: Option<&str>,
-        ) {
+        type Rendered = (String, Vec<(String, MessageArg)>, Option<String>);
+
+        fn rendered(error: &TransferError) -> Rendered {
             let message = error.user_message();
-            let args: Vec<(String, MessageArg)> = message
-                .args()
-                .map(|(name, value)| (name.to_owned(), value.clone()))
-                .collect();
-            let expected_args: Vec<(String, MessageArg)> = arg
-                .map(|(name, value)| {
+            (
+                message.code().ftl_key(),
+                message
+                    .args()
+                    .map(|(name, value)| (name.to_owned(), value.clone()))
+                    .collect(),
+                message.detail().map(|d| d.as_str().to_owned()),
+            )
+        }
+
+        fn expected(key: &str, arg: Option<(&str, &str)>, detail: Option<&str>) -> Rendered {
+            (
+                key.to_owned(),
+                arg.map(|(name, value)| {
                     (
                         name.to_owned(),
                         MessageArg::Verbatim(VerbatimText::new(value)),
                     )
                 })
                 .into_iter()
-                .collect();
+                .collect(),
+                detail.map(str::to_owned),
+            )
+        }
 
-            assert_eq!(
+        #[test]
+        fn maps_error_to_code_argument_and_detail() {
+            let table = vec![
                 (
-                    message.code().ftl_key(),
-                    args,
-                    message.detail().map(|d| d.as_str().to_owned()),
+                    TransferError::EmptyPack,
+                    "msg-transfer-empty_pack",
+                    None,
+                    None,
                 ),
-                (key.to_owned(), expected_args, detail.map(str::to_owned)),
-            );
+                (
+                    TransferError::PackNameRequired,
+                    "msg-transfer-pack_name_required",
+                    None,
+                    None,
+                ),
+                (
+                    TransferError::UnknownPackItem { item: "a".into() },
+                    "msg-transfer-unknown_pack_item",
+                    Some(("item", "a")),
+                    None,
+                ),
+                (
+                    TransferError::PackResolutionNotAllowed { item: "b".into() },
+                    "msg-transfer-pack_resolution_not_allowed",
+                    Some(("item", "b")),
+                    None,
+                ),
+                (
+                    TransferError::PackPlanStale,
+                    "msg-transfer-pack_plan_stale",
+                    None,
+                    None,
+                ),
+                (
+                    invalid_overlay_config(),
+                    "msg-transfer-invalid_overlay_config",
+                    Some(("overlay", "alerts")),
+                    Some("unknown overlay type: upstream-cause-text"),
+                ),
+                (
+                    TransferError::PackActionWithoutQueue {
+                        action: "act".into(),
+                    },
+                    "msg-transfer-pack_action_without_queue",
+                    Some(("action", "act")),
+                    None,
+                ),
+                (
+                    TransferError::DataChangedDuringBackup { path: "p1".into() },
+                    "msg-transfer-data_changed_during_backup",
+                    Some(("path", "p1")),
+                    None,
+                ),
+                (
+                    TransferError::UnsupportedFileName { path: "p2".into() },
+                    "msg-transfer-unsupported_file_name",
+                    Some(("path", "p2")),
+                    None,
+                ),
+                (
+                    TransferError::Encryption {
+                        reason: UPSTREAM.into(),
+                    },
+                    "msg-transfer-encryption_failed",
+                    None,
+                    Some(UPSTREAM),
+                ),
+                (
+                    TransferError::Interrupted {
+                        reason: UPSTREAM.into(),
+                    },
+                    "msg-transfer-interrupted",
+                    None,
+                    Some(UPSTREAM),
+                ),
+                (
+                    TransferError::ForeignStaging,
+                    "msg-transfer-foreign_staging",
+                    None,
+                    None,
+                ),
+                (
+                    TransferError::MalformedRecord {
+                        reason: UPSTREAM.into(),
+                    },
+                    "msg-transfer-malformed_record",
+                    None,
+                    Some(UPSTREAM),
+                ),
+                (
+                    TransferError::RestoreUnsettled,
+                    "msg-transfer-restore_unsettled",
+                    None,
+                    None,
+                ),
+                (
+                    TransferError::RestoreBlocked { path: "p3".into() },
+                    "msg-transfer-restore_blocked",
+                    Some(("path", "p3")),
+                    None,
+                ),
+                (
+                    TransferError::Io(std::io::Error::other(UPSTREAM)),
+                    "msg-transfer-operation_failed",
+                    None,
+                    Some("io error: upstream-cause-text"),
+                ),
+            ];
+
+            let (actual, wanted): (Vec<Rendered>, Vec<Rendered>) = table
+                .iter()
+                .map(|(error, key, arg, detail)| (rendered(error), expected(key, *arg, *detail)))
+                .unzip();
+
+            assert_eq!(actual, wanted);
         }
 
         #[test]

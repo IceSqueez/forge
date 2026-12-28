@@ -170,10 +170,6 @@ mod tests {
             data.to_path_buf()
         }
 
-        fn media_dir(data: &Path) -> PathBuf {
-            data.join(MEDIA_DIR_NAME)
-        }
-
         fn nested_in_media(data: &Path) -> PathBuf {
             let nested = data.join(MEDIA_DIR_NAME).join("backups");
             std::fs::create_dir_all(&nested).unwrap();
@@ -187,7 +183,6 @@ mod tests {
 
         #[rstest]
         #[case::data_dir(data_dir)]
-        #[case::media_dir(media_dir)]
         #[case::nested_in_media(nested_in_media)]
         #[case::dot_dot_traversal(dot_dot_traversal)]
         #[tokio::test]

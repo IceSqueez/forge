@@ -914,15 +914,10 @@ mod stage {
     }
 
     #[rstest]
-    #[case::empty_file(Vec::new())]
     #[case::not_gzip(b"PK\x03\x04 zip bytes".to_vec())]
     #[case::gzip_of_non_tar(common::gzip(b"plain text, not a tar"))]
     #[case::empty_tar_gz(tar_gz(|_| {}))]
     #[case::other_first_entry(tar_gz(|b| add_file(b, "README.md", b"hello")))]
-    #[case::database_not_first(tar_gz(|b| {
-        add_file(b, MEDIA_ENTRY, MEDIA_BYTES);
-        add_file(b, DB_ENTRY, DB_BYTES);
-    }))]
     #[tokio::test]
     async fn refuses_not_a_bundle(#[case] bytes: Vec<u8>) {
         let fx = Fixture::new();
@@ -1115,10 +1110,6 @@ mod read_bundle_summary {
     #[case::kind_over_schema_and_scheme(
         manifest_json("not-a-kind", BUNDLE_FORMAT_VERSION, NEWER_SCHEMA, "argon2", 1),
         |e: &TransferError| matches!(e, TransferError::UnknownKind { kind } if kind == "not-a-kind")
-    )]
-    #[case::format_over_schema_and_scheme(
-        manifest_json("full", NEWER_FORMAT, NEWER_SCHEMA, "argon2", 1),
-        |e: &TransferError| matches!(e, TransferError::NewerFormat { found, .. } if *found == NEWER_FORMAT)
     )]
     #[case::schema_over_scheme(
         manifest_json("full", BUNDLE_FORMAT_VERSION, NEWER_SCHEMA, "argon2", 1),

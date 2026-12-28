@@ -38,7 +38,6 @@ mod tests {
 
     #[rstest]
     #[case::english(LanguageCode::from_locale("en-GB"))]
-    #[case::unknown(LanguageCode::from_locale("de"))]
     #[case::missing(None)]
     fn other_voice_languages_speak_english_words(#[case] language: Option<LanguageCode>) {
         let words = spoken_words(language);

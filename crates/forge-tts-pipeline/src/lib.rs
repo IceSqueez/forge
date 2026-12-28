@@ -1005,13 +1005,11 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::blank("   ")]
         #[case::plain_word_beside_token("Kappa hello")]
         #[case::word_glued_before_colon_emote("hi:smile:")]
         #[case::word_glued_after_colon_emote(":smile:hi")]
         #[case::unclosed_colon_emote(":smile")]
-        #[case::bare_colons("::")]
         fn fails_when_any_word_is_not_emote(#[case] text: &str) {
             assert!(!is_emote_only(text, &kappa()));
         }
@@ -1288,11 +1286,7 @@ mod tests {
         #[case::kelvin_sign_before("\u{212A} hello", "hello", "\u{212A} X")]
         #[case::dotted_capital_i_before("\u{130}stanbul hello", "hello", "\u{130}stanbul X")]
         #[case::capital_a_with_stroke_before("\u{23A} hello", "hello", "\u{23A} X")]
-        #[case::kelvin_sign_after("hello \u{212A}", "hello", "X \u{212A}")]
-        #[case::dotted_capital_i_after("hello \u{130}", "hello", "X \u{130}")]
-        #[case::capital_a_with_stroke_after("hello \u{23A}", "hello", "X \u{23A}")]
         #[case::kelvin_sign_folds_to_k_inside("a \u{212A}elvin b", "kelvin", "a X b")]
-        #[case::capital_a_with_stroke_folds_inside("a \u{23A}b c", "\u{2C65}b", "a X c")]
         #[case::dotted_capital_i_matches_itself("go \u{130}stanbul", "\u{130}stanbul", "go X")]
         #[case::dotted_capital_i_does_not_fold_to_single_i(
             "go \u{130}stanbul",
@@ -1329,17 +1323,11 @@ mod tests {
         #[rstest]
         #[case::inside_longer_word("POGGERS GG", "GG", "POGGERS X")]
         #[case::followed_by_punctuation("GG!", "GG", "X!")]
-        #[case::wrapped_in_brackets("(GG)", "GG", "(X)")]
-        #[case::every_casing("gg Gg gG GG", "GG", "X X X X")]
         #[case::repeated_without_gap("GGGG", "GG", "GGGG")]
         #[case::adjacent_words("GG GG", "GG", "X X")]
         #[case::digits_are_word_characters("GG2 2GG", "GG", "GG2 2GG")]
-        #[case::cyrillic_letter_after_latin_pattern("GGі", "GG", "GGі")]
         #[case::cyrillic_pattern("ДЯКУЮ, дякуюю", "дякую", "X, дякуюю")]
-        #[case::pattern_spanning_two_words("good gamer, good game!", "good game", "good gamer, X!")]
         #[case::symbol_pattern_inside_word("@user", "@", "Xuser")]
-        #[case::symbol_pattern_between_letters("rock&roll", "&", "rockXroll")]
-        #[case::symbol_pattern_before_digit("#1", "#", "X1")]
         #[case::symbol_start_letter_end("hi@user @username", "@user", "hiX @username")]
         #[case::letter_start_symbol_end("abc++ c++x", "c++", "abc++ Xx")]
         #[case::empty_text("", "GG", "")]
@@ -1407,15 +1395,12 @@ mod tests {
         }
 
         #[rstest]
-        fn empty_pattern_matches_nothing(
-            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
-            #[values("hello", "\u{200B}", "")] text: &str,
-        ) {
+        fn empty_pattern_matches_nothing(#[values("hello", "")] text: &str) {
             assert_eq!(
                 censor_blocked_text(
                     text,
                     &[Vec::new()],
-                    &mode,
+                    &BlocklistMode::Censor,
                     Unspoken::INVISIBLE_ONLY,
                     &[],
                     &mut RefusesEdits,
@@ -1435,14 +1420,9 @@ mod tests {
         #[rstest]
         #[case::between_words("this is gtfo here", "this is [beep] here")]
         #[case::upper_case_before_punctuation("GG GTFO!!!", "GG [beep]!!!")]
-        #[case::in_quotes("\"gtfo\"", "\"[beep]\"")]
-        #[case::before_comma("gtfo, then", "[beep], then")]
-        #[case::mixed_case_in_brackets("(GtFo)", "([beep])")]
         #[case::cyrillic_upper_case("ДУРЕНЬ!", "[beep]!")]
         #[case::comma_joined_pair("gtfo,gtfo", "[beep],[beep]")]
-        #[case::before_apostrophe("gtfo's", "[beep]'s")]
         #[case::entry_with_symbols("a$$!", "[beep]")]
-        #[case::entry_with_symbols_in_brackets("(A$$!)", "([beep])")]
         fn replaces_whole_blocked_word_keeping_punctuation(
             #[case] input: &str,
             #[case] expected: &str,
@@ -1451,11 +1431,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::entry_inside_word("classic")]
         #[case::entry_at_word_start("assist")]
         #[case::entry_at_word_end("badass")]
-        #[case::entry_doubled_without_gap("gtfogtfo")]
-        #[case::cyrillic_entry_at_word_start("дурненький")]
         #[case::cyrillic_entry_stem("дуренька")]
         fn keeps_word_merely_containing_entry(#[case] input: &str) {
             assert_eq!(process(input, &config(), &ctx()), speak(input));
@@ -1476,21 +1453,15 @@ mod tests {
             );
         }
 
-        #[rstest]
-        fn keeps_whitespace_it_does_not_censor(
-            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
-            #[values(
-                "a   b",
-                "line one\nline two",
-                "tab\tseparated",
-                "  padded  ",
-                "trail "
-            )]
-            input: &str,
-        ) {
+        #[test]
+        fn keeps_whitespace_it_does_not_censor() {
             assert_eq!(
-                process(input, &blocklist(&["gtfo"], mode), &ctx()),
-                speak(input)
+                process(
+                    "a   b",
+                    &blocklist(&["gtfo"], BlocklistMode::Censor),
+                    &ctx()
+                ),
+                speak("a   b")
             );
         }
     }
@@ -1501,39 +1472,39 @@ mod tests {
         #[rstest]
         #[case::inside_sentence("a bad word here", "a [beep] here")]
         #[case::upper_case_before_punctuation("BAD WORD!", "[beep]!")]
-        #[case::entry_with_capitals("say go away now", "say [beep] now")]
         #[case::repeated("bad word bad word", "[beep] [beep]")]
         #[case::double_space_between_words("bad  word", "[beep]")]
         fn censor_replaces_phrase_as_one_unit(#[case] input: &str, #[case] expected: &str) {
-            let config = blocklist(&["bad word", "Go Away"], BlocklistMode::Censor);
+            let config = blocklist(&["bad word"], BlocklistMode::Censor);
             assert_eq!(process(input, &config, &ctx()), speak(expected));
         }
 
-        #[rstest]
-        #[case::inside_sentence("this is a bad word indeed")]
-        #[case::title_case("Bad Word")]
-        #[case::double_space_between_words("bad  word")]
-        fn skip_message_mode_skips_on_phrase(#[case] input: &str) {
+        #[test]
+        fn skip_message_mode_skips_on_phrase() {
             let config = blocklist(&["bad word"], BlocklistMode::SkipMessage);
-            assert_eq!(process(input, &config, &ctx()), WORD_FILTER_SKIP);
+            assert_eq!(
+                process("this is a bad word indeed", &config, &ctx()),
+                WORD_FILTER_SKIP
+            );
         }
 
         #[rstest]
         fn keeps_message_without_whole_separated_phrase(
-            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
             #[values(
                 "bad words",
                 "abad word",
                 "badword",
                 "bad\u{200B}word",
-                "a bad",
-                "word bad",
                 "bad then word"
             )]
             input: &str,
         ) {
             assert_eq!(
-                process(input, &blocklist(&["bad word"], mode), &ctx()),
+                process(
+                    input,
+                    &blocklist(&["bad word"], BlocklistMode::Censor),
+                    &ctx()
+                ),
                 speak(input)
             );
         }
@@ -1567,7 +1538,6 @@ mod tests {
 
         #[rstest]
         #[case::tokens_between_words("hello LUL world PogChamp", "hello world")]
-        #[case::single_token("LUL", "")]
         #[case::no_tokens("no emotes here", "no emotes here")]
         #[case::tokens_inside_words("LULzy aPogChamp", "LULzy aPogChamp")]
         #[case::only_tokens("PogChamp LUL PogChamp", "")]

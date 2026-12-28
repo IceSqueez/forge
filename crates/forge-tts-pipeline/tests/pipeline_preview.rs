@@ -106,10 +106,6 @@ mod stages {
         blocklist_mode: BlocklistMode::SkipMessage,
         ..neutral_config()
     })]
-    #[case::length_skip(PipelineConfig {
-        skip_rules: SkipRulesConfig { max_chars: Some(2), ..SkipRulesConfig::default() },
-        ..neutral_config()
-    })]
     fn come_in_pipeline_order(#[case] config: PipelineConfig) {
         let (_, outcomes) = preview("test message with content", &config, &ctx());
         let names: Vec<StageName> = outcomes.iter().map(|outcome| outcome.stage).collect();

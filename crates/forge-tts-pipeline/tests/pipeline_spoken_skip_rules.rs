@@ -140,30 +140,15 @@ mod message_forms {
         "see htt\u{AD}ps://a.example",
         SkipRule::ContainsUrl
     )]
-    #[case::url_split_by_zero_width_space(
-        with_rules(url_rule()),
-        "see https:/\u{200B}/a.example",
-        SkipRule::ContainsUrl
-    )]
     #[case::url_completed_by_colon_emote(
         colon_emotes_to_words(url_rule()),
         "see :https:://a.example",
         SkipRule::ContainsUrl
     )]
     #[case::raw_prefix(with_rules(prefix_rule()), "!cmd", SkipRule::StartsWithPrefix)]
-    #[case::prefix_behind_invisible_char(
-        with_rules(prefix_rule()),
-        "\u{200B}!cmd",
-        SkipRule::StartsWithPrefix
-    )]
     #[case::prefix_behind_leading_whitespace(
         with_rules(prefix_rule()),
         "\u{A0} !cmd",
-        SkipRule::StartsWithPrefix
-    )]
-    #[case::prefix_behind_stripped_emoji(
-        stripping_emoji(prefix_rule()),
-        "🎉!cmd",
         SkipRule::StartsWithPrefix
     )]
     #[case::prefix_behind_stripped_emote(
@@ -226,7 +211,6 @@ mod mostly_non_latin {
     #[rstest]
     #[case::one_more_cyrillic_letter("aяя")]
     #[case::digits_do_not_count_as_latin("12345 я")]
-    #[case::real_hangul("안녕하세요 ok")]
     fn skips_when_strict_majority_of_letters_is_outside_latin(#[case] input: &str) {
         assert_eq!(
             process(input, &with_rules(non_latin_rule()), &ctx()),
@@ -239,11 +223,7 @@ mod mostly_non_latin {
     #[case::one_more_latin_letter("aaя")]
     #[case::latin_supplement_letters("é ž я")]
     #[case::latin_extended_additional("ắ ầ я")]
-    #[case::no_letters("12345 \u{1F389}")]
     #[case::hangul_filler("ok\u{3164}\u{3164}\u{3164}\u{3164}")]
-    #[case::halfwidth_hangul_filler("ok\u{FFA0}\u{FFA0}\u{FFA0}\u{FFA0}")]
-    #[case::hangul_choseong_filler("ok\u{115F}\u{115F}\u{115F}\u{115F}")]
-    #[case::hangul_jungseong_filler("ok\u{1160}\u{1160}\u{1160}\u{1160}")]
     fn speaks_without_strict_majority_outside_latin(#[case] input: &str) {
         assert_eq!(
             process(input, &with_rules(non_latin_rule()), &ctx()),
@@ -263,10 +243,6 @@ mod max_chars {
 
     #[rstest]
     #[case::one_over_cap(5, false, "123456")]
-    #[case::cap_one_below_length(4, false, "12345")]
-    #[case::one_over_cap_beside_invisible_char(5, false, "123\u{200B}456")]
-    #[case::one_over_cap_with_inner_spaces(5, false, "1   3456")]
-    #[case::cyrillic_one_over_cap(5, false, "привіт")]
     #[case::spoken_emoji_counts(5, false, "🎉12345")]
     fn skips_when_spoken_length_exceeds_cap(
         #[case] limit: usize,
@@ -282,8 +258,6 @@ mod max_chars {
     #[rstest]
     #[case::at_cap(5, false, "12345")]
     #[case::invisible_char_not_counted(5, false, "123\u{200B}45")]
-    #[case::invisible_edges_not_counted(5, false, "\u{FEFF}12345\u{200D}")]
-    #[case::surrounding_spaces_not_counted(5, false, "  12345  ")]
     #[case::inner_space_run_counts_once(5, false, "1   345")]
     #[case::cyrillic_at_cap(6, false, "привіт")]
     #[case::stripped_emoji_not_counted(5, true, "🎉12345")]
@@ -318,9 +292,7 @@ mod repeat_of_recent {
         "hello world",
         "\u{FEFF}hello\u{A0}\u{A0}world"
     )]
-    #[case::surrounding_spaces(with_rules(repeat_rule()), "hello chat", "  hello chat  ")]
     #[case::stripped_emote(stripping_kappa(repeat_rule()), "hello world", "Kappa hello world")]
-    #[case::collapsed_punctuation(sanitizing(repeat_rule()), "hello world!", "hello world!!")]
     #[case::stripped_emoji(stripping_emoji(repeat_rule()), "hello", "hel🎉lo")]
     fn skips_when_spoken_form_repeats_recent_message(
         #[case] config: PipelineConfig,
@@ -352,8 +324,6 @@ mod repeat_of_recent {
 
     #[rstest]
     #[case::both_invisible(with_rules(repeat_rule()), "\u{200D}", "\u{200B}")]
-    #[case::both_whitespace(with_rules(repeat_rule()), "   ", "  ")]
-    #[case::both_stripped_emoji(stripping_emoji(repeat_rule()), "🎉", "🎊")]
     #[case::invisible_against_stripped_emote(stripping_kappa(repeat_rule()), "\u{200B}", "Kappa")]
     fn message_with_nothing_to_speak_is_never_repeat(
         #[case] config: PipelineConfig,

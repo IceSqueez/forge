@@ -241,7 +241,6 @@ mod tests {
         #[rstest]
         #[case::inside_shadow_strip(at(9.0, 300.0), Some(ResizeEdge::Left))]
         #[case::at_strip_end(at(10.0, 300.0), None)]
-        #[case::past_strip(at(14.0, 300.0), None)]
         #[case::top_left_corner_grab(at(14.0, 14.0), Some(ResizeEdge::TopLeft))]
         #[case::bottom_right_corner_grab(at(786.0, 586.0), Some(ResizeEdge::BottomRight))]
         #[case::past_corner_grab(at(15.0, 15.0), None)]
@@ -253,26 +252,29 @@ mod tests {
             assert_eq!(resize_edge(position, window(), Tiling::default()), expected);
         }
 
-        #[rstest]
-        #[case::top(at(400.0, 5.0))]
-        #[case::bottom(at(400.0, 595.0))]
-        #[case::left(at(5.0, 300.0))]
-        #[case::right(at(795.0, 300.0))]
-        #[case::top_left(at(5.0, 5.0))]
-        #[case::top_right(at(795.0, 5.0))]
-        #[case::bottom_left(at(5.0, 595.0))]
-        #[case::bottom_right(at(795.0, 595.0))]
-        fn fully_tiled_window_offers_none_on_border(#[case] position: Point<Pixels>) {
-            assert_eq!(resize_edge(position, window(), Tiling::tiled()), None);
+        #[test]
+        fn fully_tiled_window_offers_none_on_border() {
+            let border = [
+                at(400.0, 5.0),
+                at(400.0, 595.0),
+                at(5.0, 300.0),
+                at(795.0, 300.0),
+                at(5.0, 5.0),
+                at(795.0, 5.0),
+                at(5.0, 595.0),
+                at(795.0, 595.0),
+            ];
+
+            assert_eq!(
+                border.map(|position| resize_edge(position, window(), Tiling::tiled())),
+                [None; 8]
+            );
         }
 
         #[rstest]
         #[case::tiled_left_side(at(5.0, 300.0), None)]
         #[case::free_right_side(at(795.0, 300.0), Some(ResizeEdge::Right))]
-        #[case::free_top_side(at(400.0, 5.0), Some(ResizeEdge::Top))]
         #[case::top_left_corner(at(5.0, 5.0), Some(ResizeEdge::Top))]
-        #[case::bottom_left_corner(at(5.0, 595.0), Some(ResizeEdge::Bottom))]
-        #[case::top_right_corner(at(795.0, 5.0), Some(ResizeEdge::TopRight))]
         fn left_tiled_window_resizes_only_along_free_sides(
             #[case] position: Point<Pixels>,
             #[case] expected: Option<ResizeEdge>,

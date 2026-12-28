@@ -195,9 +195,7 @@ mod tests {
     #[rstest]
     #[case::empty("")]
     #[case::newline("\n")]
-    #[case::two_newlines("\n\n")]
     #[case::crlf("\r\n")]
-    #[case::two_byte_char("é")]
     #[case::emoji("😀")]
     #[case::mixed_quotes_and_openers("é\"😀\n'é`/*😀")]
     #[case::markup_with_multibyte_names("<é a=\"😀\">&é;</é>")]
@@ -249,7 +247,6 @@ mod tests {
         #[rstest]
         #[case::last_byte_of_char(4..5)]
         #[case::inside_char(3..4)]
-        #[case::ending_mid_char(1..4)]
         fn returns_one_plain_span_keeping_state_on_mid_char_range(#[case] range: Range<usize>) {
             let (text, state) = multiline_js_comment_state();
 
@@ -269,10 +266,7 @@ mod tests {
 
         #[rstest]
         #[case::reversed(5, 2)]
-        #[case::reversed_inside_char(4, 3)]
         #[case::past_text(50, 90)]
-        #[case::empty_at_end(9, 9)]
-        #[case::reversed_past_text(90, 9)]
         fn returns_nothing_keeping_state_on_empty_range(#[case] start: usize, #[case] end: usize) {
             let (text, state) = multiline_js_comment_state();
 

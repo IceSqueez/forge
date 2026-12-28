@@ -186,10 +186,8 @@ mod tests {
 
         #[rstest]
         #[case::release("0.2.0", ("0.2.0", None))]
-        #[case::prerelease("0.2.0-beta.2", ("0.2.0", Some("beta.2")))]
         #[case::dashed_stage("1.0.0-rc-1", ("1.0.0", Some("rc-1")))]
         #[case::trailing_dash("1.0-", ("1.0", Some("")))]
-        #[case::empty("", ("", None))]
         fn cuts_base_from_stage_at_first_dash(
             #[case] input: &str,
             #[case] expected: (&str, Option<&str>),

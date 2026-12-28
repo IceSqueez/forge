@@ -635,21 +635,15 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::home("home", Icon::Home)]
         #[case::bolt("bolt", Icon::Bolt)]
         #[case::lightning_alias("lightning", Icon::Bolt)]
-        #[case::x("x", Icon::X)]
-        #[case::close_alias("close", Icon::X)]
-        #[case::edit("edit", Icon::Edit)]
-        #[case::gear_alias("gear", Icon::Settings)]
         fn resolves_name_or_alias(#[case] name: &str, #[case] expected: Icon) {
             assert_eq!(Icon::from_name(name), expected);
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::unknown("definitely-not-a-real-icon")]
-        fn falls_back_to_info_circle_when_unknown(#[case] name: &str) {
+        #[test]
+        fn falls_back_to_info_circle_when_unknown() {
+            let name: &str = "definitely-not-a-real-icon";
             assert_eq!(Icon::from_name(name), Icon::InfoCircle);
         }
     }

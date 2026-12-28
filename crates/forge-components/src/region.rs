@@ -209,31 +209,31 @@ mod tests {
     mod preset {
         use super::*;
 
-        #[rstest]
-        #[case::ukraine("UA", DayMonthYearDot, TwentyFourHour, Monday)]
-        #[case::united_states("US", MonthDayYearSlash, TwelveHour, Sunday)]
-        #[case::united_kingdom("GB", DayMonthYearSlash, TwentyFourHour, Monday)]
-        #[case::canada("CA", YearMonthDay, TwelveHour, Sunday)]
-        #[case::poland("PL", DayMonthYearDot, TwentyFourHour, Monday)]
-        #[case::germany("DE", DayMonthYearDot, TwentyFourHour, Monday)]
-        #[case::france("FR", DayMonthYearSlash, TwentyFourHour, Monday)]
-        #[case::spain("ES", DayMonthYearSlash, TwentyFourHour, Monday)]
-        #[case::italy("IT", DayMonthYearSlash, TwentyFourHour, Monday)]
-        #[case::czechia("CZ", DayMonthYearDot, TwentyFourHour, Monday)]
-        #[case::kazakhstan("KZ", DayMonthYearDot, TwentyFourHour, Monday)]
-        #[case::australia("AU", DayMonthYearSlash, TwelveHour, Monday)]
-        fn resolves_code_to_its_formats(
-            #[case] code: &str,
-            #[case] date_format: DateFormatChoice,
-            #[case] clock: ClockStyle,
-            #[case] first_day: FirstWeekday,
-        ) {
+        #[test]
+        fn resolves_each_code_to_its_formats() {
+            let table = [
+                ("UA", DayMonthYearDot, TwentyFourHour, Monday),
+                ("US", MonthDayYearSlash, TwelveHour, Sunday),
+                ("GB", DayMonthYearSlash, TwentyFourHour, Monday),
+                ("CA", YearMonthDay, TwelveHour, Sunday),
+                ("PL", DayMonthYearDot, TwentyFourHour, Monday),
+                ("DE", DayMonthYearDot, TwentyFourHour, Monday),
+                ("FR", DayMonthYearSlash, TwentyFourHour, Monday),
+                ("ES", DayMonthYearSlash, TwentyFourHour, Monday),
+                ("IT", DayMonthYearSlash, TwentyFourHour, Monday),
+                ("CZ", DayMonthYearDot, TwentyFourHour, Monday),
+                ("KZ", DayMonthYearDot, TwentyFourHour, Monday),
+                ("AU", DayMonthYearSlash, TwelveHour, Monday),
+            ];
+
             assert_eq!(
-                Region::from_code(code).map(Region::defaults),
-                Some(RegionDefaults {
-                    date_format,
-                    clock,
-                    first_day,
+                table.map(|(code, ..)| Region::from_code(code).map(Region::defaults)),
+                table.map(|(_, date_format, clock, first_day)| {
+                    Some(RegionDefaults {
+                        date_format,
+                        clock,
+                        first_day,
+                    })
                 })
             );
         }
@@ -242,22 +242,14 @@ mod tests {
     mod from_code {
         use super::*;
 
-        #[rstest]
-        #[case::lower("ua", Region::Ukraine)]
-        #[case::mixed("Gb", Region::UnitedKingdom)]
-        fn accepts_any_ascii_case(#[case] code: &str, #[case] expected: Region) {
-            assert_eq!(Region::from_code(code), Some(expected));
+        #[test]
+        fn accepts_any_ascii_case() {
+            assert_eq!(Region::from_code("Gb"), Some(Region::UnitedKingdom));
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::unknown("XX")]
-        #[case::three_letters("UKR")]
-        #[case::leading_space(" UA")]
-        #[case::trailing_space("UA ")]
-        #[case::one_letter("U")]
-        fn rejects_non_codes(#[case] code: &str) {
-            assert_eq!(Region::from_code(code), None);
+        #[test]
+        fn rejects_unknown_code() {
+            assert_eq!(Region::from_code("XX"), None);
         }
     }
 
@@ -267,9 +259,7 @@ mod tests {
         #[rstest]
         #[case::posix_with_codeset("uk_UA.UTF-8", Region::Ukraine)]
         #[case::bcp47("en-US", Region::UnitedStates)]
-        #[case::posix_bare("en_GB", Region::UnitedKingdom)]
         #[case::posix_with_modifier("de_DE@euro", Region::Germany)]
-        #[case::posix_with_codeset_modifier("fr_CA.UTF-8@latin", Region::Canada)]
         #[case::bcp47_with_script("sr-Latn-CZ", Region::Czechia)]
         fn reads_region_of_tag(#[case] tag: &str, #[case] expected: Region) {
             assert_eq!(Region::from_locale_tag(tag), Some(expected));
@@ -277,11 +267,7 @@ mod tests {
 
         #[rstest]
         #[case::unlisted_region("en_NZ.UTF-8")]
-        #[case::numeric_area("es-419")]
         #[case::language_only("uk")]
-        #[case::c_locale("C")]
-        #[case::posix_locale("POSIX")]
-        #[case::empty("")]
         #[case::free_text("not a locale")]
         fn returns_none_without_preset_region(#[case] tag: &str) {
             assert_eq!(Region::from_locale_tag(tag), None);

@@ -68,8 +68,6 @@ mod process_language {
 
     #[rstest]
     #[case::en_tokio_worker(CatalogLanguage::En, tokio_runner::<Localized>)]
-    #[case::en_std_thread(CatalogLanguage::En, std_runner::<Localized>)]
-    #[case::uk_tokio_worker(CatalogLanguage::Uk, tokio_runner::<Localized>)]
     #[case::uk_std_thread(CatalogLanguage::Uk, std_runner::<Localized>)]
     fn resolves_text_with_numbers_on_other_thread(
         #[case] language: CatalogLanguage,

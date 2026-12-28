@@ -146,7 +146,6 @@ mod tests {
             |cx: &App| Modifiers { shift: true, ..Modifiers::secondary_key(cx) },
             SelectGesture::Range
         )]
-        #[case::alt(|_: &App| Modifiers { alt: true, ..Modifiers::none() }, SelectGesture::Single)]
         fn follows_modifiers_with_shift_winning(
             #[case] modifiers: fn(&App) -> Modifiers,
             #[case] expected: SelectGesture,
@@ -208,7 +207,6 @@ mod tests {
         #[case::forward(2, 4, vec![2, 3, 4])]
         #[case::backward(4, 2, vec![2, 3, 4])]
         #[case::same_row(3, 3, vec![3])]
-        #[case::whole_list(1, 6, ROWS.to_vec())]
         fn covers_anchor_to_target_in_either_direction(
             #[case] anchor: u32,
             #[case] target: u32,

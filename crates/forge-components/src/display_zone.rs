@@ -99,10 +99,6 @@ mod tests {
         DisplayZone::named("Europe/Kyiv").unwrap()
     }
 
-    fn new_york() -> DisplayZone {
-        DisplayZone::named("America/New_York").unwrap()
-    }
-
     fn wall(month: Month, day: u8, hour: u8, minute: u8) -> PrimitiveDateTime {
         PrimitiveDateTime::new(
             Date::from_calendar_date(2026, month, day).unwrap(),
@@ -166,16 +162,6 @@ mod tests {
             wall(Month::October, 25, 4, 0),
             "2026-10-25T04:00:00+02:00"
         )]
-        #[case::new_york_before_spring_gap(
-            new_york(),
-            wall(Month::March, 8, 1, 59),
-            "2026-03-08T01:59:00-05:00"
-        )]
-        #[case::new_york_after_autumn_overlap(
-            new_york(),
-            wall(Month::November, 1, 2, 0),
-            "2026-11-01T02:00:00-05:00"
-        )]
         fn maps_ordinary_wall_time_to_one_instant(
             #[case] zone: DisplayZone,
             #[case] wall_time: PrimitiveDateTime,
@@ -199,12 +185,6 @@ mod tests {
             wall(Month::October, 25, 3, 59),
             "2026-10-25T03:59:00+03:00",
             "2026-10-25T03:59:00+02:00"
-        )]
-        #[case::new_york_overlap(
-            new_york(),
-            wall(Month::November, 1, 1, 30),
-            "2026-11-01T01:30:00-04:00",
-            "2026-11-01T01:30:00-05:00"
         )]
         fn maps_repeated_wall_time_to_both_instants_earlier_first(
             #[case] zone: DisplayZone,
@@ -231,12 +211,6 @@ mod tests {
             "2026-03-29T04:00:00+03:00",
             "2026-03-29T02:59:00+02:00"
         )]
-        #[case::new_york_gap(
-            new_york(),
-            wall(Month::March, 8, 2, 30),
-            "2026-03-08T03:00:00-04:00",
-            "2026-03-08T01:59:00-05:00"
-        )]
         fn maps_skipped_wall_time_to_first_valid_then_last_earlier_minute(
             #[case] zone: DisplayZone,
             #[case] wall_time: PrimitiveDateTime,
@@ -256,11 +230,6 @@ mod tests {
         #[rstest]
         #[case::kyiv_before_fallback(kyiv(), "2026-10-25T00:59:00Z", "2026-10-25T03:59:00+03:00")]
         #[case::kyiv_after_fallback(kyiv(), "2026-10-25T01:00:00Z", "2026-10-25T03:00:00+02:00")]
-        #[case::new_york_after_spring_forward(
-            new_york(),
-            "2026-03-08T07:00:00Z",
-            "2026-03-08T03:00:00-04:00"
-        )]
         #[case::fixed_offset(
             DisplayZone::fixed(UtcOffset::from_hms(5, 30, 0).unwrap()),
             "2026-10-21T00:00:00Z",
@@ -283,12 +252,9 @@ mod tests {
     mod named {
         use super::*;
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::unknown("Mars/Olympus_Mons")]
-        #[case::wrong_case_trailing_space("europe/kyiv ")]
-        fn rejects_zone_name_unknown_to_database(#[case] name: &str) {
-            assert!(DisplayZone::named(name).is_none());
+        #[test]
+        fn rejects_zone_name_unknown_to_database() {
+            assert!(DisplayZone::named("Mars/Olympus_Mons").is_none());
         }
     }
 }

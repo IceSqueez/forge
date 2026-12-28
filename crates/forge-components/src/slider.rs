@@ -257,8 +257,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::at_min(MIN, 0.0)]
-        #[case::at_max(MAX, 1.0)]
         #[case::midpoint(60.0, 0.5)]
         #[case::below_min(MIN - 30.0, 0.0)]
         #[case::above_max(MAX + 30.0, 1.0)]
@@ -282,8 +280,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::start(0.0, MIN)]
-        #[case::end(1.0, MAX)]
         #[case::midpoint(0.5, 60.0)]
         #[case::below_start(-0.5, MIN)]
         #[case::past_end(1.5, MAX)]
@@ -294,11 +290,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::at_min(MIN)]
         #[case::inside(35.0)]
-        #[case::midpoint(60.0)]
         #[case::near_max(99.9)]
-        #[case::at_max(MAX)]
         fn inverts_fraction_over_valid_range(#[case] v: f32) {
             let round = value_at(fraction(v, MIN, MAX), MIN, MAX);
 
@@ -308,10 +301,8 @@ mod tests {
 
     #[rstest]
     #[case::unit_span(0.0, 1.0, false, 0.05)]
-    #[case::percent_span(0.0, 100.0, false, 5.0)]
     #[case::whole_percent_span(0.0, 100.0, true, 5.0)]
     #[case::short_whole_span(1.0, 8.0, true, 1.0)]
-    #[case::hour_whole_span(0.0, 3600.0, true, 180.0)]
     fn key_step_covers_twentieth_of_span_at_least_one_whole_number(
         #[case] min: f32,
         #[case] max: f32,

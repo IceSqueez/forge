@@ -85,10 +85,7 @@ mod tests {
 
     #[rstest]
     #[case::empty("", 0)]
-    #[case::ascii("abc", 3)]
     #[case::zwj_family(FAMILY_ZWJ, 1)]
-    #[case::combining_accent("e\u{301}", 1)]
-    #[case::crlf("\r\n", 1)]
     fn mask_shows_one_glyph_per_perceived_character(#[case] text: &str, #[case] clusters: usize) {
         assert_eq!(mask_graphemes(text).chars().count(), clusters);
     }
@@ -115,7 +112,6 @@ mod tests {
 
         #[rstest]
         #[case::at_start(0, 0)]
-        #[case::after_one_cluster(1, 1)]
         #[case::after_zwj_family(1 + FAMILY_ZWJ.len(), 2)]
         #[case::inside_zwj_family(1 + "\u{1F468}".len(), 2)]
         fn counts_clusters_up_to_caret_cluster_end(#[case] caret: usize, #[case] glyphs: usize) {

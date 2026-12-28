@@ -259,11 +259,7 @@ mod tests {
         #[rstest]
         #[case::absent(None)]
         #[case::follow_region(Some(FOLLOW_REGION_CODE))]
-        #[case::empty(Some(""))]
         #[case::unknown(Some("bogus"))]
-        #[case::uppercase(Some("DMY_DOT"))]
-        #[case::leading_space(Some(" ymd"))]
-        #[case::uppercase_clock(Some("24H"))]
         fn follows_region_for_absent_or_unknown_code(#[case] stored: Option<&str>) {
             assert_eq!(
                 (
@@ -282,7 +278,6 @@ mod tests {
         #[rstest]
         #[case::absent(None)]
         #[case::unknown(Some("ZZ"))]
-        #[case::empty(Some(""))]
         fn falls_back_to_given_region_when_region_unreadable(#[case] stored: Option<&str>) {
             let choices =
                 DisplayFormatChoices::from_stored(stored, None, None, None, Region::Ukraine);

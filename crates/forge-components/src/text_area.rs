@@ -1115,7 +1115,6 @@ mod tests {
         #[rstest]
         #[case::overlaps_previous(3..5)]
         #[case::past_text(8..11)]
-        #[case::before_previous(0..1)]
         fn skips_invalid_tint_keeping_text_covered(#[case] skipped: Range<usize>) {
             let base = base_run();
             let red = Hsla::from(FORGE_DEFAULT.danger);

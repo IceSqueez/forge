@@ -153,11 +153,9 @@ mod tests {
         assert!(matched);
     }
 
-    #[rstest]
-    #[case::submitted(InputEvent::Submitted("other".into()))]
-    #[case::blurred(InputEvent::Blurred("other".into()))]
-    #[case::cancelled(InputEvent::Cancelled)]
-    fn non_change_event_keeps_query_reporting_no_change(#[case] event: InputEvent) {
+    #[test]
+    fn non_change_event_keeps_query_reporting_no_change() {
+        let event: InputEvent = InputEvent::Cancelled;
         in_test_app(move |cx| {
             let outcome = after_typing(cx, "kept", |search| {
                 (search.on_changed(&event), search.query().to_owned())

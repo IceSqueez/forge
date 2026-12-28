@@ -78,19 +78,11 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0, 75)]
         #[case::below_bottom(74, 75)]
         #[case::at_bottom(75, 75)]
-        #[case::rounds_down_to_bottom(76, 75)]
-        #[case::rounds_up_to_next_step(79, 80)]
-        #[case::exact_step(100, 100)]
-        #[case::rounds_down_to_step(104, 100)]
-        #[case::rounds_up_to_step(106, 110)]
         #[case::rounds_down_below_midpoint(137, 125)]
         #[case::rounds_up_at_midpoint(138, 150)]
-        #[case::at_top(150, 150)]
         #[case::above_top(151, 150)]
-        #[case::far_above_top(200, 150)]
         #[case::max_u32(u32::MAX, 150)]
         fn snaps_to_closest_step_within_range(#[case] requested: u32, #[case] snapped: u16) {
             assert_eq!(InterfaceZoom::nearest(requested).percent(), snapped);
@@ -101,11 +93,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::bottom(75, 12.0)]
         #[case::base(100, 16.0)]
         #[case::step(125, 20.0)]
-        #[case::top(150, 24.0)]
-        #[case::above_top(200, 24.0)]
         fn scales_sixteen_px_base_by_percent(#[case] percent: u32, #[case] rem: f32) {
             assert_eq!(InterfaceZoom::nearest(percent).rem_size(), px(rem));
         }

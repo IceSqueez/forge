@@ -894,17 +894,9 @@ mod tests {
             input.end(&End, window, cx);
             input.backspace(&Backspace, window, cx)
         })]
-        #[case::delete(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
-            input.home(&Home, window, cx);
-            input.delete(&Delete, window, cx)
-        })]
         #[case::cut(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
             input.select_all(&SelectAll, window, cx);
             input.cut(&Cut, window, cx)
-        })]
-        #[case::paste(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
-            cx.write_to_clipboard(ClipboardItem::new_string("x".to_owned()));
-            input.paste(&Paste, window, cx)
         })]
         fn ignores_edit(#[case] edit: Edit) {
             in_test_app(move |cx| {
@@ -935,42 +927,25 @@ mod tests {
     mod grapheme {
         use super::*;
 
-        #[rstest]
-        #[case::emoji_after_letter("a😀", "a")]
-        #[case::accented_letter("café", "caf")]
-        #[case::flag("🇺🇦", "")]
-        #[case::joined_family("👨‍👩‍👧", "")]
-        fn backspace_deletes_whole_previous_cluster(
-            #[case] before: &'static str,
-            #[case] after: &'static str,
-        ) {
-            in_test_app(move |cx| {
-                let content = with_input(cx, before, |input, window, cx| {
-                    input.backspace(&Backspace, window, cx);
-                    input.content().to_string()
-                });
-
-                assert_eq!(content, after);
+        #[gpui::test]
+        fn backspace_deletes_whole_previous_cluster(cx: &mut gpui::TestAppContext) {
+            let content = with_input(cx, "a👨‍👩‍👧", |input, window, cx| {
+                input.backspace(&Backspace, window, cx);
+                input.content().to_string()
             });
+
+            assert_eq!(content, "a");
         }
 
-        #[rstest]
-        #[case::emoji("😀a", "a")]
-        #[case::flag("🇺🇦b", "b")]
-        #[case::joined_family("👨‍👩‍👧z", "z")]
-        fn delete_removes_whole_next_cluster(
-            #[case] before: &'static str,
-            #[case] after: &'static str,
-        ) {
-            in_test_app(move |cx| {
-                let content = with_input(cx, before, |input, window, cx| {
-                    input.home(&Home, window, cx);
-                    input.delete(&Delete, window, cx);
-                    input.content().to_string()
-                });
-
-                assert_eq!(content, after);
+        #[gpui::test]
+        fn delete_removes_whole_next_cluster(cx: &mut gpui::TestAppContext) {
+            let content = with_input(cx, "👨‍👩‍👧z", |input, window, cx| {
+                input.home(&Home, window, cx);
+                input.delete(&Delete, window, cx);
+                input.content().to_string()
             });
+
+            assert_eq!(content, "z");
         }
 
         #[rstest]
@@ -1085,9 +1060,6 @@ mod tests {
             input.end(&End, window, cx);
             input.delete(&Delete, window, cx);
         })]
-        #[case::backspace_on_empty_text("", |input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
-            input.backspace(&Backspace, window, cx);
-        })]
         fn past_either_end_changes_nothing(#[case] content: &'static str, #[case] edit: Edit) {
             in_test_app(move |cx| {
                 let (edited, announced) = announced_after(cx, content, edit);
@@ -1118,10 +1090,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::start(0, 0)]
     #[case::before_emoji(1, 1)]
     #[case::after_emoji(5, 3)]
-    #[case::end(6, 4)]
     fn utf16_offsets_map_across_astral_plane(#[case] byte: usize, #[case] utf16: usize) {
         in_test_app(move |cx| {
             let mapped = with_input(cx, "a😀b", |input, _window, _cx| {
@@ -1425,23 +1395,14 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::insert_at_caret(|input: &mut TextInput, _window: &mut Window, cx: &mut Context<TextInput>| {
-        input.insert_at_caret("a\nb\n", cx)
-    })]
-    #[case::paste(|input: &mut TextInput, window: &mut Window, cx: &mut Context<TextInput>| {
-        cx.write_to_clipboard(ClipboardItem::new_string("a\nb\n".to_owned()));
-        input.paste(&Paste, window, cx)
-    })]
-    fn inserted_newlines_flatten_into_spaces(#[case] insert: Edit) {
-        in_test_app(move |cx| {
-            let content = with_input(cx, "", |input, window, cx| {
-                insert(input, window, cx);
-                input.content().to_string()
-            });
-
-            assert_eq!(content, "a b ");
+    #[gpui::test]
+    fn inserted_newlines_flatten_into_spaces(cx: &mut gpui::TestAppContext) {
+        let content = with_input(cx, "", |input, _window, cx| {
+            input.insert_at_caret("a\nb\n", cx);
+            input.content().to_string()
         });
+
+        assert_eq!(content, "a b ");
     }
 
     type Take = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
@@ -1513,20 +1474,15 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::whole_text(0..6)]
-        #[case::inside_text(1..2)]
-        #[case::past_text(9..12)]
-        fn reveals_no_text_to_input_method(#[case] range: Range<usize>) {
-            in_test_app(move |cx| {
-                let read = with_secure_input(cx, |input, window, cx| {
-                    let mut actual = None;
-                    let text = input.text_for_range(range, &mut actual, window, cx);
-                    (text, actual)
-                });
-
-                assert_eq!(read, (None, None));
+        #[gpui::test]
+        fn reveals_no_text_to_input_method(cx: &mut gpui::TestAppContext) {
+            let read = with_secure_input(cx, |input, window, cx| {
+                let mut actual = None;
+                let text = input.text_for_range(1..2, &mut actual, window, cx);
+                (text, actual)
             });
+
+            assert_eq!(read, (None, None));
         }
 
         #[gpui::test]

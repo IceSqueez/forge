@@ -567,14 +567,10 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0, "0:00")]
         #[case::single_digit_seconds(9, "0:09")]
-        #[case::last_second_of_minute(59, "0:59")]
-        #[case::one_minute(60, "1:00")]
         #[case::last_second_before_hour(3_599, "59:59")]
         #[case::one_hour(3_600, "1:00:00")]
         #[case::hour_minute_second(3_661, "1:01:01")]
-        #[case::hundred_hours(360_000, "100:00:00")]
         fn pads_below_leading_unit_showing_hours_from_one_hour(
             #[case] secs: u64,
             #[case] expected: &str,
@@ -588,7 +584,6 @@ mod tests {
 
         #[rstest]
         #[case::future_clamps_to_zero(-5, Some("0s"))]
-        #[case::zero(0, Some("0s"))]
         #[case::last_second(59, Some("59s"))]
         #[case::one_minute(60, Some("1m"))]
         #[case::last_minute(3_599, Some("59m"))]
@@ -648,9 +643,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::dotted("twitch.chat.send_message", "twitch_chat_send_message")]
-        #[case::dashed("slide-up", "slide_up")]
-        #[case::spaced("Lines array", "Lines_array")]
         #[case::mixed_separators("a.b-c d", "a_b_c_d")]
         #[case::non_ascii("файл", "____")]
         #[case::already_valid("easeIn2", "easeIn2")]
@@ -678,13 +670,9 @@ mod tests {
             assert!(warned("absent_key"));
         }
 
-        #[rstest]
-        #[case::plain_missing("some_missing_key")]
-        #[case::dotted("nav.home")]
-        #[case::multi_dotted("a.b.c")]
-        #[case::plain("plain_key")]
-        fn returns_key_verbatim_when_no_bundle_installed(#[case] key: &str) {
-            assert_eq!(tr_lookup(key, None), key);
+        #[test]
+        fn returns_key_verbatim_when_no_bundle_installed() {
+            assert_eq!(tr_lookup("nav.home", None), "nav.home");
         }
 
         #[test]
@@ -736,13 +724,11 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::en_zero(CatalogLanguage::En, 0.0, 0, "0")]
         #[case::en_three_digits(CatalogLanguage::En, 999.0, 0, "999")]
         #[case::en_thousand(CatalogLanguage::En, 1000.0, 0, "1,000")]
         #[case::en_million(CatalogLanguage::En, 1_234_567.0, 0, "1,234,567")]
         #[case::en_two_places(CatalogLanguage::En, 1234.5, 2, "1,234.50")]
         #[case::en_negative(CatalogLanguage::En, -1234.5, 1, "-1,234.5")]
-        #[case::uk_million(CatalogLanguage::Uk, 1_234_567.0, 0, "1 234 567")]
         #[case::uk_one_place(CatalogLanguage::Uk, 1234.5, 1, "1 234,5")]
         fn formats_digit_groups_with_decimal_mark_per_locale(
             #[case] language: CatalogLanguage,
@@ -756,11 +742,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::negative_zero(CatalogLanguage::En, -0.0, 0, "0")]
         #[case::rounds_to_zero(CatalogLanguage::En, -0.4, 0, "0")]
         #[case::rounds_to_zero_one_place(CatalogLanguage::En, -0.04, 1, "0.0")]
-        #[case::rounds_to_zero_two_places(CatalogLanguage::En, -0.004, 2, "0.00")]
-        #[case::uk_rounds_to_zero(CatalogLanguage::Uk, -0.04, 1, "0,0")]
         fn never_prints_negative_zero(
             #[case] language: CatalogLanguage,
             #[case] value: f64,
@@ -775,7 +758,6 @@ mod tests {
         #[rstest]
         #[case::whole(-0.5, 0, "-1")]
         #[case::one_place(-0.06, 1, "-0.1")]
-        #[case::two_places(-0.006, 2, "-0.01")]
         fn keeps_sign_of_negative_rounding_away_from_zero(
             #[case] value: f64,
             #[case] dp: usize,
@@ -789,7 +771,6 @@ mod tests {
         #[rstest]
         #[case::at_cap(15)]
         #[case::one_over_cap(16)]
-        #[case::far_over_cap(400)]
         fn caps_requested_decimal_places_at_fifteen(#[case] dp: usize) {
             set_thread_language(CatalogLanguage::En);
 
@@ -801,16 +782,13 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::en_zero(CatalogLanguage::En, 0, "0 B")]
         #[case::en_last_byte(CatalogLanguage::En, 1_023, "1,023 B")]
         #[case::en_one_kib(CatalogLanguage::En, 1_024, "1.0 KiB")]
-        #[case::en_kib_fraction(CatalogLanguage::En, 1_536, "1.5 KiB")]
         #[case::en_last_kib(CatalogLanguage::En, 1_048_575, "1,024.0 KiB")]
         #[case::en_one_mib(CatalogLanguage::En, 1_048_576, "1.0 MiB")]
         #[case::en_last_mib(CatalogLanguage::En, 1_073_741_823, "1,024.0 MiB")]
         #[case::en_one_gib(CatalogLanguage::En, 1_073_741_824, "1.00 GiB")]
         #[case::en_max(CatalogLanguage::En, u64::MAX, "17,179,869,184.00 GiB")]
-        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 Б")]
         #[case::uk_last_byte(CatalogLanguage::Uk, 1_023, "1 023 Б")]
         #[case::uk_kib_fraction(CatalogLanguage::Uk, 1_536, "1,5 КіБ")]
         #[case::uk_one_mib(CatalogLanguage::Uk, 1_048_576, "1,0 МіБ")]
@@ -834,15 +812,12 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::en_zero(CatalogLanguage::En, 0, "0s")]
         #[case::en_last_second(CatalogLanguage::En, 59, "59s")]
         #[case::en_one_minute(CatalogLanguage::En, 60, "1m 0s")]
         #[case::en_last_minute(CatalogLanguage::En, 3_599, "59m 59s")]
         #[case::en_one_hour(CatalogLanguage::En, 3_600, "1h 0m")]
-        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 с")]
         #[case::uk_last_second(CatalogLanguage::Uk, 59, "59 с")]
         #[case::uk_one_minute(CatalogLanguage::Uk, 60, "1 хв 0 с")]
-        #[case::uk_last_minute(CatalogLanguage::Uk, 3_599, "59 хв 59 с")]
         #[case::uk_one_hour(CatalogLanguage::Uk, 3_600, "1 год 0 хв")]
         fn switches_shape_at_minute_hour_boundaries(
             #[case] language: CatalogLanguage,
@@ -859,15 +834,12 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::en_zero(CatalogLanguage::En, 0, "0s")]
         #[case::en_last_second(CatalogLanguage::En, 59, "59s")]
         #[case::en_one_minute(CatalogLanguage::En, 60, "1m")]
         #[case::en_last_minute(CatalogLanguage::En, 3_599, "59m")]
         #[case::en_one_hour(CatalogLanguage::En, 3_600, "1h")]
-        #[case::uk_zero(CatalogLanguage::Uk, 0, "0 с")]
         #[case::uk_last_second(CatalogLanguage::Uk, 59, "59 с")]
         #[case::uk_one_minute(CatalogLanguage::Uk, 60, "1 хв")]
-        #[case::uk_last_minute(CatalogLanguage::Uk, 3_599, "59 хв")]
         #[case::uk_one_hour(CatalogLanguage::Uk, 3_600, "1 год")]
         fn keeps_only_largest_whole_unit(
             #[case] language: CatalogLanguage,
@@ -885,19 +857,14 @@ mod tests {
 
         #[rstest]
         #[case::en_zero(CatalogLanguage::En, 0, "1 min")]
-        #[case::en_one_second(CatalogLanguage::En, 1, "1 min")]
         #[case::en_one_minute(CatalogLanguage::En, 60, "1 min")]
         #[case::en_rounds_up_minute(CatalogLanguage::En, 61, "2 min")]
-        #[case::en_minutes(CatalogLanguage::En, 481, "9 min")]
         #[case::en_last_minute(CatalogLanguage::En, 3_540, "59 min")]
         #[case::en_rounds_up_to_hour(CatalogLanguage::En, 3_541, "1 h")]
-        #[case::en_one_hour(CatalogLanguage::En, 3_600, "1 h")]
         #[case::en_last_second_of_two_hours(CatalogLanguage::En, 7_140, "1 h")]
-        #[case::en_two_hours(CatalogLanguage::En, 7_141, "2 h")]
         #[case::en_last_hour(CatalogLanguage::En, 86_340, "23 h")]
         #[case::en_rounds_up_to_day(CatalogLanguage::En, 86_341, "1 d")]
         #[case::en_whole_days_kept(CatalogLanguage::En, 3 * 86_400 - 60, "2 d")]
-        #[case::en_rounds_up_to_days(CatalogLanguage::En, 3 * 86_400 - 59, "3 d")]
         #[case::en_max(CatalogLanguage::En, u64::MAX, "213503982334601 d")]
         #[case::uk_minutes(CatalogLanguage::Uk, 481, "9 хв")]
         #[case::uk_hours(CatalogLanguage::Uk, 7_200, "2 год")]

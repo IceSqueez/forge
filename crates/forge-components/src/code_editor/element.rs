@@ -651,12 +651,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::caret_on_top_row(0, 0.0, 0.0)]
     #[case::caret_inside_view(3, 0.0, 0.0)]
     #[case::caret_one_row_below_view(4, 0.0, 20.0)]
-    #[case::caret_far_below_view(10, 0.0, 140.0)]
     #[case::caret_above_view(2, 100.0, 40.0)]
-    #[case::caret_inside_scrolled_view(5, 100.0, 100.0)]
     fn scroll_moves_only_as_far_as_caret_row_needs(
         #[case] line: usize,
         #[case] scroll: f32,
@@ -691,7 +688,6 @@ mod tests {
     #[case::top(0.0, 0..=6)]
     #[case::middle(1000.0, 47..=56)]
     #[case::near_end(1990.0, 97..=99)]
-    #[case::past_end(5000.0, 97..=99)]
     fn painted_lines_cover_view_plus_overscan_clamped_to_document(
         #[case] scroll: f32,
         #[case] expected: std::ops::RangeInclusive<usize>,

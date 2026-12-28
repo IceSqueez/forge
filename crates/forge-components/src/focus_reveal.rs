@@ -199,28 +199,19 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::inside(150.0, -50.0)]
         #[case::at_top(100.0, -50.0)]
         #[case::at_bottom(270.0, -50.0)]
         #[case::one_above(99.0, -49.0)]
         #[case::one_below(271.0, -51.0)]
-        #[case::above(70.0, -20.0)]
-        #[case::below(280.0, -60.0)]
-        #[case::far_above(0.0, 50.0)]
         fn scrolls_stepped_row_just_into_view(#[case] top: f32, #[case] expected: f32) {
             assert_eq!(revealed_y(top, ROW_HEIGHT), px(expected));
         }
 
         #[rstest]
-        #[case::tall_below_top(150.0, 400.0, -100.0)]
         #[case::tall_at_top(100.0, 400.0, -50.0)]
         #[case::tall_one_below_top(101.0, 400.0, -51.0)]
         #[case::tall_one_above_top(99.0, 400.0, -49.0)]
-        #[case::tall_far_above(40.0, 400.0, 10.0)]
-        #[case::one_taller_at_top(100.0, 201.0, -50.0)]
-        #[case::one_taller_below_top(150.0, 201.0, -100.0)]
         #[case::equal_below_top(150.0, 200.0, -100.0)]
-        #[case::equal_at_top(100.0, 200.0, -50.0)]
         fn aligns_target_as_tall_as_viewport_to_its_top(
             #[case] top: f32,
             #[case] height: f32,

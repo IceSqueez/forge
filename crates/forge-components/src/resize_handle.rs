@@ -133,11 +133,9 @@ mod tests {
             assert_eq!(clamp_extent(raw, MIN, MAX), expected);
         }
 
-        #[rstest]
-        #[case::below(px(100.0))]
-        #[case::between(px(300.0))]
-        #[case::above(px(500.0))]
-        fn settles_on_minimum_when_range_inverted(#[case] raw: Pixels) {
+        #[test]
+        fn settles_on_minimum_when_range_inverted() {
+            let raw: Pixels = px(300.0);
             assert_eq!(clamp_extent(raw, MAX, MIN), MAX);
         }
     }

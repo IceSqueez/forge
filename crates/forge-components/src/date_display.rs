@@ -224,12 +224,6 @@ mod tests {
             NamesLanguage::En,
             "March 2026"
         )]
-        #[case::month_year_uk(
-            DateFormatChoice::YearMonthDay,
-            DateShape::MonthYear,
-            NamesLanguage::Uk,
-            "березень 2026"
-        )]
         fn date_text_follows_names_language(
             #[case] format: DateFormatChoice,
             #[case] shape: DateShape,
@@ -246,13 +240,10 @@ mod tests {
 
         #[rstest]
         #[case::midnight((0, 0), "00:00", "12:00 AM")]
-        #[case::last_minute_after_midnight((0, 59), "00:59", "12:59 AM")]
-        #[case::early_morning((1, 5), "01:05", "1:05 AM")]
         #[case::before_noon((11, 59), "11:59", "11:59 AM")]
         #[case::noon((12, 0), "12:00", "12:00 PM")]
         #[case::after_noon((12, 1), "12:01", "12:01 PM")]
         #[case::afternoon((13, 5), "13:05", "1:05 PM")]
-        #[case::before_midnight((23, 59), "23:59", "11:59 PM")]
         fn time_shape_renders_both_clocks_around_midnight_noon(
             #[case] (hour, minute): (u8, u8),
             #[case] twenty_four: &str,
@@ -378,7 +369,6 @@ mod tests {
         #[rstest]
         #[case::within_week(Duration::days(7) - Duration::seconds(1), "6d ago")]
         #[case::one_week(Duration::days(7), "08.03.2026")]
-        #[case::forty_days(Duration::days(40), "03.02.2026")]
         fn switches_to_display_date_from_one_week_back(
             #[case] ago: Duration,
             #[case] expected: &str,

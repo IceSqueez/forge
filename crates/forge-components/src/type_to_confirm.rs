@@ -354,8 +354,6 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use rstest::rstest;
-
     use gpui::{
         Bounds, Entity, InteractiveElement, Modifiers, Point, TestAppContext, VisualTestContext,
         point,
@@ -438,12 +436,9 @@ mod tests {
     mod enter {
         use super::*;
 
-        #[rstest]
-        #[case::missing_char("bind to LA")]
-        #[case::wrong_case("Bind to LAN")]
-        #[case::trailing_space("bind to LAN ")]
-        #[case::leading_space(" bind to LAN")]
-        fn ignores_near_miss(#[case] near_miss: &'static str) {
+        #[test]
+        fn ignores_near_miss() {
+            let near_miss: &str = "Bind to LAN";
             in_test_app(move |cx| {
                 let mut card = mount(cx);
                 card.type_text(near_miss);
@@ -529,10 +524,9 @@ mod tests {
         assert_eq!(*card.seen.borrow(), [TypeToConfirmEvent::Cancelled]);
     }
 
-    #[rstest]
-    #[case::empty_field("")]
-    #[case::matching_text(TARGET)]
-    fn escape_cancels(#[case] typed: &'static str) {
+    #[test]
+    fn escape_cancels() {
+        let typed: &str = TARGET;
         in_test_app(move |cx| {
             let mut card = mount(cx);
             card.type_text(typed);

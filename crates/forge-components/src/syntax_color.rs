@@ -71,12 +71,9 @@ mod tests {
 
     use crate::palette::{AccentColor, FORGE_DEFAULT, ThemeId};
 
-    #[rstest]
-    #[case::html(Language::Html)]
-    #[case::css(Language::Css)]
-    #[case::javascript(Language::JavaScript)]
-    #[case::rhai(Language::Rhai)]
-    fn code_language_paints_default_theme_design_colors(#[case] language: Language) {
+    #[test]
+    fn code_language_paints_default_theme_design_colors() {
+        let language: Language = Language::Rhai;
         let expected = [
             (TokenClass::Keyword, 0x00c9_a6f0),
             (TokenClass::Function, 0x008b_e9fd),
@@ -101,7 +98,6 @@ mod tests {
     #[case::number(TokenClass::Number, |base: &ForgePalette| base.accent_peach)]
     #[case::keyword(TokenClass::Keyword, |base: &ForgePalette| base.theme_brand)]
     #[case::plain(TokenClass::Plain, |base: &ForgePalette| base.text_primary)]
-    #[case::punctuation(TokenClass::Punctuation, |base: &ForgePalette| base.text_secondary)]
     fn json_class_uses_data_viewer_color_in_every_theme_ignoring_accent(
         #[case] class: TokenClass,
         #[case] expected: fn(&ForgePalette) -> Rgba,

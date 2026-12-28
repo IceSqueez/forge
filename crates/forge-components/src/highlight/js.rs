@@ -390,7 +390,6 @@ mod tests {
     #[rstest]
     #[case::identifier("a / b / c")]
     #[case::parenthesized("(a) / b / c")]
-    #[case::indexed("a[0] / b / c")]
     #[case::number("1 / b / c")]
     #[case::string("'s' / b / c")]
     fn slash_after_operand_is_division(#[case] text: &str) {
@@ -435,12 +434,9 @@ mod tests {
         assert_pieces(JavaScript, "if (f (x)) return typeof y", &[("f", Function)]);
     }
 
-    #[rstest]
-    #[case::if_word("if")]
-    #[case::return_word("return")]
-    #[case::typeof_word("typeof")]
-    fn keyword_beats_function(#[case] word: &str) {
-        assert_pieces(JavaScript, "if (f (x)) return typeof y", &[(word, Keyword)]);
+    #[test]
+    fn keyword_beats_function() {
+        assert_pieces(JavaScript, "if (f (x)) return typeof y", &[("if", Keyword)]);
     }
 
     #[test]

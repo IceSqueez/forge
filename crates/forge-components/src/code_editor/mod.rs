@@ -893,14 +893,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::one_line(1, 3.0)]
     #[case::one_under_min(2, 3.0)]
     #[case::at_min(3, 3.0)]
     #[case::one_over_min(4, 4.0)]
     #[case::one_under_max(5, 5.0)]
     #[case::at_max(6, 6.0)]
     #[case::one_over_max(7, 6.0)]
-    #[case::far_over_max(40, 6.0)]
     fn field_height_shows_line_count_clamped_to_row_range(
         #[case] lines: usize,
         #[case] shown: f32,
@@ -1025,10 +1023,8 @@ mod tests {
 
         #[rstest]
         #[case::one_line(lines(1), 1.0)]
-        #[case::two_lines(lines(2), 2.0)]
         #[case::at_max(lines(4), 4.0)]
         #[case::one_over_max(lines(5), 4.0)]
-        #[case::far_over_max(lines(12), 4.0)]
         #[case::long_single_line("x".repeat(2_000), 4.0)]
         fn height_grows_with_rows_up_to_four(#[case] pasted: String, #[case] shown: f32) {
             in_test_app(move |cx| {

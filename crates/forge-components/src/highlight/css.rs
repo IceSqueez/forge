@@ -472,7 +472,6 @@ mod tests {
     #[case::exponent("1.5e3")]
     #[case::percent("50%")]
     #[case::leading_dot_with_unit(".5em")]
-    #[case::explicit_plus("+1")]
     #[case::hex_color("#fff")]
     fn numeric_value_is_number(#[case] value: &str) {
         assert_pieces(

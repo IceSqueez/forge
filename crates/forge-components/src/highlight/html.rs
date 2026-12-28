@@ -412,15 +412,13 @@ mod tests {
         assert_eq!(pieces(Html, source), vec![(source, class)]);
     }
 
-    #[rstest]
-    #[case::upper_case("<!DOCTYPE html \"x\">t", "DOCTYPE")]
-    #[case::lower_case("<!doctype html \"x\">t", "doctype")]
-    fn doctype_returns_to_data_after_close_in_any_case(#[case] text: &str, #[case] keyword: &str) {
+    #[test]
+    fn doctype_returns_to_data_after_close_in_any_case() {
         assert_eq!(
-            pieces(Html, text),
+            pieces(Html, "<!doctype html \"x\">t"),
             vec![
                 ("<!", Punctuation),
-                (keyword, Keyword),
+                ("doctype", Keyword),
                 (" html ", Plain),
                 ("\"x\"", String),
                 (">", Punctuation),

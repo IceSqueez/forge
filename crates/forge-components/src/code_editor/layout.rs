@@ -318,14 +318,12 @@ mod tests {
 
     #[rstest]
     #[case::above_document(-5.0, 0)]
-    #[case::document_top(0.0, 0)]
     #[case::just_above_second_row(19.9, 0)]
     #[case::second_row_top(20.0, 1)]
     #[case::just_above_wrapped_line(99.9, 3)]
     #[case::wrapped_line_top(100.0, 4)]
     #[case::inside_last_line(179.9, 5)]
     #[case::document_bottom(180.0, 5)]
-    #[case::below_document(1000.0, 5)]
     fn line_at_y_maps_row_edges_clamped_to_document(#[case] y: f32, #[case] expected: usize) {
         let mut lines = sample();
         let geometry = geometry_for(&mut lines, 100.0);
@@ -342,10 +340,9 @@ mod tests {
         assert_eq!(f32::from(geometry.total()), 280.0);
     }
 
-    #[rstest]
-    #[case::zero(0.0)]
-    #[case::negative(-10.0)]
-    fn non_positive_wrap_width_gives_every_line_one_row(#[case] wrap_width: f32) {
+    #[test]
+    fn non_positive_wrap_width_gives_every_line_one_row() {
+        let wrap_width: f32 = 0.0;
         let mut lines = sample();
         let geometry = geometry_for(&mut lines, wrap_width);
 

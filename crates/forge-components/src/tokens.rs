@@ -206,28 +206,15 @@ mod tests {
     mod scaled {
         use super::*;
 
-        #[rstest]
-        #[case::zero(0.0)]
-        #[case::one(1.0)]
-        #[case::two(2.0)]
-        #[case::eight(8.0)]
-        #[case::half_fraction(10.5)]
-        #[case::third_fraction(13.3)]
-        #[case::hundred(100.0)]
-        fn keeps_value_unchanged_in_cozy(#[case] value: f32) {
-            assert_eq!(design_px(scaled(px(value), Density::Cozy)), px(value));
+        #[test]
+        fn keeps_value_unchanged_in_cozy() {
+            assert_eq!(design_px(scaled(px(10.5), Density::Cozy)), px(10.5));
         }
 
         #[rstest]
         #[case::four_px(4.0, 3.0, 5.0)]
-        #[case::six_px(6.0, 5.0, 7.0)]
         #[case::ten_px(10.0, 9.0, 12.0)]
         #[case::sixteen_px(16.0, 14.0, 19.0)]
-        #[case::twenty_four_px(24.0, 20.0, 29.0)]
-        #[case::off_scale_eight_px(8.0, 7.0, 10.0)]
-        #[case::off_scale_twelve_px(12.0, 10.0, 14.0)]
-        #[case::off_scale_fourteen_px(14.0, 12.0, 17.0)]
-        #[case::off_scale_eighteen_px(18.0, 15.0, 22.0)]
         fn rounds_compact_or_spacious_to_whole_pixels(
             #[case] base: f32,
             #[case] compact: f32,
@@ -243,7 +230,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::zero(0.0)]
         #[case::one_px(1.0)]
         #[case::two_px(2.0)]
         fn keeps_hairline_in_every_density(

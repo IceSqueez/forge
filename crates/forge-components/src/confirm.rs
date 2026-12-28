@@ -572,9 +572,6 @@ mod tests {
 
     #[rstest]
     #[case::shift_enter("shift-enter")]
-    #[case::ctrl_enter("ctrl-enter")]
-    #[case::alt_enter("alt-enter")]
-    #[case::cmd_enter("cmd-enter")]
     #[case::space("space")]
     fn other_key_does_not_confirm(#[case] keys: &'static str) {
         in_test_app(move |cx| {

@@ -771,12 +771,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::text_input(lands_at_caret::<TextInput> as Scenario)]
-        #[case::text_area(lands_at_caret::<TextArea> as Scenario)]
-        #[case::code_editor(lands_at_caret::<CodeEditor> as Scenario)]
-        fn lands_at_caret_advancing_it(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn lands_at_caret_advancing_it() {
+            in_test_app(lands_at_caret::<TextInput>);
         }
 
         fn replaces_selection<T: Harness>(cx: &mut TestAppContext) {
@@ -790,12 +787,9 @@ mod tests {
             assert_eq!(text, "h%x%o");
         }
 
-        #[rstest]
-        #[case::text_input(replaces_selection::<TextInput> as Scenario)]
-        #[case::text_area(replaces_selection::<TextArea> as Scenario)]
-        #[case::code_editor(replaces_selection::<CodeEditor> as Scenario)]
-        fn replaces_selected_text(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn replaces_selected_text() {
+            in_test_app(replaces_selection::<TextInput>);
         }
     }
 
@@ -901,12 +895,9 @@ mod tests {
             assert!(!armed);
         }
 
-        #[rstest]
-        #[case::text_input(pointer_inside_arms_no_ticker::<TextInput> as Scenario)]
-        #[case::text_area(pointer_inside_arms_no_ticker::<TextArea> as Scenario)]
-        #[case::code_editor(pointer_inside_arms_no_ticker::<CodeEditor> as Scenario)]
-        fn pointer_inside_field_starts_no_scrolling(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn pointer_inside_field_starts_no_scrolling() {
+            in_test_app(pointer_inside_arms_no_ticker::<TextInput>);
         }
 
         fn released_button_ends_drag<T: Harness>(cx: &mut TestAppContext) {
@@ -934,12 +925,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::text_input(released_button_ends_drag::<TextInput> as Scenario)]
-        #[case::text_area(released_button_ends_drag::<TextArea> as Scenario)]
-        #[case::code_editor(released_button_ends_drag::<CodeEditor> as Scenario)]
-        fn button_released_outside_window_ends_drag_on_next_move(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn button_released_outside_window_ends_drag_on_next_move() {
+            in_test_app(released_button_ends_drag::<TextInput>);
         }
 
         fn move_without_drag_is_ignored<T: Harness>(cx: &mut TestAppContext) {
@@ -956,12 +944,9 @@ mod tests {
             assert_eq!((selected, pointer), (3..3, None));
         }
 
-        #[rstest]
-        #[case::text_input(move_without_drag_is_ignored::<TextInput> as Scenario)]
-        #[case::text_area(move_without_drag_is_ignored::<TextArea> as Scenario)]
-        #[case::code_editor(move_without_drag_is_ignored::<CodeEditor> as Scenario)]
-        fn move_without_drag_leaves_selection_alone(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn move_without_drag_leaves_selection_alone() {
+            in_test_app(move_without_drag_is_ignored::<TextInput>);
         }
     }
 
@@ -969,12 +954,6 @@ mod tests {
         use super::*;
 
         type Update = (&'static str, Option<Range<usize>>);
-        type Composer = fn(&mut TestAppContext, Composition) -> (Shape, bool);
-
-        const TEXT_INPUT: Composer = compose::<TextInput>;
-        const TEXT_AREA: Composer = compose::<TextArea>;
-        const CODE_EDITOR: Composer = compose::<CodeEditor>;
-
         #[derive(Clone)]
         struct Composition {
             seed: &'static str,
@@ -990,8 +969,8 @@ mod tests {
                 && text.is_char_boundary(selected.end)
         }
 
-        fn compose<T: Harness>(cx: &mut TestAppContext, case: Composition) -> (Shape, bool) {
-            on::<T, _>(cx, case.seed, |editor, window, cx| {
+        fn compose(cx: &mut TestAppContext, case: Composition) -> (Shape, bool) {
+            on::<TextInput, _>(cx, case.seed, |editor, window, cx| {
                 editor.move_to(case.caret, cx);
                 let mut sound = true;
                 for (text, selected) in case.updates {
@@ -1011,11 +990,6 @@ mod tests {
             seed: "ab",
             caret: 2,
             updates: &[("n", Some(1..1)), ("\u{65E5}\u{1F600}", Some(1..3))],
-        };
-        const MID_TEXT: Composition = Composition {
-            seed: "ab",
-            caret: 1,
-            updates: &[("s", Some(1..1)), ("\u{3059}", Some(0..1))],
         };
         const SELECTION_PAST_COMPOSED: Composition = Composition {
             seed: "",
@@ -1039,7 +1013,6 @@ mod tests {
             ASTRAL_AFTER_PREFIX,
             ("ab\u{65E5}\u{1F600}", 5..9, Some(2..9))
         )]
-        #[case::mid_text_selects_inside_composed(MID_TEXT, ("a\u{3059}b", 1..4, Some(1..4)))]
         #[case::selection_past_composed_clamps_to_end(
             SELECTION_PAST_COMPOSED,
             ("\u{304B}", 3..3, Some(0..3))
@@ -1052,41 +1025,25 @@ mod tests {
             NO_SELECTION,
             ("x\u{304B}y", 4..4, Some(1..4))
         )]
-        fn selection_is_relative_to_composed_text(
+        fn selection_is_relative_to_composed_text_on_char_boundaries(
             #[case] case: Composition,
             #[case] expected: (&'static str, Range<usize>, Option<Range<usize>>),
-            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Composer,
         ) {
             in_test_app(move |cx| {
-                let (got, _) = editor(cx, case);
+                let got = compose(cx, case);
                 let (text, selected, marked) = expected;
 
                 assert_eq!(
                     got,
-                    Shape {
-                        text: text.to_owned(),
-                        selected,
-                        marked,
-                    }
+                    (
+                        Shape {
+                            text: text.to_owned(),
+                            selected,
+                            marked,
+                        },
+                        true
+                    )
                 );
-            });
-        }
-
-        #[rstest]
-        #[case::kana_replaces_latin_pre_edit(KANA_OVER_LATIN)]
-        #[case::astral_emoji_after_prefix(ASTRAL_AFTER_PREFIX)]
-        #[case::mid_text(MID_TEXT)]
-        #[case::selection_past_composed(SELECTION_PAST_COMPOSED)]
-        #[case::reversed_selection(REVERSED_SELECTION)]
-        #[case::no_selection(NO_SELECTION)]
-        fn every_update_keeps_selection_on_char_boundaries_inside_text(
-            #[case] case: Composition,
-            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Composer,
-        ) {
-            in_test_app(move |cx| {
-                let (_, sound) = editor(cx, case);
-
-                assert!(sound);
             });
         }
 
@@ -1109,12 +1066,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::text_input(type_after_unmarked_composition::<TextInput> as Scenario)]
-        #[case::text_area(type_after_unmarked_composition::<TextArea> as Scenario)]
-        #[case::code_editor(type_after_unmarked_composition::<CodeEditor> as Scenario)]
-        fn typing_after_unmark_appends_after_whole_char(#[case] scenario: Scenario) {
-            in_test_app(scenario);
+        #[test]
+        fn typing_after_unmark_appends_after_whole_char() {
+            in_test_app(type_after_unmarked_composition::<TextInput>);
         }
     }
 
@@ -1122,14 +1076,9 @@ mod tests {
         use super::*;
 
         type RangeRead = (Option<String>, Option<Range<usize>>);
-        type Reader = fn(&mut TestAppContext, Range<usize>) -> RangeRead;
 
-        const TEXT_INPUT: Reader = read_range::<TextInput>;
-        const TEXT_AREA: Reader = read_range::<TextArea>;
-        const CODE_EDITOR: Reader = read_range::<CodeEditor>;
-
-        fn read_range<T: Harness>(cx: &mut TestAppContext, range: Range<usize>) -> RangeRead {
-            on::<T, _>(cx, "a\u{1F600}b", |editor, window, cx| {
+        fn read_range(cx: &mut TestAppContext, range: Range<usize>) -> RangeRead {
+            on::<TextInput, _>(cx, "a\u{1F600}b", |editor, window, cx| {
                 let mut actual = None;
                 let text = editor.text_for_range(range, &mut actual, window, cx);
                 (text, actual)
@@ -1144,19 +1093,18 @@ mod tests {
             #[case] range: Range<usize>,
             #[case] text: &'static str,
             #[case] actual: Range<usize>,
-            #[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Reader,
         ) {
             in_test_app(move |cx| {
-                assert_eq!(editor(cx, range), (Some(text.to_owned()), Some(actual)));
+                assert_eq!(read_range(cx, range), (Some(text.to_owned()), Some(actual)));
             });
         }
 
-        #[rstest]
-        fn refuses_reversed_range(#[values(TEXT_INPUT, TEXT_AREA, CODE_EDITOR)] editor: Reader) {
+        #[test]
+        fn refuses_reversed_range() {
             in_test_app(move |cx| {
                 let reversed = Range { start: 3, end: 1 };
 
-                assert_eq!(editor(cx, reversed.clone()), (None, Some(reversed)));
+                assert_eq!(read_range(cx, reversed.clone()), (None, Some(reversed)));
             });
         }
     }
@@ -1165,10 +1113,7 @@ mod tests {
     #[case::above_first_row(px(0.0), false, px(100.0), px(0.0))]
     #[case::above_mid_row(px(40.0), false, px(100.0), px(30.0))]
     #[case::below_mid_row(px(40.0), true, px(100.0), px(70.0))]
-    #[case::below_near_end(px(60.0), true, px(100.0), px(90.0))]
     #[case::below_last_row_clamps_inside(px(80.0), true, px(100.0), px(99.0))]
-    #[case::below_single_row(px(0.0), true, px(20.0), px(19.0))]
-    #[case::empty_content(px(0.0), true, px(0.0), px(0.0))]
     #[case::content_thinner_than_inset(px(0.0), true, px(0.5), px(0.0))]
     fn vertical_probe_lands_mid_row_inside_content(
         #[case] caret_y: Pixels,

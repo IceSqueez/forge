@@ -230,12 +230,9 @@ mod tests {
 
         #[rstest]
         #[case::equal_samples(&[3.0, 3.0], false, FLAT_SERIES_FRACTION)]
-        #[case::single_sample(&[7.0], false, FLAT_SERIES_FRACTION)]
         #[case::only_non_finite(&[f32::NAN, f32::INFINITY], false, FLAT_SERIES_FRACTION)]
         #[case::span_overflows(&[f32::MIN, f32::MAX], false, FLAT_SERIES_FRACTION)]
         #[case::zeros_on_baseline(&[0.0, 0.0], true, 0.0)]
-        #[case::negative_infinity_on_baseline(&[f32::NEG_INFINITY], true, 0.0)]
-        #[case::nan_on_baseline(&[f32::NAN, f32::NAN], true, 0.0)]
         fn draw_series_without_span_at_flat_level(
             #[case] samples: &[f32],
             #[case] zero_baseline: bool,

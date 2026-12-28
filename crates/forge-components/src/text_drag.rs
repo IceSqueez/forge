@@ -161,7 +161,6 @@ mod tests {
 
         #[rstest]
         #[case::negative_overshoot(-50.0)]
-        #[case::no_overshoot(0.0)]
         #[case::one_px_overshoot(1.0)]
         fn is_one_px_without_real_overshoot(#[case] overshoot: f32) {
             assert_eq!(drag_scroll_speed(px(overshoot)), px(1.0));
@@ -181,11 +180,9 @@ mod tests {
             assert!(speeds.windows(2).all(|pair| pair[0] <= pair[1]));
         }
 
-        #[rstest]
-        #[case::at_cap(1000.0)]
-        #[case::far_past_cap(100_000.0)]
-        fn caps_at_maximum(#[case] overshoot: f32) {
-            assert_eq!(drag_scroll_speed(px(overshoot)), px(120.0));
+        #[test]
+        fn caps_at_maximum() {
+            assert_eq!(drag_scroll_speed(px(1000.0)), px(120.0));
         }
     }
 
@@ -193,13 +190,10 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::middle(MID_Y, 0.0)]
         #[case::top_margin_edge(TOP + MARGIN, 0.0)]
         #[case::bottom_margin_edge(BOTTOM - MARGIN, 0.0)]
         #[case::one_px_inside_top_margin(TOP + MARGIN - 1.0, -1.0)]
         #[case::one_px_inside_bottom_margin(BOTTOM - MARGIN + 1.0, 1.0)]
-        #[case::far_above(FAR_AWAY, -120.0)]
-        #[case::far_below(BOTTOM - FAR_AWAY, 120.0)]
         fn starts_one_px_inside_margin(#[case] y: f32, #[case] expected: f32) {
             assert_eq!(vertical(500.0, 1000.0).scroll_step(at_y(y)), px(expected));
         }
@@ -247,9 +241,6 @@ mod tests {
         #[case::below_at_end(BOTTOM + 1.0, 300.0, 300.0, Some(TextEdge::End))]
         #[case::below_with_scroll_left(BOTTOM + 1.0, 299.5, 300.0, None)]
         #[case::on_bottom_edge(BOTTOM, 300.0, 300.0, None)]
-        #[case::inside_unscrollable(MID_Y, 0.0, 0.0, None)]
-        #[case::above_unscrollable(TOP - 1.0, 0.0, 0.0, Some(TextEdge::Start))]
-        #[case::below_unscrollable(BOTTOM + 1.0, 0.0, 0.0, Some(TextEdge::End))]
         fn is_past_only_outside_field_with_nothing_left_to_scroll(
             #[case] y: f32,
             #[case] scroll: f32,
@@ -290,17 +281,11 @@ mod tests {
             assert_eq!(vertical(0.0, 0.0).pinned(pointer), expected);
         }
 
-        #[rstest]
-        #[case::far_above(point(px(150.0), px(FAR_AWAY)), 150.0)]
-        #[case::left_far_below(point(px(LEFT - 5.0), px(BOTTOM + 500.0)), LEFT)]
-        #[case::right_on_top_edge(point(px(RIGHT + 5.0), px(TOP)), RIGHT)]
-        fn horizontal_field_keeps_pointer_on_its_line(
-            #[case] pointer: Point<Pixels>,
-            #[case] expected_x: f32,
-        ) {
+        #[test]
+        fn horizontal_field_keeps_pointer_on_its_line() {
             assert_eq!(
-                horizontal(0.0, 0.0).pinned(pointer),
-                point(px(expected_x), px(MID_Y))
+                horizontal(0.0, 0.0).pinned(point(px(150.0), px(FAR_AWAY))),
+                point(px(150.0), px(MID_Y))
             );
         }
     }

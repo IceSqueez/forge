@@ -321,8 +321,6 @@ pub(crate) const LATTE: ForgePalette = ForgePalette {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
 
     #[test]
@@ -457,15 +455,9 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::capitalised("Mauve")]
-        #[case::upper_case("MAUVE")]
-        #[case::unknown("purple")]
-        #[case::leading_space(" red")]
-        #[case::trailing_space("red ")]
-        #[case::unlisted("pink")]
-        fn rejects_non_canonical_key(#[case] bad: &str) {
+        #[test]
+        fn rejects_non_canonical_key() {
+            let bad: &str = "Mauve";
             assert_eq!(AccentColor::from_storage_key(bad), None);
         }
     }

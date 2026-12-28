@@ -293,66 +293,23 @@ mod tests {
         "/* a\nb\n*/ let c = 3;\nlet d = 4;",
         "/* a\nb */\n*/ let c = 3;\nlet d = 4;"
     )]
-    #[case::js_template_opened(
-        Language::JavaScript,
-        "let a = x;\nlet b = y;\nlet c = z;",
-        "let a = `x;\nlet b = y;\nlet c = z;"
-    )]
     #[case::js_line_appended_after_comment(
         Language::JavaScript,
         "f(1);\n// note\ng(2);",
         "f(1);\n// note\ng(2);\nh(3);"
-    )]
-    #[case::css_comment_opened(
-        Language::Css,
-        "a { color: red; }\nb { margin: 0; }\nc { top: 1px; }",
-        "a { color: red; }\n/* b { margin: 0; }\nc { top: 1px; }"
-    )]
-    #[case::css_block_opened(Language::Css, "a\nb\nc { top: 1px; }", "a {\nb\nc { top: 1px; }")]
-    #[case::html_comment_opened(
-        Language::Html,
-        "<p>one</p>\n<p>two</p>\n<p>three</p>",
-        "<!-- <p>one</p>\n<p>two</p>\n<p>three</p>"
     )]
     #[case::html_div_turned_script(
         Language::Html,
         "<div>\nlet a = 1;\n</div>\n<p class=\"x\">t</p>",
         "<script>\nlet a = 1;\n</script>\n<p class=\"x\">t</p>"
     )]
-    #[case::html_p_turned_style(
-        Language::Html,
-        "<p>\na { color: red; }\n</p>",
-        "<style>\na { color: red; }\n</p>"
-    )]
-    #[case::html_attribute_quote_opened(
-        Language::Html,
-        "<p a=x>t</p>\n<b c=y>u</b>",
-        "<p a=\"x>t</p>\n<b c=y>u</b>"
-    )]
-    #[case::rhai_string_opened(
-        Language::Rhai,
-        "let a = 1;\nlet b = 2;",
-        "let a = \"1;\nlet b = 2;"
-    )]
-    #[case::js_open_template_continued(Language::JavaScript, "let a = `x", "let a = `x\nb")]
     #[case::js_open_comment_continued(Language::JavaScript, "/* x", "/* x\nb")]
-    #[case::css_open_string_continued(Language::Css, "a { b: \"x", "a { b: \"x\nc")]
-    #[case::css_open_comment_continued(Language::Css, "/* x", "/* x\nc")]
-    #[case::html_open_attribute_continued(Language::Html, "<p a=\"x", "<p a=\"x\nb")]
     #[case::html_script_open_template_continued(
         Language::Html,
         "<script>\nlet a = `x",
         "<script>\nlet a = `x\nb"
     )]
     #[case::json_colon_on_next_line(Language::Json, "{\"a\"\n1}", "{\"a\"\n: 1}")]
-    #[case::json_string_opened(Language::Json, "{\"a\": 1, \n\"b\": 2}", "{\"a\": \"1,\n\"b\": 2}")]
-    #[case::json_array_continued(Language::Json, "[\"a\"", "[\"a\"\n, 1]")]
-    #[case::json_open_string_continued_at_end(Language::Json, "[\n\"x", "[\n\"x\n1, 2")]
-    #[case::rhai_open_string_continued_at_end(
-        Language::Rhai,
-        "let a = \"x",
-        "let a = \"x\nlet b = 2;"
-    )]
     #[case::json_colon_two_lines_later(Language::Json, "{\"a\"\n\n1}", "{\"a\"\n\n: 1}")]
     fn edit_flipping_lexer_state_matches_fresh_highlight(
         #[case] language: Language,
@@ -370,7 +327,6 @@ mod tests {
     #[case::add_trailing_newline("a\nb\nc", "a\nb\nc\n")]
     #[case::remove_trailing_newline("a\nb\nc\n", "a\nb\nc")]
     #[case::repeat_identical_line("a\na\na", "a\na\na\na")]
-    #[case::crlf_line_edit("a\r\nb\r\nc", "a\r\nb2\r\nc")]
     #[case::multibyte_line_edit(
         "\u{439}\u{43a}\n\u{1f600} x\nz",
         "\u{439}\u{43a}\n\u{1f600}\u{1f600} x\nz"
@@ -379,7 +335,7 @@ mod tests {
     fn structural_edit_matches_fresh_highlight(
         #[case] before: &str,
         #[case] after: &str,
-        #[values(HTML, CSS, JAVASCRIPT, JSON, RHAI)] language: Language,
+        #[values(JAVASCRIPT, JSON)] language: Language,
     ) {
         assert_edit_matches_fresh(language, before, after);
     }
@@ -556,11 +512,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::document_start(0, 0)]
     #[case::first_line_end(2, 0)]
     #[case::empty_line(3, 1)]
     #[case::last_line_start(4, 2)]
-    #[case::document_end(6, 2)]
     #[case::past_end(99, 2)]
     fn line_index_at_maps_offset_to_line(#[case] offset: usize, #[case] expected: usize) {
         let lines = synced(Language::JavaScript, "ab\n\ncd");

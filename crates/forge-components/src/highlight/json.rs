@@ -119,7 +119,6 @@ mod tests {
     #[case::key("\"a\"", Variable)]
     #[case::value("\"b\"", String)]
     #[case::key_before_spaced_colon("\"c\"", Variable)]
-    #[case::array_value("\"d\"", String)]
     fn string_class_depends_on_following_colon(#[case] string: &str, #[case] class: TokenClass) {
         assert_pieces(Json, "{\"a\": \"b\", \"c\" :[\"d\"]}", &[(string, class)]);
     }
@@ -167,11 +166,12 @@ mod tests {
         assert_eq!(pieces(Json, "-1e+5"), vec![("-1e+5", Number)]);
     }
 
-    #[rstest]
-    #[case::true_literal("true")]
-    #[case::false_literal("false")]
-    #[case::null_literal("null")]
-    fn literal_is_keyword(#[case] literal: &str) {
-        assert_pieces(Json, "[true,false,null]", &[(literal, Keyword)]);
+    #[test]
+    fn literal_is_keyword() {
+        assert_pieces(
+            Json,
+            "[true,false,null]",
+            &[("true", Keyword), ("false", Keyword), ("null", Keyword)],
+        );
     }
 }

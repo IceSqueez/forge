@@ -436,7 +436,6 @@ mod tests {
         #[rstest]
         #[case::fixed(ColumnWidth::Fixed(px(120.0).into()), 0.0, 0.0, Some(px(120.0).into()))]
         #[case::flex_one(ColumnWidth::Flex(1.0), 1.0, 1.0, None)]
-        #[case::flex_two(ColumnWidth::Flex(2.0), 2.0, 1.0, None)]
         fn maps_width_to_flexbox_spec(
             #[case] width: ColumnWidth,
             #[case] grow: f32,

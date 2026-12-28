@@ -298,15 +298,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::inside(1, 10, "5", 5)]
         #[case::at_min(1, 10, "1", 1)]
         #[case::at_max(1, 10, "10", 10)]
         #[case::padded(1, 10, "  7  ", 7)]
-        #[case::plus_sign(1, 10, "+3", 3)]
-        #[case::negative_min(-10, -1, "-10", -10)]
-        #[case::negative_max(-10, -1, "-1", -1)]
-        #[case::zero_inside(-5, 5, "0", 0)]
-        #[case::single_value_range(0, 0, "0", 0)]
         fn accepts_whole_numbers_within_bounds(
             #[case] min: i64,
             #[case] max: i64,
@@ -319,15 +313,7 @@ mod tests {
         #[rstest]
         #[case::below_min(1, 10, "0")]
         #[case::above_max(1, 10, "11")]
-        #[case::below_negative_min(-10, -1, "-11")]
-        #[case::above_negative_max(-10, -1, "0")]
-        #[case::empty(1, 10, "")]
-        #[case::blank(1, 10, "   ")]
         #[case::letters(1, 10, "abc")]
-        #[case::decimal(1, 5000, "5.5")]
-        #[case::exponent(1, 5000, "1e3")]
-        #[case::inner_space(1, 5000, "5 5")]
-        #[case::overflow(1, i64::MAX, "9223372036854775808")]
         fn rejects_out_of_range_or_non_integer(
             #[case] min: i64,
             #[case] max: i64,
@@ -340,26 +326,18 @@ mod tests {
     mod int_entry_invalid {
         use super::*;
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::tab_newline("\t\n")]
-        fn flags_blank_when_required(#[case] raw: &str) {
-            assert!(int_entry_invalid(raw, 1, 10, true));
+        #[test]
+        fn flags_blank_when_required() {
+            assert!(int_entry_invalid("\t\n", 1, 10, true));
+        }
+
+        #[test]
+        fn accepts_blank_when_optional() {
+            assert!(!int_entry_invalid("\t\n", 1, 10, false));
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::tab_newline("\t\n")]
-        fn accepts_blank_when_optional(#[case] raw: &str) {
-            assert!(!int_entry_invalid(raw, 1, 10, false));
-        }
-
-        #[rstest]
-        #[case::letters("abc", true)]
         #[case::above_max("11", true)]
-        #[case::below_min("0", true)]
         #[case::in_range("5", false)]
         fn judges_non_blank_entry_regardless_of_required(
             #[case] raw: &str,

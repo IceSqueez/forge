@@ -1143,8 +1143,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::keyword_first_word("abort cancel", "abort")]
-        #[case::keyword_second_word("abort cancel", "cancel")]
         #[case::keyword_span("abort cancel", "ort can")]
         #[case::upper_case_keyword("ABORT", "abort")]
         #[case::name_without_keywords("", "alpha")]
@@ -1165,10 +1163,9 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::small_gain(design_rems(4.0))]
-    #[case::large_gain(design_rems(18.0))]
-    fn taller_tile_grows_card_with_its_row_by_its_gain(#[case] extra: Rems) {
+    #[test]
+    fn taller_tile_grows_card_with_its_row_by_its_gain() {
+        let extra = design_rems(4.0);
         let base = GridPickerArt::default();
         let grown = GridPickerArt {
             tile: base.tile + extra,

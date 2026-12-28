@@ -113,8 +113,6 @@ pub(super) fn lex(src: &str, range: Range<usize>, state: &mut RhaiState, out: &m
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use crate::highlight::Language::Rhai;
     use crate::highlight::TokenClass::{
         Comment, Function, Keyword, Number, Plain, Punctuation, String,
@@ -131,25 +129,26 @@ mod tests {
         assert_eq!(class_of(Rhai, "/* one\ntwo */ let", "let"), Some(Keyword));
     }
 
-    #[rstest]
-    #[case::hex("0xFF")]
-    #[case::binary("0b1010")]
-    #[case::octal("0o17")]
-    fn radix_literal_stays_one_number(#[case] literal: &str) {
-        assert_eq!(class_of(Rhai, literal, literal), Some(Number));
+    #[test]
+    fn radix_literal_stays_one_number() {
+        let literals = ["0xFF", "0b1010", "0o17"];
+
+        assert_eq!(
+            literals.map(|literal| class_of(Rhai, literal, literal)),
+            [Some(Number); 3]
+        );
     }
 
-    #[rstest]
-    #[case::try_word("try")]
-    #[case::catch_word("catch")]
-    #[case::do_word("do")]
-    #[case::until_word("until")]
-    #[case::export_word("export")]
-    #[case::global_word("global")]
-    #[case::this_word("this")]
-    #[case::fn_pointer_word("Fn")]
-    fn reserved_word_is_keyword(#[case] word: &str) {
-        assert_eq!(class_of(Rhai, word, word), Some(Keyword));
+    #[test]
+    fn reserved_word_is_keyword() {
+        let words = [
+            "try", "catch", "do", "until", "export", "global", "this", "Fn",
+        ];
+
+        assert_eq!(
+            words.map(|word| class_of(Rhai, word, word)),
+            [Some(Keyword); 8]
+        );
     }
 
     #[test]

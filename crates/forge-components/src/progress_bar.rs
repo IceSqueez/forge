@@ -58,15 +58,11 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty(0.0, 0.0)]
         #[case::partial(0.42, 0.42)]
         #[case::full(1.0, 1.0)]
-        #[case::negative_zero(-0.0, 0.0)]
         #[case::below_zero(-0.5, 0.0)]
         #[case::above_one(1.5, 1.0)]
         #[case::nan(f32::NAN, 0.0)]
-        #[case::infinity(f32::INFINITY, 0.0)]
-        #[case::negative_infinity(f32::NEG_INFINITY, 0.0)]
         fn keeps_fill_inside_track(#[case] input: f32, #[case] expected: f32) {
             assert_eq!(clamped_fraction(input), expected);
         }

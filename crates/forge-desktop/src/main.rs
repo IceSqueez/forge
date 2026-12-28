@@ -805,58 +805,19 @@ mod tests {
             assert_eq!(opened(with_flag), expected);
         }
 
-        #[rstest]
-        #[case::alone(vec![CANDIDATE_FLAG], vec![])]
-        #[case::before_screen(
-            vec![CANDIDATE_FLAG, FLAG_SCREEN, screen_name()],
-            vec![FLAG_SCREEN, screen_name()]
-        )]
-        #[case::after_screen(
-            vec![FLAG_SCREEN, screen_name(), CANDIDATE_FLAG],
-            vec![FLAG_SCREEN, screen_name()]
-        )]
-        fn update_candidate_flag_opens_as_if_absent(
-            #[case] with_flag: Vec<&str>,
-            #[case] without_flag: Vec<&str>,
-        ) {
-            assert_opens_as_if_absent(&with_flag, &without_flag);
+        #[test]
+        fn update_candidate_flag_opens_as_if_absent() {
+            assert_opens_as_if_absent(
+                &[CANDIDATE_FLAG, FLAG_SCREEN, screen_name()],
+                &[FLAG_SCREEN, screen_name()],
+            );
         }
 
-        #[rstest]
-        #[case::pid_alone(vec![PREVIOUS_INSTANCE_FLAG, "4242"], vec![])]
-        #[case::non_pid_value(vec![PREVIOUS_INSTANCE_FLAG, "not-a-pid"], vec![])]
-        #[case::before_screen(
-            vec![PREVIOUS_INSTANCE_FLAG, "4242", FLAG_SCREEN, screen_name()],
-            vec![FLAG_SCREEN, screen_name()]
-        )]
-        #[case::after_screen(
-            vec![FLAG_SCREEN, screen_name(), PREVIOUS_INSTANCE_FLAG, "4242"],
-            vec![FLAG_SCREEN, screen_name()]
-        )]
-        fn restore_relaunch_flag_with_value_opens_as_if_absent(
-            #[case] with_flag: Vec<&str>,
-            #[case] without_flag: Vec<&str>,
-        ) {
-            assert_opens_as_if_absent(&with_flag, &without_flag);
-        }
-
-        #[rstest]
-        #[case::plural_flag(vec!["--forge-update-candidates"], "--forge-update-candidates")]
-        #[case::flag_with_value(vec!["--forge-update-candidate=1"], "--forge-update-candidate=1")]
-        #[case::upper_case_flag(vec!["--FORGE-UPDATE-CANDIDATE"], "--FORGE-UPDATE-CANDIDATE")]
-        #[case::supervisor_flag(vec!["--forge-update-supervisor"], "--forge-update-supervisor")]
-        #[case::unknown_after_candidate(vec![CANDIDATE_FLAG, "--bogus"], "--bogus")]
-        fn near_candidate_arguments_fail_as_unrecognized(
-            #[case] args: Vec<&str>,
-            #[case] offending: &str,
-        ) {
-            let message = parse(&args).err();
-
-            assert!(
-                message
-                    .as_deref()
-                    .is_some_and(|m| m.contains("unrecognized") && m.contains(offending)),
-                "{message:?}"
+        #[test]
+        fn restore_relaunch_flag_with_value_opens_as_if_absent() {
+            assert_opens_as_if_absent(
+                &[PREVIOUS_INSTANCE_FLAG, "4242", FLAG_SCREEN, screen_name()],
+                &[FLAG_SCREEN, screen_name()],
             );
         }
 

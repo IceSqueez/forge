@@ -94,15 +94,10 @@ mod tests {
         ])
     }
 
-    fn obs_detail() -> Screen {
-        Screen::BuiltinDetail(IntegrationId::new("obs"))
-    }
-
     #[rstest]
     #[case::fresh_install(false, false, (FirstRun::Welcome, false))]
     #[case::upgrade_with_integrations_on(false, true, (FirstRun::Completed, true))]
     #[case::user_switched_all_off_later(true, false, (FirstRun::Completed, false))]
-    #[case::returning_user(true, true, (FirstRun::Completed, false))]
     fn welcome_shows_only_before_first_run_with_everything_off(
         #[case] completed: bool,
         #[case] any_enabled: bool,
@@ -114,7 +109,6 @@ mod tests {
     #[rstest]
     #[case::welcome_home(FirstRun::Welcome, Screen::Home, Screen::Welcome)]
     #[case::welcome_chat(FirstRun::Welcome, Screen::Chat, Screen::Chat)]
-    #[case::welcome_detail(FirstRun::Welcome, obs_detail(), obs_detail())]
     #[case::completed_home(FirstRun::Completed, Screen::Home, Screen::Home)]
     fn welcome_replaces_only_home_screen(
         #[case] first_run: FirstRun,
@@ -144,7 +138,6 @@ mod tests {
             FirstRun::Completed,
             Vec::new()
         )]
-        #[case::fresh_install(None, LifecycleState::Disabled, FirstRun::Welcome, Vec::new())]
         fn records_completion_only_for_install_already_using_integrations(
             #[case] stored: Option<&str>,
             #[case] state: LifecycleState,

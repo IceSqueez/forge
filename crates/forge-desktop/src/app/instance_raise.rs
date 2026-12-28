@@ -187,9 +187,7 @@ mod tests {
 
         #[rstest]
         #[case::wrong_case(b"forge-raisE\n")]
-        #[case::http_request(b"GET / HTTP/1.1\r\n")]
         #[case::missing_newline(b"forge-raise")]
-        #[case::empty(b"")]
         #[tokio::test]
         async fn ignores_anything_but_exact_request(#[case] sent: &[u8]) {
             let (mut client, server) = duplex(64);

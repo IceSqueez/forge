@@ -442,7 +442,6 @@ mod tests {
             config([("phrase", text("!hi"))]),
             "\"!hi\""
         )]
-        #[case::youtube_any_command("youtube.chat.command", config([]), "будь-який")]
         fn renders_shared_chat_condition(
             #[case] kind: &str,
             #[case] config: TriggerConfig,

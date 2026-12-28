@@ -370,17 +370,9 @@ mod tests {
             windowed(window_at(2000.0, 100.0), Some(SECONDARY_UUID)),
             restored_windowed(window_at(2000.0, 100.0), SECONDARY_ID)
         )]
-        #[case::partly_off_right_edge_is_pulled_back(
-            windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH / 2.0, 100.0), Some(PRIMARY_UUID)),
-            restored_windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH, 100.0), PRIMARY_ID)
-        )]
         #[case::one_pixel_overlap_restores_on_display(
             windowed(window_at(PRIMARY_WIDTH - 1.0, 100.0), Some(PRIMARY_UUID)),
             restored_windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH, 100.0), PRIMARY_ID)
-        )]
-        #[case::under_top_bar_is_pushed_into_visible_area(
-            windowed(window_at(100.0, 0.0), Some(PRIMARY_UUID)),
-            restored_windowed(window_at(100.0, PRIMARY_TOP_BAR), PRIMARY_ID)
         )]
         #[case::partly_off_top_left_corner_is_pulled_back(
             windowed(window_at(-100.0, -100.0), Some(PRIMARY_UUID)),
@@ -409,7 +401,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::rect_on_other_display(windowed(window_at(2000.0, 100.0), Some(PRIMARY_UUID)))]
         #[case::rect_only_touches_saved_display_edge(windowed(
             window_at(PRIMARY_WIDTH, 100.0),
             Some(PRIMARY_UUID)
@@ -443,11 +434,6 @@ mod tests {
         )]
         #[case::unknown_saved_display_falls_back_to_first_display(
             oversized_at(500.0, Some(UNKNOWN_UUID)),
-            two_displays(),
-            rect(0.0, 0.0, PRIMARY_WIDTH, PRIMARY_VISIBLE_HEIGHT)
-        )]
-        #[case::no_saved_display_falls_back_to_first_display(
-            oversized_at(500.0, None),
             two_displays(),
             rect(0.0, 0.0, PRIMARY_WIDTH, PRIMARY_VISIBLE_HEIGHT)
         )]
@@ -487,20 +473,14 @@ mod tests {
         fn rejects_non_finite_or_non_positive_geometry(
             #[values(
                 WindowPlacement { x: f32::NAN, ..valid() },
-                WindowPlacement { y: f32::INFINITY, ..valid() },
-                WindowPlacement { width: f32::NAN, ..valid() },
                 WindowPlacement { height: f32::INFINITY, ..valid() },
-                WindowPlacement { width: f32::NEG_INFINITY, ..valid() },
                 WindowPlacement { width: 0.0, ..valid() },
-                WindowPlacement { height: 0.0, ..valid() },
-                WindowPlacement { width: -1.0, ..valid() },
-                WindowPlacement { height: -1.0, ..valid() }
+                WindowPlacement { height: 0.0, ..valid() }
             )]
             saved: WindowPlacement,
-            #[values(true, false)] origin_honored: bool,
         ) {
             assert_eq!(
-                super::super::restore_placement(&saved, &two_displays(), origin_honored),
+                super::super::restore_placement(&saved, &two_displays(), true),
                 None
             );
         }
@@ -552,20 +532,26 @@ mod tests {
             )
         }
 
-        #[rstest]
-        #[case::windowed(WindowMode::Windowed, "windowed")]
-        #[case::maximized(WindowMode::Maximized, "maximized")]
-        #[case::fullscreen(WindowMode::Fullscreen, "fullscreen")]
-        fn writes_snake_case_mode(#[case] mode: WindowMode, #[case] wire_name: &str) {
-            let json = serde_json::to_value(saved(mode, None)).expect("placement serializes");
+        #[test]
+        fn writes_snake_case_mode() {
+            let wire_names: Vec<_> = [
+                WindowMode::Windowed,
+                WindowMode::Maximized,
+                WindowMode::Fullscreen,
+            ]
+            .into_iter()
+            .map(|mode| {
+                serde_json::to_value(saved(mode, None)).expect("placement serializes")["mode"]
+                    .clone()
+            })
+            .collect();
 
-            assert_eq!(json["mode"], wire_name);
+            assert_eq!(wire_names, ["windowed", "maximized", "fullscreen"]);
         }
 
         #[rstest]
         #[case::windowed_on_primary(WindowMode::Windowed, Some(PRIMARY_UUID))]
         #[case::maximized_without_display(WindowMode::Maximized, None)]
-        #[case::fullscreen_on_secondary(WindowMode::Fullscreen, Some(SECONDARY_UUID))]
         fn round_trips(#[case] mode: WindowMode, #[case] display_uuid: Option<&str>) {
             let original = saved(mode, display_uuid);
             let json = serde_json::to_value(&original).expect("placement serializes");

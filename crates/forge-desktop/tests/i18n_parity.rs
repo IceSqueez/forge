@@ -635,15 +635,20 @@ fn every_tr_call_site_passes_exactly_arguments_its_message_declares() {
     );
 }
 
-#[rstest]
-#[case::rolled_back("update_report_rolled_back")]
-#[case::data_restored("update_report_rolled_back_data_restored")]
-#[case::data_failed("update_report_rolled_back_data_failed")]
-fn runtime_picked_rollback_message_takes_arguments_call_passes(#[case] key: &str) {
+#[test]
+fn runtime_picked_rollback_messages_take_arguments_call_passes() {
+    let keys = [
+        "update_report_rolled_back",
+        "update_report_rolled_back_data_restored",
+        "update_report_rolled_back_data_failed",
+    ];
     let expected: BTreeSet<String> = ["failed", "reason", "restored"]
         .into_iter()
         .map(str::to_owned)
         .collect();
+    let placeholders = placeholders_by_key(&load("en"));
 
-    assert_eq!(placeholders_by_key(&load("en")).get(key), Some(&expected));
+    let taken: Vec<_> = keys.iter().map(|key| placeholders.get(*key)).collect();
+
+    assert_eq!(taken, vec![Some(&expected); keys.len()]);
 }

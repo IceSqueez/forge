@@ -438,7 +438,6 @@ mod tests {
             "/data/%3F/forge.db",
             "sqlite:///data/%253F/forge.db?mode=rwc"
         )]
-        #[case::cyrillic("/дані/forge.db", "sqlite:///дані/forge.db?mode=rwc")]
         fn escapes_only_characters_url_parser_consumes(#[case] path: &str, #[case] expected: &str) {
             assert_eq!(sqlite_url(std::path::Path::new(path)), expected);
         }

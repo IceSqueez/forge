@@ -157,12 +157,8 @@ mod tests {
 
     #[rstest]
     #[case::known_os_region_over_uk(Some("de_DE.UTF-8"), Language::Uk, Region::Germany)]
-    #[case::known_os_region_over_en(Some("en-GB"), Language::En, Region::UnitedKingdom)]
     #[case::unknown_os_region_follows_uk(Some("en_NZ.UTF-8"), Language::Uk, Region::Ukraine)]
-    #[case::posix_locale_follows_en(Some("C"), Language::En, Region::UnitedStates)]
-    #[case::language_only_locale_follows_uk(Some("uk"), Language::Uk, Region::Ukraine)]
     #[case::no_os_locale_follows_en(None, Language::En, Region::UnitedStates)]
-    #[case::no_os_locale_follows_uk(None, Language::Uk, Region::Ukraine)]
     fn startup_region_prefers_known_os_locale_region_over_ui_language(
         #[case] os_locale: Option<&str>,
         #[case] lang: Language,

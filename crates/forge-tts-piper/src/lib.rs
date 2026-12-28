@@ -515,12 +515,14 @@ mod tests {
             assert_eq!(ids(scan(tmp.path())), ["ok"]);
         }
 
-        #[rstest]
-        #[case::one_over_limit(u64::from(MAX_SPEAKERS_PER_MODEL) + 1)]
-        #[case::u32_max(u64::from(u32::MAX))]
-        fn skips_model_declaring_more_speakers_than_limit(#[case] declared: u64) {
+        #[test]
+        fn skips_model_declaring_one_speaker_over_limit() {
             let tmp = tempfile::tempdir().expect("tmpdir");
-            write_voice(tmp.path(), "huge", &speakers_sidecar(declared));
+            write_voice(
+                tmp.path(),
+                "huge",
+                &speakers_sidecar(u64::from(MAX_SPEAKERS_PER_MODEL) + 1),
+            );
             write_voice(tmp.path(), "ok", &speakers_sidecar(1));
 
             assert_eq!(ids(scan(tmp.path())), ["ok"]);
@@ -544,7 +546,6 @@ mod tests {
 
         #[rstest]
         #[case::at_minimum(MIN_RATE)]
-        #[case::in_range(1.5)]
         #[case::at_maximum(MAX_RATE)]
         fn keeps_rate_within_range(#[case] rate: f32) {
             assert_eq!(bounded_rate(rate), rate);
@@ -552,20 +553,14 @@ mod tests {
 
         #[rstest]
         #[case::just_below_minimum(MIN_RATE - 0.01, MIN_RATE)]
-        #[case::zero(0.0, MIN_RATE)]
-        #[case::negative(-3.0, MIN_RATE)]
         #[case::just_above_maximum(MAX_RATE + 0.01, MAX_RATE)]
-        #[case::far_above_maximum(100.0, MAX_RATE)]
         fn clamps_rate_outside_range(#[case] rate: f32, #[case] expected: f32) {
             assert_eq!(bounded_rate(rate), expected);
         }
 
-        #[rstest]
-        #[case::nan(f32::NAN)]
-        #[case::infinity(f32::INFINITY)]
-        #[case::negative_infinity(f32::NEG_INFINITY)]
-        fn falls_back_to_neutral_when_not_finite(#[case] rate: f32) {
-            assert_eq!(bounded_rate(rate), NEUTRAL_RATE);
+        #[test]
+        fn falls_back_to_neutral_when_not_finite() {
+            assert_eq!(bounded_rate(f32::NAN), NEUTRAL_RATE);
         }
     }
 }

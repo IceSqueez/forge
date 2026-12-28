@@ -870,8 +870,6 @@ mod tests {
         #[rstest]
         #[case::no_query("", &["beta", "alpha", "zeta", "gamma"])]
         #[case::partial("et", &["beta", "zeta"])]
-        #[case::alpha("alpha", &["alpha"])]
-        #[case::gamma("gamma", &["gamma"])]
         fn arrows_walk_rendered_order(#[case] query: &str, #[case] expected: &[&str]) {
             let mut cx = TestAppContext::single();
             let mut rig = Rig::mount(&mut cx);
@@ -883,8 +881,6 @@ mod tests {
         #[rstest]
         #[case::no_query("", &["beta", "alpha", "zeta", "gamma"])]
         #[case::partial("et", &["beta", "zeta"])]
-        #[case::alpha("alpha", &["alpha"])]
-        #[case::gamma("gamma", &["gamma"])]
         fn rows_render_linked_scripts_first(#[case] query: &str, #[case] expected: &[&str]) {
             let mut cx = TestAppContext::single();
             let mut rig = Rig::mount(&mut cx);

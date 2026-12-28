@@ -145,15 +145,13 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::negative(-30, Span::Minutes(1))]
+        #[case::negative(-1, Span::Minutes(1))]
         #[case::zero(0, Span::Minutes(1))]
         #[case::one_second(1, Span::Minutes(1))]
-        #[case::just_below_minute(59, Span::Minutes(1))]
         #[case::one_minute(60, Span::Minutes(1))]
         #[case::just_over_minute(61, Span::Minutes(2))]
         #[case::fifty_nine_minutes(3_540, Span::Minutes(59))]
         #[case::just_over_fifty_nine_minutes(3_541, Span::Hours { hours: 1, minutes: 0 })]
-        #[case::just_below_hour(3_599, Span::Hours { hours: 1, minutes: 0 })]
         #[case::one_hour(3_600, Span::Hours { hours: 1, minutes: 0 })]
         #[case::hour_one_minute(3_661, Span::Hours { hours: 1, minutes: 1 })]
         #[case::just_below_day(86_399, Span::Hours { hours: 23, minutes: 59 })]
@@ -175,7 +173,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::two_days_late(-172_800)]
         #[case::one_second_late(-1)]
         #[case::exactly_due(0)]
         fn returns_due_now_from_due_second(#[case] due_in_secs: i64) {

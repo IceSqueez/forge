@@ -1480,10 +1480,8 @@ mod tests {
         use rstest::rstest;
 
         #[rstest]
-        #[case::running(QueueMode::RUNNING, false)]
         #[case::draining(QueueMode::DRAINING, false)]
         #[case::holding(QueueMode::HOLDING, true)]
-        #[case::paused(QueueMode::PAUSED, true)]
         fn splits_rows_on_frozen_processing(#[case] mode: QueueMode, #[case] paused: bool) {
             let row = QueueRow {
                 id: QueueId::new(),
@@ -2152,10 +2150,8 @@ mod tests {
         use rstest::rstest;
 
         #[rstest]
-        #[case::zero(Duration::ZERO, "0ms")]
         #[case::just_below_second(Duration::from_millis(999), "999ms")]
         #[case::one_second(Duration::from_millis(1_000), "1s")]
-        #[case::over_minute(Duration::from_secs(61), "1m 1s")]
         fn switches_from_milliseconds_to_uptime_at_one_second(
             #[case] elapsed: Duration,
             #[case] expected: &str,

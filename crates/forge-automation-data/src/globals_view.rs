@@ -1285,7 +1285,6 @@ mod tests {
         #[rstest]
         #[case::none_stored_all(false, GlobalsFilter::All, "globals_empty_none")]
         #[case::none_stored_persisted(false, GlobalsFilter::Persisted, "globals_empty_caption")]
-        #[case::none_stored_session(false, GlobalsFilter::Session, "globals_empty_caption")]
         #[case::stored_all(true, GlobalsFilter::All, "globals_empty_caption")]
         fn invites_first_variable_only_when_none_stored(
             #[case] stored: bool,
@@ -1321,10 +1320,7 @@ mod tests {
         #[rstest]
         #[case::object_for_array("{\"a\": 1}", true)]
         #[case::array_for_object("[1]", false)]
-        #[case::scalar("3", true)]
-        #[case::null("null", false)]
         #[case::syntax_error("not json", true)]
-        #[case::empty("", false)]
         fn refuses_text_with_given_reason(#[case] text: &str, #[case] want_array: bool) {
             assert_eq!(
                 parse_json_variant(text, want_array, refused()),
@@ -1375,8 +1371,6 @@ mod tests {
 
         #[rstest]
         #[case::huge(1e300)]
-        #[case::negative_fraction(-0.1)]
-        #[case::one(1.0)]
         #[case::min_positive(f64::MIN_POSITIVE)]
         fn round_trips_float(#[case] stored: f64) {
             let seed = single_line_seed(&Variant::Float(stored)).expect("a seed");

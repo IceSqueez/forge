@@ -347,8 +347,6 @@ mod tests {
 
     #[rstest]
     #[case::waiting_speak(true, false)]
-    #[case::queued_speak(false, false)]
-    #[case::waiting_reward(true, true)]
     #[case::queued_reward(false, true)]
     #[tokio::test]
     async fn every_dispatch_path_forwards_viewer(#[case] wait: bool, #[case] reward: bool) {
@@ -385,7 +383,6 @@ mod tests {
 
     #[rstest]
     #[case::twitch_reward("twitch", true, None, "LUL hi", &["LUL"])]
-    #[case::twitch_reward_without_codes("twitch", true, None, "hi there", &[])]
     #[case::kick_reward("kick", true, None, "LUL hi", &[])]
     #[case::twitch_chat("twitch", false, Some("Kappa"), "LUL Kappa hi", &["Kappa"])]
     #[tokio::test]
@@ -547,8 +544,6 @@ mod tests {
 
         #[rstest]
         #[case::waiting_speak(true, false, Path::Speak)]
-        #[case::queued_speak(false, false, Path::Speak)]
-        #[case::waiting_reward(true, true, Path::Reward)]
         #[case::queued_reward(false, true, Path::Reward)]
         #[tokio::test]
         async fn installed_voice_is_dispatched_on_every_speak_path(

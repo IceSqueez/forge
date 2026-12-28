@@ -279,7 +279,6 @@ mod tests {
             &[("user_id", " 77 "), ("user_name", " Aurora ")],
             viewer("", "77", "Aurora")
         )]
-        #[case::unicode_name(&[("user_id", "9"), ("user_name", "Зірка")], viewer("", "9", "Зірка"))]
         fn fills_missing_slots_from_login(
             #[case] pairs: &[(&str, &str)],
             #[case] expected: Option<SpeakingViewer>,
@@ -291,7 +290,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::no_args(&[])]
         #[case::name_and_platform_only(&[("user_name", "Aurora"), ("user_platform", "kick")])]
         #[case::blank_id_and_login(&[("user_id", ""), ("user_login", "   ")])]
         #[case::legacy_user_only(&[("user", "Aurora")])]

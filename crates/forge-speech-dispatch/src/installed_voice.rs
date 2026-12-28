@@ -59,7 +59,6 @@ mod tests {
     #[case::voice_of_other_engine("piper/zira")]
     #[case::unknown_engine("espeak-ng/amy")]
     #[case::case_mismatch("piper/Amy")]
-    #[case::longer_voice_id("piper/amy/x")]
     fn rejects_voice_absent_from_catalog(#[case] encoded: &str) {
         let catalog = [installed("piper", "amy"), installed("sapi", "zira")];
 

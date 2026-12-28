@@ -367,6 +367,8 @@ pub(crate) mod tests {
     use crate::vocabulary::event_kinds;
     pub(crate) use forge_events::test_support::CapturingPublisher;
 
+    const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
     #[cfg(target_os = "linux")]
     const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(120);
 
@@ -384,6 +386,13 @@ pub(crate) mod tests {
             Arc::new(backend),
             BackendTier::Native,
         )
+    }
+
+    pub(crate) async fn stopped_client() -> Arc<HotkeyClient> {
+        let (backend, _tx) = MockPortalBackend::new();
+        let client = start_supervised(backend, noop_publisher());
+        client.shutdown(SHUTDOWN_GRACE).await;
+        client
     }
 
     async fn drain_fired(tx: &mpsc::Sender<crate::backend::HotkeyFiredEvent>) {
@@ -492,7 +501,8 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn stores_combo_under_returned_id() {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
             let c = combo("Ctrl+F1");
             let id = client.register(c.clone()).await.unwrap();
             let combos = client.registered_combos();
@@ -501,7 +511,8 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn fails_already_registered_when_combo_is_held() {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
             let c = combo("Ctrl+A");
             client.register(c.clone()).await.unwrap();
             let err = client.register(c).await.unwrap_err();
@@ -1546,7 +1557,8 @@ pub(crate) mod tests {
             #[case] secs: Option<u64>,
             #[case] expected: Option<Duration>,
         ) {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
 
             client.set_hold_ceiling(secs);
 
@@ -1559,7 +1571,7 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn disable_fails_supervisor_unavailable() {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let client = stopped_client().await;
 
             assert!(matches!(
                 client.disable().await,
@@ -1569,7 +1581,7 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn enable_fails_supervisor_unavailable() {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let client = stopped_client().await;
 
             assert!(matches!(
                 client.enable().await,
@@ -1579,7 +1591,7 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn failed_disable_leaves_engine_enabled() {
-            let client = HotkeyClient::new_for_test(BackendTier::Native);
+            let client = stopped_client().await;
 
             client.disable().await.unwrap_err();
 

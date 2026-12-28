@@ -87,13 +87,13 @@ mod tests {
     mod without_supervisor {
         use super::*;
 
-        fn unsupervised() -> Arc<crate::client::HotkeyClient> {
-            crate::client::HotkeyClient::new_for_test(crate::backend::BackendTier::Unavailable)
+        async fn unsupervised() -> Arc<crate::client::HotkeyClient> {
+            crate::client::tests::stopped_client().await
         }
 
         #[tokio::test]
         async fn disconnect_fails_transport() {
-            let client = unsupervised();
+            let client = unsupervised().await;
 
             assert_eq!(
                 (&*client as &dyn BuiltinControl).disconnect().await,
@@ -103,7 +103,7 @@ mod tests {
 
         #[tokio::test]
         async fn reconnect_fails_transport() {
-            let client = unsupervised();
+            let client = unsupervised().await;
 
             assert_eq!(
                 (&*client as &dyn BuiltinControl).reconnect().await,

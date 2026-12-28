@@ -93,7 +93,11 @@ mod tests {
 
         #[tokio::test]
         async fn is_connected_after_register() {
-            let client = HotkeyClient::new_for_test(crate::backend::BackendTier::Native);
+            let (backend, _tx) = crate::backend::tests::MockPortalBackend::new();
+            let client = crate::client::tests::start_supervised(
+                backend,
+                crate::client::tests::noop_publisher(),
+            );
             client
                 .register(HotkeyCombo::parse("Ctrl+G").unwrap())
                 .await

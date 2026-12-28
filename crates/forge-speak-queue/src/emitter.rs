@@ -548,74 +548,93 @@ mod tests {
     mod wire_token {
         use super::*;
 
-        fn assert_round_trips<T>(reason: T, token: &str)
+        fn assert_every_token_round_trips<T>(pairs: &[(T, &str)])
         where
-            T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+            T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug + Copy,
         {
+            let round_tripped: Vec<(Value, T)> = pairs
+                .iter()
+                .map(|(reason, token)| {
+                    (
+                        serde_json::to_value(reason).unwrap(),
+                        serde_json::from_value::<T>(json!(token)).unwrap(),
+                    )
+                })
+                .collect();
+
             assert_eq!(
-                (
-                    serde_json::to_value(&reason).unwrap(),
-                    serde_json::from_value::<T>(json!(token)).unwrap(),
-                ),
-                (json!(token), reason),
+                round_tripped,
+                pairs
+                    .iter()
+                    .map(|(reason, token)| (json!(token), *reason))
+                    .collect::<Vec<_>>(),
             );
         }
 
-        #[rstest]
-        #[case::skip_rule_matched(SkipReason::SkipRuleMatched, "skip_rule_matched")]
-        #[case::blocked_by_word_filter(SkipReason::BlockedByWordFilter, "blocked_by_word_filter")]
-        #[case::empty_after_processing(SkipReason::EmptyAfterProcessing, "empty_after_processing")]
-        #[case::blocked_by_alias(SkipReason::BlockedByAlias, "blocked_by_alias")]
-        #[case::no_voices_available(SkipReason::NoVoicesAvailable, "no_voices_available")]
-        #[case::voice_override_not_found(
-            SkipReason::VoiceOverrideNotFound,
-            "voice_override_not_found"
-        )]
-        #[case::voice_resolution_failed(
-            SkipReason::VoiceResolutionFailed,
-            "voice_resolution_failed"
-        )]
-        #[case::user_skip(SkipReason::UserSkip, "user_skip")]
-        #[case::promoted(SkipReason::Promoted, "promoted")]
-        #[case::cancelled(SkipReason::Cancelled, "cancelled")]
-        #[case::cleared(SkipReason::Cleared, "cleared")]
-        fn skip_reason_round_trips(#[case] reason: SkipReason, #[case] token: &str) {
-            assert_round_trips(reason, token);
+        #[test]
+        fn every_skip_reason_round_trips_its_token() {
+            assert_every_token_round_trips(&[
+                (SkipReason::SkipRuleMatched, "skip_rule_matched"),
+                (SkipReason::BlockedByWordFilter, "blocked_by_word_filter"),
+                (SkipReason::EmptyAfterProcessing, "empty_after_processing"),
+                (SkipReason::BlockedByAlias, "blocked_by_alias"),
+                (SkipReason::NoVoicesAvailable, "no_voices_available"),
+                (
+                    SkipReason::VoiceOverrideNotFound,
+                    "voice_override_not_found",
+                ),
+                (SkipReason::VoiceResolutionFailed, "voice_resolution_failed"),
+                (SkipReason::UserSkip, "user_skip"),
+                (SkipReason::Promoted, "promoted"),
+                (SkipReason::Cancelled, "cancelled"),
+                (SkipReason::Cleared, "cleared"),
+            ]);
         }
 
-        #[rstest]
-        #[case::engine_error(FailureReason::EngineError, "engine_error")]
-        #[case::device_error(FailureReason::DeviceError, "device_error")]
-        #[case::engine_timeout(FailureReason::EngineTimeout, "engine_timeout")]
-        fn failure_reason_round_trips(#[case] reason: FailureReason, #[case] token: &str) {
-            assert_round_trips(reason, token);
+        #[test]
+        fn every_failure_reason_round_trips_its_token() {
+            assert_every_token_round_trips(&[
+                (FailureReason::EngineError, "engine_error"),
+                (FailureReason::DeviceError, "device_error"),
+                (FailureReason::EngineTimeout, "engine_timeout"),
+            ]);
         }
 
-        #[rstest]
-        #[case::queue_full(RejectReason::QueueFull, "queue_full")]
-        #[case::per_user_limit(RejectReason::PerUserLimit, "per_user_limit")]
-        fn reject_reason_round_trips(#[case] reason: RejectReason, #[case] token: &str) {
-            assert_round_trips(reason, token);
+        #[test]
+        fn every_reject_reason_round_trips_its_token() {
+            assert_every_token_round_trips(&[
+                (RejectReason::QueueFull, "queue_full"),
+                (RejectReason::PerUserLimit, "per_user_limit"),
+            ]);
         }
 
-        #[rstest]
-        #[case::user(HoldReason::User, "user")]
-        #[case::voice_gate(HoldReason::VoiceGate, "voicegate")]
-        fn hold_reason_round_trips(#[case] reason: HoldReason, #[case] token: &str) {
-            assert_round_trips(reason, token);
+        #[test]
+        fn every_hold_reason_round_trips_its_token() {
+            assert_every_token_round_trips(&[
+                (HoldReason::User, "user"),
+                (HoldReason::VoiceGate, "voicegate"),
+            ]);
         }
 
-        #[rstest]
-        #[case::blocked_by_alias(VoiceSkip::BlockedByAlias, "blocked_by_alias")]
-        #[case::no_voices_available(VoiceSkip::NoVoicesAvailable, "no_voices_available")]
-        #[case::voice_override_not_found(
-            VoiceSkip::VoiceOverrideNotFound,
-            "voice_override_not_found"
-        )]
-        fn resolver_skip_publishes_own_skip_reason(#[case] skip: VoiceSkip, #[case] token: &str) {
+        #[test]
+        fn every_resolver_skip_publishes_own_skip_reason() {
+            let pairs = [
+                (VoiceSkip::BlockedByAlias, "blocked_by_alias"),
+                (VoiceSkip::NoVoicesAvailable, "no_voices_available"),
+                (VoiceSkip::VoiceOverrideNotFound, "voice_override_not_found"),
+            ];
+
+            let published: Vec<Value> = pairs
+                .iter()
+                .map(|(skip, _)| serde_json::to_value(SkipReason::from(*skip)).unwrap())
+                .collect();
+
             assert_eq!(
-                serde_json::to_value(SkipReason::from(skip)).unwrap(),
-                json!(token)
+                published,
+                pairs
+                    .iter()
+                    .map(|(_, token)| json!(token))
+                    .collect::<Vec<_>>(),
             );
         }
     }

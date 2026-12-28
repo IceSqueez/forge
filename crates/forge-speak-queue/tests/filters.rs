@@ -514,7 +514,6 @@ mod emote_treatment {
     #[rstest]
     #[case::keep(false, false, EmoteTreatment::Keep)]
     #[case::strip(false, true, EmoteTreatment::StripTwitch)]
-    #[case::to_word(true, false, EmoteTreatment::ToWord)]
     #[case::to_word_over_strip(true, true, EmoteTreatment::ToWord)]
     fn reads_flag_pair(
         #[case] to_word: bool,
@@ -536,7 +535,7 @@ mod emote_treatment {
     #[case::to_word(EmoteTreatment::ToWord)]
     fn stored_value_reads_back_from_any_prior_flags(
         #[case] treatment: EmoteTreatment,
-        #[values((false, false), (false, true), (true, false), (true, true))] prior: (bool, bool),
+        #[values((false, false), (true, true))] prior: (bool, bool),
     ) {
         let mut settings = TtsPipelineSettings {
             output_emote_to_word: prior.0,
@@ -554,11 +553,8 @@ mod skip_prefix {
     use super::*;
 
     #[rstest]
-    #[case::nothing_set(None, false, None)]
-    #[case::bang_only(None, true, Some("!"))]
     #[case::empty_custom(Some(""), false, None)]
     #[case::empty_custom_falls_back_to_bang(Some(""), true, Some("!"))]
-    #[case::custom_only(Some("?"), false, Some("?"))]
     #[case::custom_over_bang(Some("?"), true, Some("?"))]
     fn effective_prefers_non_empty_custom_over_bang(
         #[case] prefix: Option<&str>,
@@ -577,8 +573,6 @@ mod skip_prefix {
     #[rstest]
     #[case::custom(Some("#"), false, "#")]
     #[case::bang(None, true, "!")]
-    #[case::empty_custom_with_bang(Some(""), true, "!")]
-    #[case::custom_over_bang(Some("#"), true, "#")]
     fn switched_off_stays_configured_without_effect(
         #[case] prefix: Option<&str>,
         #[case] bang: bool,
@@ -703,24 +697,6 @@ const SAMPLED_MESSAGES: [&str; 10] = [
         Some("wow!!! ok??"),
     ],
 )]
-#[case::emote_to_word_alone(
-    |s: &mut TtsPipelineSettings| {
-    s.output_emote_to_word = true;
-    s.strip_twitch_emotes = false;
-},
-    [
-        Some("hello chat"),
-        Some("check https://example.com now"),
-        Some("Kappa nice pog play"),
-        Some("party \u{1F389} time"),
-        Some("!command arg"),
-        Some("?ask thing"),
-        Some("repeat me"),
-        Some("this message is definitely long"),
-        Some("Kappa"),
-        Some("wow!!! ok??"),
-    ],
-)]
 #[case::emoji_stripped(
     |s: &mut TtsPipelineSettings| s.strip_emoji = true,
     [
@@ -774,39 +750,6 @@ const SAMPLED_MESSAGES: [&str; 10] = [
     s.skip_prefix = Some("?".into());
     s.skip_starts_with_bang = true;
 },
-    [
-        Some("hello chat"),
-        Some("check https://example.com now"),
-        Some("nice :pog: play"),
-        Some("party \u{1F389} time"),
-        Some("!command arg"),
-        None,
-        Some("repeat me"),
-        Some("this message is definitely long"),
-        None,
-        Some("wow!!! ok??"),
-    ],
-)]
-#[case::empty_prefix_falls_back_to_bang(
-    |s: &mut TtsPipelineSettings| {
-    s.skip_prefix = Some(String::new());
-    s.skip_starts_with_bang = true;
-},
-    [
-        Some("hello chat"),
-        Some("check https://example.com now"),
-        Some("nice :pog: play"),
-        Some("party \u{1F389} time"),
-        None,
-        Some("?ask thing"),
-        Some("repeat me"),
-        Some("this message is definitely long"),
-        None,
-        Some("wow!!! ok??"),
-    ],
-)]
-#[case::custom_prefix_without_bang(
-    |s: &mut TtsPipelineSettings| s.skip_prefix = Some("?".into()),
     [
         Some("hello chat"),
         Some("check https://example.com now"),

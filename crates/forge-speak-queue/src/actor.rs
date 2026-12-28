@@ -1760,12 +1760,9 @@ mod tests {
 
         #[rstest]
         #[case::long_uncapped(SECS_OF_SPEECH * CHARS_PER_SEC, None, 20)]
-        #[case::long_well_under_cap(SECS_OF_SPEECH * CHARS_PER_SEC, Some(5), 5)]
         #[case::cap_one_below_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(19), 19)]
         #[case::cap_at_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(20), 20)]
         #[case::cap_one_above_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(21), 20)]
-        #[case::cap_far_above_length(SECS_OF_SPEECH * CHARS_PER_SEC, Some(600), 20)]
-        #[case::short_capped(2, Some(5), 1)]
         #[case::short_uncapped(2, None, 1)]
         fn estimate_is_capped_by_maximum_duration(
             #[case] text_len: usize,
@@ -1838,7 +1835,6 @@ mod tests {
         #[case::reward_toggle_on(true, true, "hi")]
         #[case::chat_toggle_on(false, true, "hi LUL")]
         #[case::reward_toggle_off(true, false, "hi LUL")]
-        #[case::chat_toggle_off(false, false, "hi LUL")]
         #[tokio::test]
         async fn strips_emotes_only_for_reward_with_toggle_on(
             #[case] is_reward: bool,

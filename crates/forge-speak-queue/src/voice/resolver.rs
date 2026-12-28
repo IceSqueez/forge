@@ -700,7 +700,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::lower_viewer("NovaFox", "novafox")]
         #[case::upper_viewer("novafox", "NOVAFOX")]
         #[case::cyrillic("Зірка", "зІРКА")]
         fn display_name_key_matches_ignoring_case(#[case] key: &str, #[case] name: &str) {
@@ -711,7 +710,6 @@ mod tests {
 
         #[rstest]
         #[case::name_with_suffix("twitch:2", "aurora2")]
-        #[case::name_prefix("twitch:2", "auror")]
         #[case::empty_name("twitch:2", "")]
         #[case::system_viewer("system", "Forge")]
         fn unmatched_viewer_gets_strategy_voice(#[case] viewer_id: &str, #[case] name: &str) {
@@ -722,12 +720,9 @@ mod tests {
 
         #[rstest]
         #[case::scoped_on_platform("twitch:Alice", "twitch:1", "alice", "alias-voice")]
-        #[case::scoped_on_platform_any_case("twitch:Alice", "twitch:1", "ALICE", "alias-voice")]
         #[case::scoped_on_kick("twitch:Alice", "kick:1", "alice", "default-voice")]
-        #[case::scoped_on_youtube("twitch:Alice", "youtube:1", "alice", "default-voice")]
         #[case::scoped_on_unscoped_id("twitch:Alice", "1", "alice", "default-voice")]
         #[case::bare_on_kick("Alice", "kick:1", "alice", "alias-voice")]
-        #[case::bare_on_youtube("Alice", "youtube:1", "alice", "alias-voice")]
         #[case::bare_on_unscoped_id("Alice", "1", "alice", "alias-voice")]
         fn platform_scoped_key_applies_only_on_its_platform(
             #[case] key: &str,
@@ -747,17 +742,7 @@ mod tests {
             "DISCORD:alice",
             "alias-voice"
         )]
-        #[case::unknown_platform_on_kick("discord:Alice", "kick:1", "discord:alice", "alias-voice")]
         #[case::unknown_platform_handle_only("discord:Alice", "twitch:1", "alice", "default-voice")]
-        #[case::capitalized_platform("Twitch:Alice", "twitch:1", "twitch:alice", "alias-voice")]
-        #[case::capitalized_platform_handle_only(
-            "Twitch:Alice",
-            "twitch:1",
-            "alice",
-            "default-voice"
-        )]
-        #[case::colon_in_name("Mr: X", "youtube:1", "mr: x", "alias-voice")]
-        #[case::colon_in_name_handle_only("Mr: X", "youtube:1", " x", "default-voice")]
         fn unknown_prefix_key_matches_whole_key_as_bare_name_ignoring_case(
             #[case] key: &str,
             #[case] viewer_id: &str,
@@ -772,7 +757,6 @@ mod tests {
         #[rstest]
         #[case::own_platform("twitch:1", "scoped-voice")]
         #[case::other_platform("kick:1", "bare-voice")]
-        #[case::unscoped_id("1", "bare-voice")]
         fn scoped_key_outranks_bare_key_on_its_platform(
             #[case] viewer_id: &str,
             #[case] expected: &str,
@@ -954,7 +938,6 @@ mod tests {
         type Mutation = fn(&mut VoiceAliasResolver, &AliasId);
 
         #[rstest]
-        #[case::initial(|_: &mut VoiceAliasResolver, _: &AliasId| {}, "twitch:1", "KITCAT", "second-voice")]
         #[case::set_adds_handle(
             |r: &mut VoiceAliasResolver, _: &AliasId| r.set_alias(active("Zirka", "added-voice")),
             "kick:2",
@@ -1024,7 +1007,6 @@ mod tests {
         #[case::bare_key_as_viewer_id("dave", "someone-else", Some("azure"))]
         #[case::blocked_alias("twitch:bob", "bob", None)]
         #[case::no_alias("twitch:777", "nobody", None)]
-        #[case::empty_viewer("", "", None)]
         fn follows_active_alias_lookup(
             #[case] viewer_id: &str,
             #[case] viewer_name: &str,

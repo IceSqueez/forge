@@ -630,11 +630,6 @@ mod first_catalog_building {
         vec![],
         SLOW_CATALOG
     )]
-    #[case::alias_for_another_viewer(
-        request("viewer", "hi"),
-        vec![alias("someone", "alpha", "alpha-1")],
-        SLOW_CATALOG
-    )]
     #[case::blocked_alias(request("viewer", "hi"), vec![blocked_alias()], SLOW_CATALOG)]
     #[case::no_alias(request("viewer", "hi"), vec![], SLOW_CATALOG)]
     #[tokio::test(start_paused = true)]

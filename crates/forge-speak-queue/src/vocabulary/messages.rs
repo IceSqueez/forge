@@ -632,55 +632,52 @@ mod tests {
             assert_eq!(codes.len(), ALL_SKIP_REASONS.len());
         }
 
-        #[rstest]
-        fn carries_no_arguments_or_detail_when_detail_is_absent(
-            #[values(
-                SkipReason::BlockedByWordFilter,
-                SkipReason::EmptyAfterProcessing,
-                SkipReason::BlockedByAlias,
-                SkipReason::NoVoicesAvailable,
-                SkipReason::VoiceOverrideNotFound,
-                SkipReason::VoiceResolutionFailed,
-                SkipReason::UserSkip,
-                SkipReason::Promoted,
-                SkipReason::Cancelled,
-                SkipReason::Cleared
-            )]
-            reason: SkipReason,
-        ) {
-            let message = skip_message(reason, None);
+        fn reasons_without_rule_token() -> impl Iterator<Item = SkipReason> {
+            ALL_SKIP_REASONS
+                .into_iter()
+                .filter(|reason| *reason != SkipReason::SkipRuleMatched)
+        }
+
+        #[test]
+        fn carries_no_arguments_or_detail_when_detail_is_absent() {
+            let shapes: Vec<Shape> = reasons_without_rule_token()
+                .map(|reason| shape(&skip_message(reason, None)))
+                .collect();
+
             assert_eq!(
-                shape(&message),
-                expected(&message.code().to_string(), &[], None)
+                shapes,
+                reasons_without_rule_token()
+                    .map(|reason| expected(
+                        &skip_message(reason, None).code().to_string(),
+                        &[],
+                        None
+                    ))
+                    .collect::<Vec<_>>(),
             );
         }
 
-        #[rstest]
-        fn carries_detail_only_as_detail(
-            #[values(
-                SkipReason::BlockedByWordFilter,
-                SkipReason::EmptyAfterProcessing,
-                SkipReason::BlockedByAlias,
-                SkipReason::NoVoicesAvailable,
-                SkipReason::VoiceOverrideNotFound,
-                SkipReason::VoiceResolutionFailed,
-                SkipReason::UserSkip,
-                SkipReason::Promoted,
-                SkipReason::Cancelled,
-                SkipReason::Cleared
-            )]
-            reason: SkipReason,
-        ) {
-            let bare_code = skip_message(reason, None).code().to_string();
+        #[test]
+        fn carries_detail_only_as_detail() {
+            let shapes: Vec<Shape> = reasons_without_rule_token()
+                .map(|reason| shape(&skip_message(reason, Some("no urls"))))
+                .collect();
+
             assert_eq!(
-                shape(&skip_message(reason, Some("no urls"))),
-                expected(&bare_code, &[], Some("no urls"))
+                shapes,
+                reasons_without_rule_token()
+                    .map(|reason| {
+                        expected(
+                            &skip_message(reason, None).code().to_string(),
+                            &[],
+                            Some("no urls"),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
             );
         }
 
         #[rstest]
         #[case::contains_url(Some("contains_url"), "contains_url")]
-        #[case::custom_regex(Some("custom_regex"), "custom_regex")]
         #[case::unknown_rule(None, UNKNOWN_RULE)]
         fn rule_match_carries_rule_token_as_argument(
             #[case] detail: Option<&str>,

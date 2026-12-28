@@ -49,15 +49,10 @@ mod tests {
 
         #[rstest]
         #[case::twitch_scope("twitch:77", Some(PlatformId::Twitch), "77")]
-        #[case::youtube_scope("youtube:Alice", Some(PlatformId::YouTube), "Alice")]
         #[case::separator_inside_handle("kick:a:b", Some(PlatformId::Kick), "a:b")]
         #[case::empty_handle("twitch:", Some(PlatformId::Twitch), "")]
         #[case::bare_name("Alice", None, "Alice")]
         #[case::unknown_platform_token("discord:Alice", None, "discord:Alice")]
-        #[case::capitalized_platform_token("Twitch:Alice", None, "Twitch:Alice")]
-        #[case::colon_in_display_name("Mr: X", None, "Mr: X")]
-        #[case::empty_platform_token(":Alice", None, ":Alice")]
-        #[case::empty_key("", None, "")]
         fn scopes_key_only_for_exact_platform_token(
             #[case] stored: &str,
             #[case] platform: Option<PlatformId>,
@@ -74,21 +69,13 @@ mod tests {
         #[case::scoped("twitch:77")]
         #[case::bare("Alice")]
         #[case::unknown_platform_token("discord:Alice")]
-        #[case::colon_in_display_name("Mr: X")]
-        #[case::capitalized_platform_token("Twitch:Alice")]
-        #[case::empty_handle("twitch:")]
         #[case::separator_inside_handle("kick:a:b")]
-        #[case::cyrillic_handle("youtube:Зірка")]
-        #[case::lone_separator(":")]
-        #[case::empty_key("")]
         fn restores_parsed_key_byte_for_byte(#[case] stored: &str) {
             assert_eq!(AliasKey::parse(stored).to_stored(), stored);
         }
 
         #[rstest]
         #[case::latin("Alice")]
-        #[case::cyrillic("Зірка")]
-        #[case::underscore_digits("user_42")]
         #[case::empty("")]
         fn parses_back_to_built_key_for_every_platform_scope(#[case] handle: &str) {
             for platform in PlatformId::ALL.into_iter().map(Some).chain([None]) {

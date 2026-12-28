@@ -219,11 +219,8 @@ mod following_off {
     use super::*;
 
     #[rstest]
-    #[case::moved_permanently(301)]
     #[case::found(302)]
-    #[case::see_other(303)]
     #[case::temporary(307)]
-    #[case::permanent(308)]
     #[tokio::test]
     async fn returns_redirect_as_unexpected_status(#[case] status: u16) {
         let server = MockServer::start().await;

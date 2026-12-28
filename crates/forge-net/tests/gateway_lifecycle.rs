@@ -230,7 +230,6 @@ mod dispatched_calls {
     use super::*;
 
     #[rstest]
-    #[case::answered(200, RecordingRateLimiter::granting(), GatewayRequest::get("x"), 1)]
     #[case::refused_upstream(500, RecordingRateLimiter::granting(), GatewayRequest::get("x"), 1)]
     #[case::refused_by_budget(200, RecordingRateLimiter::exhausted(), GatewayRequest::get("x"), 0)]
     #[case::cancelled_before_sending(

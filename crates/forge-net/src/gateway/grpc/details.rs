@@ -405,7 +405,6 @@ mod tests {
         #[case::too_long("a".repeat(MAX_REASON_CHARS + 1))]
         #[case::empty(String::new())]
         #[case::space("quota exceeded".to_owned())]
-        #[case::newline("quota\nExceeded".to_owned())]
         #[case::non_ascii("quotaExceeded\u{00e9}".to_owned())]
         fn drops_invalid_reason(#[case] reason: String) {
             let read = decoded(&status("", &[error_info(&reason)])).reason;

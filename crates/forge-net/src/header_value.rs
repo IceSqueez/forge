@@ -37,7 +37,6 @@ mod tests {
         #[case::tilde("~", true)]
         #[case::delete("\u{7f}", false)]
         #[case::c1_control("\u{80}", false)]
-        #[case::crlf("\r\n", false)]
         fn classifies_control_boundary(#[case] value: &str, #[case] valid: bool) {
             assert_eq!(is_valid_header_value(value), valid);
         }

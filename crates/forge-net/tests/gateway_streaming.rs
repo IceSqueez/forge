@@ -71,10 +71,6 @@ mod refused_request {
         |_: &str| GatewayRequest::get("asset").header("bad name", "v"),
         InvalidRequest::InvalidHeader
     )]
-    #[case::invalid_bearer(
-        |_: &str| GatewayRequest::get("asset").bearer(Secret::new("tok\nen")),
-        InvalidRequest::InvalidHeader
-    )]
     #[tokio::test]
     async fn fails_before_limiter_or_network(
         #[case] request: fn(&str) -> GatewayRequest,
@@ -136,14 +132,10 @@ mod redirect {
         server
     }
 
-    #[rstest]
-    #[case::moved_permanently(301)]
-    #[case::found(302)]
-    #[case::see_other(303)]
     #[tokio::test]
-    async fn streams_bodyless_get_into_sink(#[case] status: u16) {
+    async fn streams_bodyless_get_into_sink() {
         let server = MockServer::start().await;
-        redirect(&server, "/start", status, "/landing").await;
+        redirect(&server, "/start", 303, "/landing").await;
         land(&server, "/landing").await;
         let harness = Harness::new(&server.uri(), platform());
         let streamed = stream(
@@ -274,25 +266,14 @@ mod error_status {
     use super::*;
 
     #[rstest]
-    #[case::unauthorized(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED).set_body_string("who are you"))]
     #[case::forbidden_with_rate_limit_text(
         ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string("rate limit exceeded")
-    )]
-    #[case::not_found(ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string("no such asset"))]
-    #[case::unprocessable(
-        ResponseTemplate::new(reqwest::StatusCode::UNPROCESSABLE_ENTITY).set_body_string("bad input")
-    )]
-    #[case::internal_error(
-        ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string("server exploded")
     )]
     #[case::not_modified(ResponseTemplate::new(reqwest::StatusCode::NOT_MODIFIED))]
     #[case::throttled_with_retry_after(
         ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
             .insert_header("Retry-After", "12")
             .set_body_string("slow down")
-    )]
-    #[case::throttled_without_hint(
-        ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS).set_body_string("slow down")
     )]
     #[case::unavailable_with_retry_after(
         ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)

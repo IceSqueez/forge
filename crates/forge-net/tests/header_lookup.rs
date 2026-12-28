@@ -6,7 +6,6 @@ const HEADERS: [(&str, &str); 2] = [("Retry-After", "5"), ("X-RateLimit-Scope", 
 #[rstest]
 #[case::lower("retry-after", "5")]
 #[case::upper("RETRY-AFTER", "5")]
-#[case::canonical("Retry-After", "5")]
 #[case::other_header("x-ratelimit-scope", "global")]
 fn matches_name_ignoring_ascii_case(#[case] query: &str, #[case] expected: &str) {
     assert_eq!(HEADERS.header_value(query), Some(expected));

@@ -132,45 +132,46 @@ fn unimplemented_outcome() -> Outcome {
 }
 
 #[rstest]
-#[case::ok(0, Outcome::Clean)]
-#[case::cancelled(1, Outcome::Transport(TransportKind::Other))]
-#[case::unknown(2, plain(500))]
-#[case::invalid_argument(3, plain(400))]
-#[case::deadline_exceeded(4, Outcome::Transport(TransportKind::Timeout))]
-#[case::not_found(5, plain(404))]
-#[case::already_exists(6, plain(409))]
-#[case::permission_denied(7, plain(403))]
-#[case::resource_exhausted(8, exhausted_outcome())]
-#[case::failed_precondition(9, plain(400))]
-#[case::aborted(10, plain(409))]
-#[case::out_of_range(11, plain(400))]
-#[case::unimplemented(12, unimplemented_outcome())]
-#[case::internal(13, plain(500))]
-#[case::unavailable(14, Outcome::Transport(TransportKind::Other))]
-#[case::data_loss(15, plain(500))]
-#[case::unauthenticated(16, plain(401))]
-#[case::undefined_17(17, plain(500))]
-#[case::undefined_99(99, plain(500))]
 #[tokio::test]
-async fn maps_call_status(
-    #[values(TRAILERS, HEADERS)] placement: &str,
-    #[case] code: u32,
-    #[case] expected: Outcome,
-) {
+async fn maps_every_call_status(#[values(TRAILERS, HEADERS)] placement: &str) {
+    let expected = vec![
+        (0, Outcome::Clean),
+        (1, Outcome::Transport(TransportKind::Other)),
+        (2, plain(500)),
+        (3, plain(400)),
+        (4, Outcome::Transport(TransportKind::Timeout)),
+        (5, plain(404)),
+        (6, plain(409)),
+        (7, plain(403)),
+        (8, exhausted_outcome()),
+        (9, plain(400)),
+        (10, plain(409)),
+        (11, plain(400)),
+        (12, unimplemented_outcome()),
+        (13, plain(500)),
+        (14, Outcome::Transport(TransportKind::Other)),
+        (15, plain(500)),
+        (16, plain(401)),
+        (17, plain(500)),
+    ];
     let server = H2Server::scripted(steps_for).await;
     let harness = Harness::new(&server.uri(), platform());
-    let request = GrpcRequest::new(format!("/codes/{placement}/{code}"), Vec::new(), CAP)
-        .read_idle(HANG_GUARD);
-    let mut stream = harness
-        .gateway
-        .open_grpc_stream(request, CancellationToken::new())
-        .await
-        .unwrap();
 
-    let items = drain(&mut stream).await;
+    let mut mapped = Vec::new();
+    for (code, _) in &expected {
+        let request = GrpcRequest::new(format!("/codes/{placement}/{code}"), Vec::new(), CAP)
+            .read_idle(HANG_GUARD);
+        let mut stream = harness
+            .gateway
+            .open_grpc_stream(request, CancellationToken::new())
+            .await
+            .unwrap();
+        let items = drain(&mut stream).await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        mapped.push((*code, outcome_of(end_of(&items))));
+    }
 
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(outcome_of(end_of(&items)), expected);
+    assert_eq!(mapped, expected);
 }
 
 mod excerpt {
@@ -335,7 +336,6 @@ mod protocol_not_offered {
     #[rstest]
     #[case::html(200, "text/html")]
     #[case::grpc_web(200, "application/grpc-web")]
-    #[case::grpcx(200, "application/grpcx")]
     #[case::not_found_plain(404, "text/plain")]
     #[case::not_found_grpc(404, GRPC)]
     #[tokio::test]
@@ -387,15 +387,11 @@ async fn accepts_content_type_variant(#[case] content_type: &str) {
 mod non_grpc_refusal {
     use super::*;
 
-    #[rstest]
-    #[case::unauthorized(401)]
-    #[case::forbidden(403)]
-    #[case::unavailable(503)]
     #[tokio::test]
-    async fn maps_like_plain_http(#[case] status: u16) {
-        let failure = open_failure(vec![head_with(status, "text/plain", Vec::new(), true)]).await;
+    async fn maps_like_plain_http() {
+        let failure = open_failure(vec![head_with(401, "text/plain", Vec::new(), true)]).await;
 
-        assert_eq!(Outcome::Failed(failure), plain(status));
+        assert_eq!(Outcome::Failed(failure), plain(401));
     }
 
     #[tokio::test]

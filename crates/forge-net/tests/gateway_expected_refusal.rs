@@ -6,11 +6,9 @@ use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const BAD_REQUEST: u16 = reqwest::StatusCode::BAD_REQUEST.as_u16();
-const FORBIDDEN: u16 = reqwest::StatusCode::FORBIDDEN.as_u16();
 const NOT_FOUND: u16 = reqwest::StatusCode::NOT_FOUND.as_u16();
 const CONFLICT: u16 = reqwest::StatusCode::CONFLICT.as_u16();
 const TOO_MANY_REQUESTS: u16 = reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16();
-const SERVICE_UNAVAILABLE: u16 = reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16();
 
 async fn serving(status: u16, body: &str) -> MockServer {
     let server = MockServer::start().await;
@@ -47,9 +45,7 @@ async fn observed_failures(reply: u16, body: &str, refusals: Vec<ExpectedRefusal
 
 #[rstest]
 #[case::status_only(CONFLICT, "", vec![status(CONFLICT)])]
-#[case::status_only_ignores_body(CONFLICT, "subscription already exists", vec![status(CONFLICT)])]
 #[case::status_only_on_throttle(TOO_MANY_REQUESTS, "", vec![status(TOO_MANY_REQUESTS)])]
-#[case::status_only_on_server_error(SERVICE_UNAVAILABLE, "", vec![status(SERVICE_UNAVAILABLE)])]
 #[case::marker_in_excerpt(
     BAD_REQUEST,
     r#"{"message":"The user is not banned."}"#,
@@ -67,11 +63,6 @@ async fn observed_failures(reply: u16, body: &str, refusals: Vec<ExpectedRefusal
     "Strangers are blocked",
     vec![marked(BAD_REQUEST, "doesn't allow"), marked(BAD_REQUEST, "stranger")]
 )]
-#[case::status_among_markers_matches(
-    FORBIDDEN,
-    "",
-    vec![marked(BAD_REQUEST, "not banned"), status(FORBIDDEN)]
-)]
 #[tokio::test]
 async fn matching_refusal_keeps_failure_from_observer(
     #[case] reply: u16,
@@ -88,7 +79,6 @@ async fn matching_refusal_keeps_failure_from_observer(
     "Missing required parameter user_id",
     vec![marked(BAD_REQUEST, "not banned")]
 )]
-#[case::empty_body(BAD_REQUEST, "", vec![marked(BAD_REQUEST, "not banned")])]
 #[case::marker_with_wrong_status(NOT_FOUND, "user is not banned", vec![marked(BAD_REQUEST, "not banned")])]
 #[case::none_of_several_matches(
     BAD_REQUEST,

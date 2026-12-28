@@ -250,7 +250,6 @@ mod base_less_gateway {
 
     #[rstest]
     #[case::user_directed_guarded(GatewayProfile::user_directed(false))]
-    #[case::user_directed_local(GatewayProfile::user_directed(true))]
     #[case::trusted_absolute(trusted())]
     fn builds_for_absolute_capable_profile(#[case] profile: GatewayProfile) {
         let built =

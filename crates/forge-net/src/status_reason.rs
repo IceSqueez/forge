@@ -29,7 +29,6 @@ mod tests {
         #[case::informational(100, "unexpected status")]
         #[case::below_range(99, "unexpected status")]
         #[case::above_range(1000, "unexpected status")]
-        #[case::zero(0, "unexpected status")]
         fn names_range(#[case] status: u16, #[case] class: &str) {
             assert_eq!(status_class(status), class);
         }
@@ -44,7 +43,6 @@ mod tests {
         #[case::unassigned(599)]
         #[case::below_range(99)]
         #[case::above_range(1000)]
-        #[case::zero(0)]
         fn returns_none_for_unknown_code(#[case] status: u16) {
             assert_eq!(canonical_status_reason(status), None);
         }

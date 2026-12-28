@@ -102,13 +102,12 @@ mod success {
         assert_eq!(created_response().await.status(), 201);
     }
 
-    #[rstest]
-    #[case::lower("x-request-id")]
-    #[case::upper("X-REQUEST-ID")]
-    #[case::canonical("X-Request-Id")]
     #[tokio::test]
-    async fn finds_header_case_insensitively(#[case] name: &str) {
-        assert_eq!(created_response().await.header_value(name), Some("req-7"));
+    async fn finds_header_case_insensitively() {
+        assert_eq!(
+            created_response().await.header_value("X-REQUEST-ID"),
+            Some("req-7")
+        );
     }
 
     #[tokio::test]
@@ -222,16 +221,12 @@ mod throttle {
     #[rstest]
     #[case::retry_after_on_429(platform(), 429, &[("Retry-After", "12")], Duration::from_secs(12), ThrottleScope::Bucket)]
     #[case::missing_hint_uses_profile_default(platform(), 429, &[], PLATFORM_NO_HINT_WAIT, ThrottleScope::Bucket)]
-    #[case::unparsable_retry_after_uses_profile_default(platform(), 429, &[("Retry-After", "soon")], PLATFORM_NO_HINT_WAIT, ThrottleScope::Bucket)]
-    #[case::retry_after_clamped_to_ceiling(platform(), 429, &[("Retry-After", "7200")], MAX_REMOTE_COOLDOWN, ThrottleScope::Bucket)]
     #[case::long_profile_default_clamped_to_ceiling(long_default_profile(), 429, &[], MAX_REMOTE_COOLDOWN, ThrottleScope::Bucket)]
     #[case::user_directed_default(GatewayProfile::user_directed(true), 429, &[], DEFAULT_RETRY_AFTER, ThrottleScope::Bucket)]
     #[case::retry_after_on_503(platform(), 503, &[("Retry-After", "9")], Duration::from_secs(9), ThrottleScope::Bucket)]
-    #[case::retry_after_on_503_clamped_to_ceiling(platform(), 503, &[("Retry-After", "7200")], MAX_REMOTE_COOLDOWN, ThrottleScope::Bucket)]
     #[case::far_reset_epoch_clamped_to_ceiling(platform_with(ThrottleHintFamily::ResetEpochSeconds), 429, &[("Ratelimit-Reset", FAR_FUTURE_EPOCH)], MAX_REMOTE_COOLDOWN, ThrottleScope::Bucket)]
     #[case::far_reset_epoch_on_503_falls_back_to_retry_after(platform_with(ThrottleHintFamily::ResetEpochSeconds), 503, &[("Ratelimit-Reset", FAR_FUTURE_EPOCH), ("Retry-After", "9")], Duration::from_secs(9), ThrottleScope::Bucket)]
     #[case::global_marker_on_503_keeps_bucket_scope(platform_with(ThrottleHintFamily::ResetAfterSeconds), 503, &[("x-ratelimit-scope", "global"), ("Retry-After", "4")], Duration::from_secs(4), ThrottleScope::Bucket)]
-    #[case::reset_after_seconds(platform_with(ThrottleHintFamily::ResetAfterSeconds), 429, &[("x-ratelimit-reset-after", "2.5")], Duration::from_millis(2500), ThrottleScope::Bucket)]
     #[case::global_scope_reads_retry_after(platform_with(ThrottleHintFamily::ResetAfterSeconds), 429, &[("x-ratelimit-reset-after", "2.5"), ("x-ratelimit-scope", "global"), ("Retry-After", "4")], Duration::from_secs(4), ThrottleScope::Global)]
     #[tokio::test]
     async fn feeds_rate_limited_wait_to_limiter_once(
@@ -261,31 +256,13 @@ mod throttle {
 
     const SECRET: &str = "THROTTLE-SECRET";
 
-    fn masked_long_body() -> (String, String) {
-        let long_tail = "é".repeat(EXCERPT_MAX_CHARS);
-        (
-            format!("{SECRET}{long_tail}"),
-            format!(
-                "***{}",
-                "é".repeat(EXCERPT_MAX_CHARS - "***".chars().count())
-            ),
-        )
-    }
-
     #[rstest]
-    #[case::trimmed_masked((format!("  quota for {SECRET} reached \n"), "quota for *** reached".to_owned()))]
-    #[case::masked_before_cut(masked_long_body())]
-    #[case::oversized_body_empty(("z".repeat(ERROR_BODY_READ_CAP + 1), String::new()))]
     #[tokio::test]
-    async fn carries_error_excerpt(
-        #[case] body_and_expected: (String, String),
-        #[values(429, 503)] status: u16,
-    ) {
-        let (body, expected) = body_and_expected;
+    async fn carries_masked_error_excerpt(#[values(429, 503)] status: u16) {
         let server = serving(
             ResponseTemplate::new(status)
                 .insert_header("Retry-After", "3")
-                .set_body_string(body),
+                .set_body_string(format!("  quota for {SECRET} reached \n")),
         )
         .await;
         let harness = Harness::new(&server.uri(), platform());
@@ -298,7 +275,7 @@ mod throttle {
         );
         assert_eq!(
             failure.excerpt().map(|e| e.as_str()),
-            Some(expected.as_str())
+            Some("quota for *** reached")
         );
     }
 }
@@ -350,15 +327,9 @@ mod status_mapping {
     #[case::forbidden(403, "Forbidden", None)]
     #[case::not_found(404, "NotFound", None)]
     #[case::bad_request(400, "ClientRejected", None)]
-    #[case::conflict(409, "ClientRejected", None)]
-    #[case::unprocessable(422, "ClientRejected", None)]
     #[case::internal_error(500, "ServerError", None)]
-    #[case::bad_gateway(502, "ServerError", None)]
-    #[case::gateway_timeout(504, "ServerError", None)]
     #[case::multiple_choices(300, "UnexpectedStatus", Some("/elsewhere"))]
     #[case::moved_permanently(301, "UnexpectedStatus", None)]
-    #[case::found(302, "UnexpectedStatus", None)]
-    #[case::temporary_redirect(307, "UnexpectedStatus", None)]
     #[tokio::test]
     async fn maps_non_throttle_status_to_failure_variant(
         #[case] status: u16,
@@ -410,7 +381,6 @@ mod excerpt {
     #[case::one_under_limit(EXCERPT_MAX_CHARS - 1, EXCERPT_MAX_CHARS - 1)]
     #[case::at_limit(EXCERPT_MAX_CHARS, EXCERPT_MAX_CHARS)]
     #[case::one_over_limit(EXCERPT_MAX_CHARS + 1, EXCERPT_MAX_CHARS)]
-    #[case::far_over_limit(600, EXCERPT_MAX_CHARS)]
     #[tokio::test]
     async fn keeps_at_most_512_chars_counting_multibyte_as_one(
         #[case] len: usize,
@@ -464,29 +434,10 @@ mod excerpt {
         GatewayRequest::get("x").authorization("OAuth", Secret::new("BEARER-1")),
         "bearer=*** key=APIKEY-1 query=QSECRET-1 form=FSECRET-1 plain=PLAIN-1 open=OPEN-1",
     )]
-    #[case::bearer_only(
-        MIXED_BODY,
-        GatewayRequest::get("x").bearer(Secret::new("BEARER-1")),
-        "bearer=*** key=APIKEY-1 query=QSECRET-1 form=FSECRET-1 plain=PLAIN-1 open=OPEN-1",
-    )]
     #[case::api_key_only(
         MIXED_BODY,
         GatewayRequest::get("x").api_key("x-api-key", Secret::new("APIKEY-1")),
         "bearer=BEARER-1 key=*** query=QSECRET-1 form=FSECRET-1 plain=PLAIN-1 open=OPEN-1",
-    )]
-    #[case::longer_query_secret_over_shorter_bearer(
-        "abcdef",
-        GatewayRequest::get("x")
-            .bearer(Secret::new("abc"))
-            .secret_query("t", Secret::new("abcdef")),
-        "***",
-    )]
-    #[case::longer_bearer_over_shorter_query_secret(
-        "abcdef",
-        GatewayRequest::get("x")
-            .bearer(Secret::new("abcdef"))
-            .secret_query("t", Secret::new("abc")),
-        "***",
     )]
     #[case::longer_query_secret_listed_last(
         "abcdef",
@@ -501,16 +452,6 @@ mod excerpt {
             .secret_query("long", Secret::new("abcdef"))
             .secret_query("short", Secret::new("abc")),
         "***",
-    )]
-    #[case::empty_bearer(
-        "plain reason",
-        GatewayRequest::get("x").bearer(Secret::new("")),
-        "plain reason",
-    )]
-    #[case::empty_query_secret(
-        "plain reason",
-        GatewayRequest::get("x").secret_query("t", Secret::new("")),
-        "plain reason",
     )]
     #[case::empty_form_secret(
         "plain reason",

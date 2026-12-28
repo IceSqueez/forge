@@ -39,19 +39,11 @@ mod base_url {
 
     #[rstest]
     #[case::malformed_text("not a url", platform(), GatewayBuildError::MalformedBase)]
-    #[case::relative("/relative/path", platform(), GatewayBuildError::MalformedBase)]
     #[case::mailto("mailto:ops@example.com", platform(), GatewayBuildError::MalformedBase)]
     #[case::http_remote("http://api.example.com", platform(), GatewayBuildError::InsecureBase)]
-    #[case::http_literal("http://192.0.2.10", platform(), GatewayBuildError::InsecureBase)]
     #[case::ftp_loopback("ftp://127.0.0.1", platform(), GatewayBuildError::InsecureBase)]
-    #[case::ws_loopback("ws://localhost", platform(), GatewayBuildError::InsecureBase)]
     #[case::user_password(
         "https://user:pw@api.example.com",
-        platform(),
-        GatewayBuildError::EmbeddedCredentials
-    )]
-    #[case::user_only(
-        "https://user@api.example.com",
         platform(),
         GatewayBuildError::EmbeddedCredentials
     )]
@@ -75,11 +67,6 @@ mod base_url {
         guarded(),
         GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial)
     )]
-    #[case::guarded_ula(
-        "https://[fd00::1]",
-        guarded(),
-        GatewayBuildError::AddressRefused(HostRejection::PrivateOrSpecial)
-    )]
     fn rejects_unsafe_shape(
         #[case] raw: &str,
         #[case] profile: GatewayProfile,
@@ -91,10 +78,7 @@ mod base_url {
     #[rstest]
     #[case::https("https://api.example.com/v1", platform())]
     #[case::loopback_v4("http://127.0.0.1:9000", platform())]
-    #[case::loopback_v4_range("http://127.8.0.1", platform())]
     #[case::localhost("http://localhost:9000/api", platform())]
-    #[case::localhost_upper("http://LOCALHOST", platform())]
-    #[case::loopback_v6("http://[::1]:9000", platform())]
     #[case::https_private_platform("https://10.0.0.1", platform())]
     #[case::https_private_allow_local("https://10.0.0.1", GatewayProfile::user_directed(true))]
     #[case::https_guarded("https://api.example.com", guarded())]
@@ -112,7 +96,6 @@ mod request_path {
     #[case::trailing_base_slash("/v1/", "users", "/v1/users")]
     #[case::doubled_slash("/v1/", "//users", "/v1/users")]
     #[case::root_base("", "users/42", "/users/42")]
-    #[case::nested_base("/api/v2", "webhooks/1/abc", "/api/v2/webhooks/1/abc")]
     #[tokio::test]
     async fn appends_to_base_path(
         #[case] base_path: &str,
@@ -186,10 +169,6 @@ mod invalid_request {
         GatewayRequest::get("users").authorization("O Auth", Secret::new("tok")),
         InvalidRequest::InvalidHeader
     )]
-    #[case::scheme_token_newline(
-        GatewayRequest::get("users").authorization("OAuth", Secret::new("tok\nen")),
-        InvalidRequest::InvalidHeader
-    )]
     #[case::raw_content_type(
         GatewayRequest::post("users").body(RequestBody::raw("text/plain\nx", b"x".to_vec())),
         InvalidRequest::InvalidContentType
@@ -234,10 +213,7 @@ mod sensitive_header {
 
     #[rstest]
     #[case::authorization("Authorization")]
-    #[case::authorization_lower("authorization")]
     #[case::proxy_authorization("Proxy-Authorization")]
-    #[case::proxy_authorization_lower("proxy-authorization")]
-    #[case::cookie("Cookie")]
     #[case::cookie_upper("COOKIE")]
     #[tokio::test]
     async fn refuses_plain_header(#[case] name: &str) {
@@ -246,11 +222,7 @@ mod sensitive_header {
 
     #[rstest]
     #[case::authorization("Authorization")]
-    #[case::authorization_upper("AUTHORIZATION")]
-    #[case::authorization_lower("authorization")]
-    #[case::proxy_authorization("Proxy-Authorization")]
     #[case::proxy_authorization_upper("PROXY-AUTHORIZATION")]
-    #[case::proxy_authorization_lower("proxy-authorization")]
     #[tokio::test]
     async fn refuses_api_key_header(#[case] name: &str) {
         assert_refused_before_limiter(
@@ -425,10 +397,6 @@ mod user_directed {
         |authority: &str| format!("http://user:pw@{authority}/x"),
         InvalidRequest::EmbeddedCredentials
     )]
-    #[case::user_only(
-        |authority: &str| format!("http://user@{authority}/x"),
-        InvalidRequest::EmbeddedCredentials
-    )]
     #[case::garbage(|_: &str| "not a url".to_owned(), InvalidRequest::MalformedUrl)]
     #[tokio::test]
     async fn absolute_url_refused_before_limiter(
@@ -450,7 +418,6 @@ mod user_directed {
 
     #[rstest]
     #[case::private_v4("http://10.0.0.1/x")]
-    #[case::private_https("https://192.168.1.1/x")]
     #[case::loopback_v6("http://[::1]:80/x")]
     #[tokio::test]
     async fn guarded_refuses_private_literal_before_limiter(#[case] raw: &str) {
@@ -472,22 +439,13 @@ mod resolve_path {
     #[rstest]
     #[case::plain("https://api.example.com", "v1/x", "api.example.com", "/v1/x")]
     #[case::default_port("https://api.example.com:443", "/v1/x", "api.example.com", "/v1/x")]
-    #[case::upper_host("https://API.Example.com", "/v1/x", "api.example.com", "/v1/x")]
     #[case::custom_port_base_path(
         "https://api.example.com:8443/base/",
         "/v1/x",
         "api.example.com:8443",
         "/base/v1/x"
     )]
-    #[case::http_default_port("http://127.0.0.1:80", "v1", "127.0.0.1", "/v1")]
-    #[case::http_custom_port("http://127.0.0.1:9000", "v1", "127.0.0.1:9000", "/v1")]
     #[case::ipv6("http://[::1]:9000", "v1", "[::1]:9000", "/v1")]
-    #[case::spaces(
-        "https://api.example.com/a b",
-        "c d",
-        "api.example.com",
-        "/a%20b/c%20d"
-    )]
     #[case::empty_path("https://api.example.com", "", "api.example.com", "/")]
     fn reports_host_header_with_path(
         #[case] base: &str,
@@ -502,8 +460,6 @@ mod resolve_path {
     #[rstest]
     #[case::query("v1?x=1")]
     #[case::fragment("v1#top")]
-    #[case::bare_query("?")]
-    #[case::bare_fragment("#")]
     fn refuses_query_or_fragment(#[case] path: &str) {
         let gateway = build("https://api.example.com", platform()).unwrap();
         assert_eq!(

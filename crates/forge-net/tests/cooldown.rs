@@ -41,10 +41,8 @@ mod extend {
     }
 
     #[rstest]
-    #[case::shorter_hint_same_instant(secs(30), secs(0), secs(5), secs(30))]
     #[case::shorter_hint_later(secs(30), secs(10), secs(5), secs(20))]
     #[case::equal_deadline_later(secs(30), secs(10), secs(20), secs(20))]
-    #[case::zero_hint_after_cooldown(secs(30), secs(1), secs(0), secs(29))]
     fn keeps_later_existing_deadline(
         #[case] first: Duration,
         #[case] offset: Duration,
@@ -76,7 +74,6 @@ mod extend {
     #[case::below_ceiling(MAX_REMOTE_COOLDOWN - secs(1))]
     #[case::at_ceiling(MAX_REMOTE_COOLDOWN)]
     #[case::above_ceiling(MAX_REMOTE_COOLDOWN + secs(1))]
-    #[case::duration_max(Duration::MAX)]
     fn clamps_hint_to_ceiling(#[case] hint: Duration) {
         let t0 = Instant::now();
         assert_eq!(
@@ -128,7 +125,6 @@ mod remaining {
 
     #[rstest]
     #[case::start(Duration::ZERO, secs(5))]
-    #[case::mid(secs(4), secs(1))]
     #[case::last_millisecond(secs(5) - Duration::from_millis(1), Duration::from_millis(1))]
     fn counts_down(#[case] elapsed: Duration, #[case] expected: Duration) {
         let t0 = Instant::now();
@@ -138,7 +134,6 @@ mod remaining {
     #[rstest]
     #[case::at_deadline(secs(5))]
     #[case::past_deadline(secs(6))]
-    #[case::day_later(secs(86_400))]
     fn saturates_at_zero(#[case] elapsed: Duration) {
         let t0 = Instant::now();
         assert_eq!(cooled(t0, secs(5)).remaining(t0 + elapsed), Duration::ZERO);

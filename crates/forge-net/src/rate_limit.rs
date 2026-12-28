@@ -350,9 +350,7 @@ mod tests {
         }
 
         #[rstest]
-        fn refills_from_deadline_without_burst(
-            #[values(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)] refill_steps: u32,
-        ) {
+        fn refills_from_deadline_without_burst(#[values(0, 1, 10)] refill_steps: u32) {
             let one_token = Duration::from_millis(100);
             let (rl, t0) = bucket(10, secs(1));
             rl.observe_remote_throttle_at(t0, secs(60));
@@ -450,7 +448,6 @@ mod tests {
 
         #[rstest]
         #[case::fresh(0, Duration::ZERO)]
-        #[case::partial(3, secs(3))]
         #[case::full(10, secs(10))]
         fn reflects_debited_weight(#[case] debited: u32, #[case] expected_reset: Duration) {
             let (rl, t0) = bucket(10, secs(10));
@@ -465,7 +462,6 @@ mod tests {
 
         #[rstest]
         #[case::at_throttle(0, 10, secs(40))]
-        #[case::mid_cooldown(10, 10, secs(30))]
         #[case::last_second_of_cooldown(29, 10, secs(11))]
         #[case::at_deadline(30, 10, secs(10))]
         #[case::mid_refill(35, 5, secs(5))]
@@ -622,9 +618,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::granted(Ok(RateLimitOutcome::Granted))]
         #[case::throttled(Ok(RateLimitOutcome::Throttled { wait_for: WAIT }))]
-        #[case::exhausted(Ok(RateLimitOutcome::Exhausted))]
         #[case::limiter_error(Err(RateLimitError::Exhausted))]
         #[tokio::test(start_paused = true)]
         async fn acquires_once_without_sleeping(

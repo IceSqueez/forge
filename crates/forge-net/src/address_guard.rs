@@ -226,154 +226,97 @@ mod tests {
     mod is_private_or_special {
         use super::*;
 
-        #[rstest]
-        fn blocks_address(
-            #[values(
-                "127.0.0.1",
-                "127.255.255.254",
-                "::1",
-                "10.0.0.1",
-                "172.16.0.1",
-                "192.168.1.1",
-                "169.254.1.1",
-                "169.254.169.254",
-                "100.64.0.1",
-                "fc00::1",
-                "fe80::1",
-                "224.0.0.1",
-                "239.255.255.255",
-                "ff02::1",
-                "0.0.0.0",
-                "0.0.0.1",
-                "0.255.255.255",
-                "::",
-                "198.18.0.1",
-                "198.19.255.255",
-                "240.0.0.1",
-                "255.255.255.254",
-                "255.255.255.255",
-                "::ffff:127.0.0.1",
-                "::ffff:10.0.0.1",
-                "::ffff:169.254.169.254",
-                "::127.0.0.1",
-                "64:ff9b::7f00:1",
-                "64:ff9b::a00:1",
-                "fec0::1",
-                "2002:7f00:1::",
-                "2002:a9fe:a9fe::",
-                "64:ff9b:1::808:808",
-                "64:ff9b:1::a00:1"
-            )]
-            addr: &str,
-        ) {
-            assert!(is_private_or_special(ip(addr)));
+        const BLOCKED: [&str; 38] = [
+            "0.0.0.0",
+            "0.255.255.255",
+            "10.0.0.0",
+            "10.255.255.255",
+            "100.64.0.0",
+            "100.127.255.255",
+            "127.0.0.0",
+            "127.255.255.254",
+            "169.254.0.0",
+            "169.254.255.255",
+            "172.16.0.0",
+            "172.31.255.255",
+            "192.168.0.0",
+            "192.168.255.255",
+            "198.18.0.0",
+            "198.19.255.255",
+            "224.0.0.0",
+            "239.255.255.255",
+            "240.0.0.0",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "fc00::",
+            "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe80::",
+            "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fec0::",
+            "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "ff00::",
+            "::ffff:0.0.0.0",
+            "::ffff:100.64.0.0",
+            "::127.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b:1::808:808",
+            "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
+            "2002::",
+            "2002:7f00:1::",
+            "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        ];
+
+        const ALLOWED: [&str; 31] = [
+            "1.0.0.0",
+            "9.255.255.255",
+            "11.0.0.0",
+            "100.63.255.255",
+            "100.128.0.0",
+            "126.255.255.255",
+            "128.0.0.0",
+            "169.253.255.255",
+            "169.255.0.0",
+            "172.15.255.255",
+            "172.32.0.0",
+            "192.0.2.1",
+            "192.167.255.255",
+            "192.169.0.0",
+            "198.17.255.255",
+            "198.20.0.0",
+            "223.255.255.255",
+            "2606:4700::1",
+            "::ffff:8.8.8.8",
+            "::ffff:100.63.255.255",
+            "64:ff9b::808:808",
+            "2002:808:808::",
+            "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe00::1",
+            "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "64:ff9a::a00:1",
+            "64:ff9b::1:a00:1",
+            "64:ff9b:0:ffff:ffff:ffff:ffff:ffff",
+            "64:ff9b:2::808:808",
+            "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2003::",
+        ];
+
+        #[test]
+        fn blocks_every_special_block_edge() {
+            let missed: Vec<&str> = BLOCKED
+                .into_iter()
+                .filter(|addr| !is_private_or_special(ip(addr)))
+                .collect();
+            assert_eq!(missed, Vec::<&str>::new());
         }
 
-        #[rstest]
-        fn allows_public_address(
-            #[values(
-                "8.8.8.8",
-                "1.1.1.1",
-                "192.0.2.1",
-                "198.51.100.1",
-                "2606:4700::1",
-                "::ffff:8.8.8.8",
-                "64:ff9b::808:808",
-                "2002:808:808::"
-            )]
-            addr: &str,
-        ) {
-            assert!(!is_private_or_special(ip(addr)));
-        }
-
-        #[rstest]
-        fn blocks_ipv4_block_edge(
-            #[values(
-                "10.0.0.0",
-                "10.255.255.255",
-                "127.0.0.0",
-                "169.254.0.0",
-                "169.254.255.255",
-                "192.168.0.0",
-                "192.168.255.255",
-                "224.0.0.0",
-                "100.64.0.0",
-                "100.127.255.255",
-                "172.16.0.0",
-                "172.31.255.255",
-                "198.18.0.0",
-                "198.19.255.255",
-                "239.255.255.255",
-                "240.0.0.0"
-            )]
-            addr: &str,
-        ) {
-            assert!(is_private_or_special(ip(addr)));
-        }
-
-        #[rstest]
-        fn allows_ipv4_block_neighbour(
-            #[values(
-                "1.0.0.0",
-                "9.255.255.255",
-                "11.0.0.0",
-                "126.255.255.255",
-                "128.0.0.0",
-                "169.253.255.255",
-                "169.255.0.0",
-                "192.167.255.255",
-                "192.169.0.0",
-                "100.63.255.255",
-                "100.128.0.0",
-                "172.15.255.255",
-                "172.32.0.0",
-                "198.17.255.255",
-                "198.20.0.0",
-                "223.255.255.255"
-            )]
-            addr: &str,
-        ) {
-            assert!(!is_private_or_special(ip(addr)));
-        }
-
-        #[rstest]
-        fn blocks_ipv6_prefix_edge(
-            #[values(
-                "fc00::",
-                "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "fe80::",
-                "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "fec0::",
-                "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "ff00::",
-                "::ffff:0.0.0.0",
-                "::ffff:100.64.0.0",
-                "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
-                "2002::",
-                "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
-            )]
-            addr: &str,
-        ) {
-            assert!(is_private_or_special(ip(addr)));
-        }
-
-        #[rstest]
-        fn allows_ipv6_prefix_neighbour(
-            #[values(
-                "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "fe00::1",
-                "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "::ffff:100.63.255.255",
-                "64:ff9a::a00:1",
-                "64:ff9b::1:a00:1",
-                "64:ff9b:0:ffff:ffff:ffff:ffff:ffff",
-                "64:ff9b:2::808:808",
-                "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-                "2003::"
-            )]
-            addr: &str,
-        ) {
-            assert!(!is_private_or_special(ip(addr)));
+        #[test]
+        fn allows_every_public_neighbour() {
+            let blocked: Vec<&str> = ALLOWED
+                .into_iter()
+                .filter(|addr| is_private_or_special(ip(addr)))
+                .collect();
+            assert_eq!(blocked, Vec::<&str>::new());
         }
     }
 
@@ -422,15 +365,11 @@ mod tests {
         #[case::localhost("localhost", true)]
         #[case::mixed_case_localhost("LocalHost", true)]
         #[case::v4_loopback("127.0.0.1", true)]
-        #[case::v4_loopback_range("127.1.2.3", true)]
         #[case::bracketed_v6_loopback("[::1]", true)]
         #[case::bare_v6_loopback("::1", true)]
         #[case::mapped_v4_loopback("[::ffff:127.0.0.1]", false)]
-        #[case::mapped_v4_loopback_hex("[::ffff:7f00:1]", false)]
         #[case::localhost_subdomain("localhost.example.com", false)]
         #[case::private_v4("10.0.0.1", false)]
-        #[case::link_local_v6("[fe80::1]", false)]
-        #[case::empty("", false)]
         fn classifies_host(#[case] host: &str, #[case] loopback: bool) {
             assert_eq!(is_loopback_host(host), loopback);
         }

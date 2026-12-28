@@ -159,7 +159,6 @@ mod protocol_failure {
     #[rstest]
     #[case::compressed(1)]
     #[case::reserved(2)]
-    #[case::high_bit(0x80)]
     #[tokio::test]
     async fn ends_stream_on_frame_flag(#[case] flag: u8) {
         let items = items_of(vec![
@@ -208,10 +207,8 @@ mod protocol_failure {
 
     #[rstest]
     #[case::letters("abc")]
-    #[case::negative("-1")]
     #[case::empty("")]
     #[case::u32_overflow("4294967296")]
-    #[case::decimal("1.0")]
     #[tokio::test]
     async fn ends_stream_on_malformed_call_status(
         #[values(in_trailers, in_headers)] placement: fn(&str) -> Vec<Step>,

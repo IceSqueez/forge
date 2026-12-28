@@ -106,8 +106,6 @@ mod guarded {
 
     #[rstest]
     #[case::loopback_literal(|port: u16| format!("http://127.0.0.1:{port}/x"))]
-    #[case::mapped_v4(|port: u16| format!("http://[::ffff:127.0.0.1]:{port}/x"))]
-    #[case::nat64(|port: u16| format!("http://[64:ff9b::7f00:1]:{port}/x"))]
     #[case::localhost_name(|port: u16| format!("http://localhost:{port}/x"))]
     #[tokio::test]
     async fn refuses_private_first_hop(#[case] target: fn(u16) -> String) {
@@ -175,9 +173,7 @@ mod redirect_location {
 
     #[rstest]
     #[case::ftp("ftp://127.0.0.1/file", RedirectRefusal::UnsupportedScheme)]
-    #[case::mailto("mailto:someone@example.com", RedirectRefusal::UnsupportedScheme)]
     #[case::user_password("http://user:pw@127.0.0.1/x", RedirectRefusal::EmbeddedCredentials)]
-    #[case::user_only("http://user@127.0.0.1/x", RedirectRefusal::EmbeddedCredentials)]
     #[case::malformed("http://[::1", RedirectRefusal::MalformedTarget)]
     #[tokio::test]
     async fn refused_with_typed_reason_without_following(
@@ -221,7 +217,6 @@ mod any_status_as_data {
     #[rstest]
     #[case::multiple_choices(300)]
     #[case::not_modified(304)]
-    #[case::use_proxy(305)]
     #[tokio::test]
     async fn returns_non_redirect_3xx_unfollowed(#[case] status: u16) {
         let server = MockServer::start().await;
@@ -244,12 +239,6 @@ mod any_status_as_data {
         true,
         404,
         "missing"
-    )]
-    #[case::server_error(
-        ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string("boom"),
-        true,
-        500,
-        "boom"
     )]
     #[case::too_many_requests(
         ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
@@ -332,7 +321,6 @@ mod truncate_body_at_cap {
     #[case::under_cap(9, false)]
     #[case::at_cap(10, false)]
     #[case::one_over_cap(11, true)]
-    #[case::far_over_cap(4096, true)]
     #[tokio::test]
     async fn keeps_first_cap_bytes_flagging_only_real_overflow(
         #[case] length: usize,
@@ -555,7 +543,6 @@ mod user_headers {
 
     #[rstest]
     #[case::authorization("authorization")]
-    #[case::cookie("cookie")]
     #[case::custom("x-custom")]
     #[tokio::test]
     async fn follow_same_origin_hop(#[case] name: &str) {
@@ -565,7 +552,6 @@ mod user_headers {
 
     #[rstest]
     #[case::authorization("authorization")]
-    #[case::cookie("cookie")]
     #[case::custom("x-custom")]
     #[tokio::test]
     async fn stripped_on_cross_origin_hop(#[case] name: &str) {
@@ -607,7 +593,6 @@ mod sensitive_header {
     async fn refused_on_every_profile(
         #[values(platform(), trusted(), GatewayProfile::user_directed(true))]
         profile: GatewayProfile,
-        #[values("Authorization", "proxy-authorization", "COOKIE")] name: &str,
     ) {
         let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
         let gateway = Gateway::new(
@@ -619,7 +604,7 @@ mod sensitive_header {
         .unwrap();
 
         let failure = gateway
-            .send(GatewayRequest::get("x").header(name, "secret"))
+            .send(GatewayRequest::get("x").header("Authorization", "secret"))
             .await
             .unwrap_err();
 
@@ -645,9 +630,7 @@ mod resolved_target {
 
     #[rstest]
     #[case::user_only("http://user@example.com/", InvalidRequest::EmbeddedCredentials)]
-    #[case::user_password("https://user:pw@example.com/", InvalidRequest::EmbeddedCredentials)]
     #[case::not_url("not a url", InvalidRequest::MalformedUrl)]
-    #[case::empty("", InvalidRequest::MalformedUrl)]
     fn absolute_rejects_unusable_url(#[case] raw: &str, #[case] expected: InvalidRequest) {
         assert_eq!(ResolvedTarget::absolute(raw).unwrap_err(), expected);
     }

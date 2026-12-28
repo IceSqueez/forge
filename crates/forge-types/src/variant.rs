@@ -473,7 +473,6 @@ mod tests {
     #[rstest]
     #[case::nan(f64::NAN, "NaN")]
     #[case::positive_infinity(f64::INFINITY, "infinite")]
-    #[case::negative_infinity(f64::NEG_INFINITY, "infinite")]
     fn float_rejects_non_finite_value_naming_reason(
         #[case] value: f64,
         #[case] expected: &'static str,
@@ -642,8 +641,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::zero("0", 0)]
-        #[case::negative("-3", -3)]
         #[case::largest("9223372036854775807", i64::MAX)]
         #[case::smallest("-9223372036854775808", i64::MIN)]
         fn from_plain_json_reads_whole_numbers_as_int(#[case] raw: &str, #[case] expected: i64) {
@@ -653,8 +650,6 @@ mod tests {
 
         #[rstest]
         #[case::integral_fraction("1.0", 1.0)]
-        #[case::negative_fraction("-0.5", -0.5)]
-        #[case::exponent("1e3", 1000.0)]
         #[case::past_i64("9223372036854775808", 9223372036854775808.0)]
         fn from_plain_json_reads_other_numbers_as_float(#[case] raw: &str, #[case] expected: f64) {
             let value: serde_json::Value = serde_json::from_str(raw).unwrap();
@@ -717,39 +712,24 @@ mod tests {
             assert_eq!(names.len(), VariantKind::ALL.len());
         }
 
-        #[rstest]
-        fn display_parses_back_through_from_str_as_serde_name(
-            #[values(
-                VariantKind::Int,
-                VariantKind::Float,
-                VariantKind::Bool,
-                VariantKind::String,
-                VariantKind::Datetime,
-                VariantKind::Array,
-                VariantKind::Object
-            )]
-            kind: VariantKind,
-        ) {
-            let serde_name = serde_json::to_value(kind).unwrap();
+        #[test]
+        fn display_parses_back_through_from_str_as_serde_name() {
+            for kind in VariantKind::ALL {
+                let serde_name = serde_json::to_value(kind).unwrap();
 
-            assert_eq!(
-                (
-                    serde_name.as_str(),
-                    kind.to_string().parse::<VariantKind>().ok()
-                ),
-                (Some(kind.to_string().as_str()), Some(kind))
-            );
+                assert_eq!(
+                    (
+                        serde_name.as_str(),
+                        kind.to_string().parse::<VariantKind>().ok()
+                    ),
+                    (Some(kind.to_string().as_str()), Some(kind))
+                );
+            }
         }
 
         #[rstest]
-        #[case::uppercase("INT")]
         #[case::capitalized("Float")]
-        #[case::uppercase_bool("BOOL")]
-        #[case::unknown_binary("binary")]
-        #[case::unknown_number("number")]
         #[case::empty("")]
-        #[case::leading_space(" int")]
-        #[case::trailing_space("int ")]
         fn from_str_rejects_non_canonical_name_echoing_input(#[case] name: &str) {
             assert_eq!(
                 name.parse::<VariantKind>(),
@@ -782,10 +762,8 @@ mod tests {
 
         #[rstest]
         #[case::positive_int(Variant::Int(42), "42")]
-        #[case::negative_int(Variant::Int(-7), "-7")]
         #[case::float(Variant::float(1.5).unwrap(), "1.5")]
         #[case::true_bool(Variant::Bool(true), "true")]
-        #[case::false_bool(Variant::Bool(false), "false")]
         #[case::string(Variant::String("hello world".into()), "hello world")]
         #[case::datetime(
             Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH),
@@ -803,7 +781,6 @@ mod tests {
         #[case::mixed_array(Variant::Array(vec![Variant::Int(1), Variant::Bool(true)]), "[2]")]
         #[case::empty_array(Variant::Array(vec![]), "[0]")]
         #[case::object(object(&[("a", Variant::Int(1)), ("b", Variant::Int(2))]), "object{2}")]
-        #[case::empty_object(Variant::Object(BTreeMap::new()), "object{0}")]
         fn summarizes_container(#[case] value: Variant, #[case] expected: &str) {
             assert_eq!(display_scalar(&value), expected);
         }

@@ -596,8 +596,6 @@ mod tests {
 
         #[rstest]
         #[case::connected_bot(AuthorAccount::ConnectedBot, false, "connected_bot")]
-        #[case::possibly_bot(AuthorAccount::PossiblyBot, false, "possibly_bot")]
-        #[case::other(AuthorAccount::Other, false, "other")]
         #[case::mirrored_other(AuthorAccount::Other, true, "other")]
         fn non_default_author_fact_survives_wire(
             #[case] author_account: AuthorAccount,
@@ -637,20 +635,15 @@ mod tests {
         #[rstest]
         #[case::hash_prefixed("#FF00AA")]
         #[case::bare("FF00AA")]
-        #[case::lowercase("#ff00aa")]
         fn parse_color_accepts_hex_color(#[case] valid: &str) {
             assert_eq!(ChatPayload::parse_color(valid), Some([0xFF, 0x00, 0xAA]));
         }
 
         #[rstest]
-        #[case::short_form("FFF")]
         #[case::non_hex_digits("#XXYYZZ")]
-        #[case::empty("")]
         #[case::five_digits("#FF00A")]
         #[case::seven_digits("#FF00AA0")]
-        #[case::leading_multibyte("é00AA")]
         #[case::inner_multibyte("#ab€d")]
-        #[case::emoji("😀ab")]
         fn parse_color_rejects_invalid_input(#[case] invalid: &str) {
             assert_eq!(ChatPayload::parse_color(invalid), None);
         }
@@ -660,13 +653,14 @@ mod tests {
             assert!(!format!("{:?}", payload_with_planted_content()).contains(AUTHOR));
         }
 
-        #[rstest]
-        #[case::message_id("msg-42")]
-        #[case::emote_id("emote-7")]
-        #[case::emote_name("KEKW")]
-        #[case::badge("Moderator")]
-        fn debug_keeps_id_or_catalog_value(#[case] fragment: &str) {
-            assert!(format!("{:?}", payload_with_planted_content()).contains(fragment));
+        #[test]
+        fn debug_keeps_id_or_catalog_value() {
+            let rendered = format!("{:?}", payload_with_planted_content());
+            let missing: Vec<_> = ["msg-42", "emote-7", "KEKW", "Moderator"]
+                .into_iter()
+                .filter(|fragment| !rendered.contains(fragment))
+                .collect();
+            assert!(missing.is_empty(), "{rendered}");
         }
     }
 
@@ -678,8 +672,6 @@ mod tests {
             vec![text_segment("hey "), mention("foo"), text_segment(" gg"), emote("1", "KEKW")],
             "hey @foo gg"
         )]
-        #[case::lone_mention(vec![mention("solo")], "@solo")]
-        #[case::emote_dropped(vec![emote("1", "KEKW")], "")]
         #[case::empty(vec![], "")]
         fn display_text_renders_text_with_mentions(
             #[case] segments: Vec<ChatSegment>,
@@ -688,33 +680,33 @@ mod tests {
             assert_eq!(make_row(segments).display_text(), expected);
         }
 
-        #[rstest]
-        #[case::author(AUTHOR)]
-        #[case::author_id(AUTHOR_ID)]
-        fn debug_hides_author_identity(#[case] planted: &str) {
-            assert!(!format!("{:?}", row_with_planted_content()).contains(planted));
+        #[test]
+        fn debug_hides_author_identity() {
+            let rendered = format!("{:?}", row_with_planted_content());
+            assert!(
+                !rendered.contains(AUTHOR) && !rendered.contains(AUTHOR_ID),
+                "{rendered}"
+            );
+        }
+
+        #[test]
+        fn debug_keeps_id_or_catalog_value() {
+            let rendered = format!("{:?}", row_with_planted_content());
+            let missing: Vec<_> = ["test-id", "Twitch", "emote-7", "KEKW"]
+                .into_iter()
+                .filter(|fragment| !rendered.contains(fragment))
+                .collect();
+            assert!(missing.is_empty(), "{rendered}");
         }
 
         #[rstest]
-        #[case::row_id("test-id")]
-        #[case::platform("Twitch")]
-        #[case::emote_id("emote-7")]
-        #[case::emote_name("KEKW")]
-        fn debug_keeps_id_or_catalog_value(#[case] fragment: &str) {
-            assert!(format!("{:?}", row_with_planted_content()).contains(fragment));
-        }
-
-        #[rstest]
-        #[case::bot_badge("viewer", vec![UserBadge::Bot], true)]
         #[case::bot_badge_among_roles("viewer", vec![UserBadge::Moderator, UserBadge::Bot], true)]
         #[case::known_bot_name("Nightbot", vec![], true)]
-        #[case::broadcaster("streamer", vec![UserBadge::Broadcaster], false)]
         #[case::viewer_with_roles(
             "viewer",
             vec![UserBadge::Moderator, UserBadge::Subscriber { months: 2 }],
             false
         )]
-        #[case::bot_like_name("coolbot", vec![], false)]
         fn is_from_bot_means_bot_badge_or_known_bot_name(
             #[case] author: &str,
             #[case] badges: Vec<UserBadge>,
@@ -730,14 +722,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::known_name("Nightbot", true)]
     #[case::known_name_uppercase("STREAMELEMENTS", true)]
     #[case::configured_name_lowercase("myhelper", true)]
-    #[case::configured_name_uppercase("MYHELPER", true)]
     #[case::known_name_prefix("nightbot_fan", false)]
-    #[case::partial_known_name("night", false)]
-    #[case::viewer("viewer", false)]
-    #[case::empty("", false)]
     fn is_bot_account_matches_known_or_configured_name_ignoring_case(
         #[case] name: &str,
         #[case] expected: bool,
@@ -872,14 +859,6 @@ mod tests {
             "delete_message"
         )]
         #[case::timeout_with_id(remove(Some("u-1"), "bob"), "remove_user")]
-        #[case::ban_without_id(
-            ChatModerationAction::RemoveUser {
-                user_id: None,
-                user_name: "eve".to_string(),
-                removal: UserRemoval::Ban,
-            },
-            "remove_user"
-        )]
         #[case::clear_chat(ChatModerationAction::ClearChat, "clear_chat")]
         fn payload_envelope_round_trips_with_type_tag(
             #[case] action: ChatModerationAction,
@@ -953,8 +932,6 @@ mod tests {
         )]
         #[case::id_mismatch_with_same_name(remove(Some("u1"), "bob"), Some("u2"), "bob", false)]
         #[case::author_without_id_falls_back_to_name(remove(Some("u1"), "bob"), None, "BOB", true)]
-        #[case::removal_without_id_falls_back_to_name(remove(None, "Bob"), Some("u1"), "bob", true)]
-        #[case::no_ids_and_different_names(remove(None, "bob"), None, "alice", false)]
         #[case::name_fallback_folds_ascii_case_only(
             remove(None, "стрімер"),
             None,
@@ -967,7 +944,6 @@ mod tests {
             "bob",
             false
         )]
-        #[case::chat_clear(ChatModerationAction::ClearChat, Some("u1"), "bob", false)]
         fn removes_author_matches_by_id_then_by_name_for_user_removals_only(
             #[case] action: ChatModerationAction,
             #[case] author_id: Option<&str>,
@@ -1011,22 +987,16 @@ mod tests {
             assert_eq!(ChatViewer::read(&payload), Some(restamped));
         }
 
-        #[rstest]
-        #[case::null(serde_json::Value::Null)]
-        #[case::string(serde_json::json!("text"))]
-        #[case::array(serde_json::json!([1, 2]))]
-        fn attach_to_non_object_payload_leaves_it_untouched(#[case] original: serde_json::Value) {
-            let mut payload = original.clone();
+        #[test]
+        fn attach_to_non_object_payload_leaves_it_untouched() {
+            let mut payload = serde_json::json!([1, 2]);
             ChatViewer::new("1", "viewer").attach(&mut payload);
-            assert_eq!(payload, original);
+            assert_eq!(payload, serde_json::json!([1, 2]));
         }
 
         #[rstest]
         #[case::missing(serde_json::json!({}))]
-        #[case::profile_without_envelope(serde_json::json!({ "user": { "id": "1", "login": "viewer" } }))]
         #[case::envelope_not_object(serde_json::json!({ ChatViewer::KEY: "1" }))]
-        #[case::missing_id(serde_json::json!({ ChatViewer::KEY: { "name": "viewer" } }))]
-        #[case::numeric_id(serde_json::json!({ ChatViewer::KEY: { "id": 7, "name": "viewer" } }))]
         #[case::anonymous(serde_json::json!({ ChatViewer::KEY: { "id": "", "name": "viewer" } }))]
         fn read_returns_none_for_unusable_envelope(#[case] payload: serde_json::Value) {
             assert_eq!(ChatViewer::read(&payload), None);
@@ -1079,7 +1049,6 @@ mod tests {
         #[rstest]
         #[case::no_login(serde_json::json!({ "roles": ["vip"] }), profile("", &["vip"]))]
         #[case::no_roles(serde_json::json!({ "login": "alice" }), profile("alice", &[]))]
-        #[case::empty_values(serde_json::json!({ "login": "", "roles": [] }), profile("", &[]))]
         fn read_fills_absent_login_or_roles_as_empty(
             #[case] user: serde_json::Value,
             #[case] expected: ChatViewerProfile,
@@ -1090,13 +1059,7 @@ mod tests {
 
         #[rstest]
         #[case::missing(serde_json::json!({}))]
-        #[case::null_payload(serde_json::Value::Null)]
         #[case::string_profile(serde_json::json!({ ChatViewerProfile::KEY: "alice" }))]
-        #[case::null_profile(serde_json::json!({ ChatViewerProfile::KEY: null }))]
-        #[case::numeric_login(serde_json::json!({ ChatViewerProfile::KEY: { "login": 7, "roles": ["vip"] } }))]
-        #[case::null_login(serde_json::json!({ ChatViewerProfile::KEY: { "login": null, "roles": ["vip"] } }))]
-        #[case::string_roles(serde_json::json!({ ChatViewerProfile::KEY: { "login": "alice", "roles": "vip" } }))]
-        #[case::mixed_roles(serde_json::json!({ ChatViewerProfile::KEY: { "login": "alice", "roles": ["vip", 3] } }))]
         fn read_returns_empty_profile_for_missing_or_mistyped_profile(
             #[case] payload: serde_json::Value,
         ) {

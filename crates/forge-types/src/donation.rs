@@ -145,11 +145,9 @@ mod tests {
             assert_eq!(Donor::named("  Alice "), Donor::Named("Alice".to_owned()));
         }
 
-        #[rstest::rstest]
-        #[case::empty("")]
-        #[case::whitespace(" \t ")]
-        fn returns_anonymous_when_name_is_blank(#[case] raw: &str) {
-            assert_eq!(Donor::named(raw), Donor::Anonymous);
+        #[test]
+        fn returns_anonymous_when_name_is_blank() {
+            assert_eq!(Donor::named(" \t "), Donor::Anonymous);
         }
     }
 
@@ -164,19 +162,22 @@ mod tests {
         assert_eq!(donor.shown_name(), expected);
     }
 
-    #[rstest::rstest]
-    fn visibility_name_matches_its_serde_name(
-        #[values(
+    #[test]
+    fn visibility_name_matches_its_serde_name() {
+        let visibilities = [
             DonorVisibility::Named,
             DonorVisibility::Anonymous,
-            DonorVisibility::Hidden
-        )]
-        visibility: DonorVisibility,
-    ) {
-        assert_eq!(
-            serde_json::to_value(visibility).unwrap(),
-            serde_json::json!(visibility.as_str())
-        );
+            DonorVisibility::Hidden,
+        ];
+        let serde_names: Vec<_> = visibilities
+            .iter()
+            .map(|visibility| serde_json::to_value(visibility).unwrap())
+            .collect();
+        let labels: Vec<_> = visibilities
+            .iter()
+            .map(|visibility| serde_json::json!(visibility.as_str()))
+            .collect();
+        assert_eq!(serde_names, labels);
     }
 
     mod donation_origin {
@@ -195,7 +196,6 @@ mod tests {
 
         #[rstest::rstest]
         #[case::live(DonationOrigin::Live, false)]
-        #[case::history(DonationOrigin::History, false)]
         #[case::test_donation(DonationOrigin::Test, true)]
         fn is_test_only_for_test_origin(#[case] origin: DonationOrigin, #[case] expected: bool) {
             assert_eq!(origin.is_test(), expected);

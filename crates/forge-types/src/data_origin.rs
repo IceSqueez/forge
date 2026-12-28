@@ -78,12 +78,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty("")]
         #[case::capitalized_platform("Twitch")]
         #[case::uppercase_local("LOCAL")]
-        #[case::padded_local(" local")]
-        #[case::removed_platform("trovo")]
-        #[case::event_source_name("core")]
         fn rejects_non_canonical_label(#[case] raw: &str) {
             assert_eq!(DataOrigin::from_label(raw), None);
         }

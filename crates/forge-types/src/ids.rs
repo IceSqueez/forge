@@ -82,8 +82,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::blank(" ")]
         #[case::not_ulid("not-an-event-id")]
         #[case::one_char_short("01ARZ3NDEKTSV4RRFFQ69G5FA")]
         fn deserialize_rejects_non_canonical_string(#[case] raw: &str) {

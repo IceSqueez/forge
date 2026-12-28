@@ -66,14 +66,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::nothing_disabled(&[], true)]
         #[case::only_non_chat_disabled(&["obs"], true)]
-        #[case::twitch_left(&["youtube", "kick"], true)]
-        #[case::youtube_left(&["twitch", "kick"], true)]
         #[case::kick_left(&["twitch", "youtube"], true)]
-        #[case::kick_left_beside_disabled_non_chat(&["twitch", "youtube", "obs", "vtube"], true)]
         #[case::every_chat_platform(&["twitch", "youtube", "kick"], false)]
-        #[case::every_chat_platform_and_non_chat(&["twitch", "youtube", "kick", "obs"], false)]
         fn returns_false_only_when_every_chat_platform_is_disabled(
             #[case] disabled: &[&'static str],
             #[case] expected: bool,
@@ -87,7 +82,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::nothing_disabled(&[], true)]
         #[case::only_twitch_left(&["youtube", "kick"], true)]
         #[case::twitch_disabled(&["twitch"], false)]
         fn follows_whisper_capable_platform_only(

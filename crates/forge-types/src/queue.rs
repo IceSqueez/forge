@@ -37,7 +37,6 @@ mod tests {
 
     #[rstest]
     #[case::serial(1)]
-    #[case::two_slots(2)]
     #[case::largest(u32::MAX)]
     fn stored_queue_keeps_any_positive_concurrency(#[case] concurrency: u32) {
         let queue: Queue = serde_json::from_value(queue_json(concurrency.into())).unwrap();

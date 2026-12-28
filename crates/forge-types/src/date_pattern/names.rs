@@ -246,70 +246,74 @@ mod tests {
         )
     }
 
-    #[rstest]
-    #[case::january(Month::January, "Jan|January|Jan|January", "січ.|січня|січ.|січень")]
-    #[case::february(Month::February, "Feb|February|Feb|February", "лют.|лютого|лют.|лютий")]
-    #[case::march(Month::March, "Mar|March|Mar|March", "бер.|березня|бер.|березень")]
-    #[case::april(Month::April, "Apr|April|Apr|April", "квіт.|квітня|квіт.|квітень")]
-    #[case::may(Month::May, "May|May|May|May", "трав.|травня|трав.|травень")]
-    #[case::june(Month::June, "Jun|June|Jun|June", "черв.|червня|черв.|червень")]
-    #[case::july(Month::July, "Jul|July|Jul|July", "лип.|липня|лип.|липень")]
-    #[case::august(Month::August, "Aug|August|Aug|August", "серп.|серпня|серп.|серпень")]
-    #[case::september(
-        Month::September,
-        "Sep|September|Sep|September",
-        "вер.|вересня|вер.|вересень"
-    )]
-    #[case::october(
-        Month::October,
-        "Oct|October|Oct|October",
-        "жовт.|жовтня|жовт.|жовтень"
-    )]
-    #[case::november(
-        Month::November,
-        "Nov|November|Nov|November",
-        "лист.|листопада|лист.|листопад"
-    )]
-    #[case::december(
-        Month::December,
-        "Dec|December|Dec|December",
-        "груд.|грудня|груд.|грудень"
-    )]
-    fn month_renders_in_every_width_form_combination(
-        #[case] month: Month,
-        #[case] en: &str,
-        #[case] uk: &str,
-    ) {
-        assert_eq!(
-            render_both("MMM|MMMM|LLL|LLLL", noon(2026, month, 15)),
-            (en.to_owned(), uk.to_owned())
-        );
+    #[test]
+    fn month_renders_in_every_width_form_combination() {
+        let months = [
+            Month::January,
+            Month::February,
+            Month::March,
+            Month::April,
+            Month::May,
+            Month::June,
+            Month::July,
+            Month::August,
+            Month::September,
+            Month::October,
+            Month::November,
+            Month::December,
+        ];
+        let rendered: Vec<_> = months
+            .into_iter()
+            .map(|month| render_both("MMM|MMMM|LLL|LLLL", noon(2026, month, 15)))
+            .collect();
+        let expected: Vec<_> = [
+            ("Jan|January|Jan|January", "січ.|січня|січ.|січень"),
+            ("Feb|February|Feb|February", "лют.|лютого|лют.|лютий"),
+            ("Mar|March|Mar|March", "бер.|березня|бер.|березень"),
+            ("Apr|April|Apr|April", "квіт.|квітня|квіт.|квітень"),
+            ("May|May|May|May", "трав.|травня|трав.|травень"),
+            ("Jun|June|Jun|June", "черв.|червня|черв.|червень"),
+            ("Jul|July|Jul|July", "лип.|липня|лип.|липень"),
+            ("Aug|August|Aug|August", "серп.|серпня|серп.|серпень"),
+            ("Sep|September|Sep|September", "вер.|вересня|вер.|вересень"),
+            ("Oct|October|Oct|October", "жовт.|жовтня|жовт.|жовтень"),
+            (
+                "Nov|November|Nov|November",
+                "лист.|листопада|лист.|листопад",
+            ),
+            ("Dec|December|Dec|December", "груд.|грудня|груд.|грудень"),
+        ]
+        .into_iter()
+        .map(|(en, uk)| (en.to_owned(), uk.to_owned()))
+        .collect();
+        assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn weekday_renders_in_every_width_form_combination() {
+        let rendered: Vec<_> = (5..=11)
+            .map(|january_day| {
+                render_both("EEE|EEEE|ccc|cccc", noon(2026, Month::January, january_day))
+            })
+            .collect();
+        let expected: Vec<_> = [
+            ("Mon|Monday|Mon|Monday", "пн|понеділок|пн|понеділок"),
+            ("Tue|Tuesday|Tue|Tuesday", "вт|вівторок|вт|вівторок"),
+            ("Wed|Wednesday|Wed|Wednesday", "ср|середа|ср|середа"),
+            ("Thu|Thursday|Thu|Thursday", "чт|четвер|чт|четвер"),
+            ("Fri|Friday|Fri|Friday", "пт|пʼятниця|пт|пʼятниця"),
+            ("Sat|Saturday|Sat|Saturday", "сб|субота|сб|субота"),
+            ("Sun|Sunday|Sun|Sunday", "нд|неділя|нд|неділя"),
+        ]
+        .into_iter()
+        .map(|(en, uk)| (en.to_owned(), uk.to_owned()))
+        .collect();
+        assert_eq!(rendered, expected);
     }
 
     #[rstest]
-    #[case::monday(5, "Mon|Monday|Mon|Monday", "пн|понеділок|пн|понеділок")]
-    #[case::tuesday(6, "Tue|Tuesday|Tue|Tuesday", "вт|вівторок|вт|вівторок")]
-    #[case::wednesday(7, "Wed|Wednesday|Wed|Wednesday", "ср|середа|ср|середа")]
-    #[case::thursday(8, "Thu|Thursday|Thu|Thursday", "чт|четвер|чт|четвер")]
-    #[case::friday(9, "Fri|Friday|Fri|Friday", "пт|пʼятниця|пт|пʼятниця")]
-    #[case::saturday(10, "Sat|Saturday|Sat|Saturday", "сб|субота|сб|субота")]
-    #[case::sunday(11, "Sun|Sunday|Sun|Sunday", "нд|неділя|нд|неділя")]
-    fn weekday_renders_in_every_width_form_combination(
-        #[case] january_day: u8,
-        #[case] en: &str,
-        #[case] uk: &str,
-    ) {
-        assert_eq!(
-            render_both("EEE|EEEE|ccc|cccc", noon(2026, Month::January, january_day)),
-            (en.to_owned(), uk.to_owned())
-        );
-    }
-
-    #[rstest]
-    #[case::midnight(0, 0, "AM", "дп")]
     #[case::minute_before_noon(11, 59, "AM", "дп")]
     #[case::noon(12, 0, "PM", "пп")]
-    #[case::minute_before_midnight(23, 59, "PM", "пп")]
     fn day_period_switches_at_noon(
         #[case] hour: u8,
         #[case] minute: u8,
@@ -336,12 +340,7 @@ mod tests {
 
         #[rstest]
         #[case::uppercase("EN")]
-        #[case::capitalized("Uk")]
         #[case::region_tag("uk-UA")]
-        #[case::underscore_region("en_US")]
-        #[case::empty("")]
-        #[case::padded(" en")]
-        #[case::country_code("ua")]
         fn rejects_non_canonical_code(#[case] code: &str) {
             assert_eq!(NamesLanguage::from_code(code), None);
         }

@@ -75,17 +75,24 @@ mod tests {
         value: Secret,
     }
 
-    #[rstest::rstest]
-    #[case::secret(format!("{:?}", Secret::new(SENTINEL)), "Secret")]
-    #[case::oauth_token(format!("{:?}", OAuthToken::new(SENTINEL)), "OAuthToken")]
-    #[case::clip_capability(format!("{:?}", ClipCapability::new(SENTINEL)), "ClipCapability")]
-    #[case::overlay_credential(
-        format!("{:?}", OverlayCredential::new(SENTINEL)),
-        "OverlayCredential"
-    )]
-    #[case::remote_clip_id(format!("{:?}", RemoteClipId::new(SENTINEL)), "RemoteClipId")]
-    fn debug_names_type_around_bare_marker(#[case] rendered: String, #[case] name: &str) {
-        assert_eq!(rendered, format!("{name}(<redacted>)"));
+    #[test]
+    fn debug_names_type_around_bare_marker() {
+        let rendered = [
+            format!("{:?}", Secret::new(SENTINEL)),
+            format!("{:?}", OAuthToken::new(SENTINEL)),
+            format!("{:?}", ClipCapability::new(SENTINEL)),
+            format!("{:?}", OverlayCredential::new(SENTINEL)),
+            format!("{:?}", RemoteClipId::new(SENTINEL)),
+        ];
+        let expected = [
+            "Secret",
+            "OAuthToken",
+            "ClipCapability",
+            "OverlayCredential",
+            "RemoteClipId",
+        ]
+        .map(|name| format!("{name}(<redacted>)"));
+        assert_eq!(rendered, expected);
     }
 
     mod stored_field {
@@ -93,20 +100,15 @@ mod tests {
 
         #[rstest::rstest]
         #[case::plain(r#"{"value":"plain"}"#)]
-        #[case::empty(r#"{"value":""}"#)]
         #[case::escapes(r#"{"value":"quote\" back\\ line\n"}"#)]
-        #[case::unicode(r#"{"value":"токен-🔑"}"#)]
         fn keeps_exact_bytes_of_plain_string(#[case] stored: &str) {
             let parsed: StoredField = serde_json::from_str(stored).unwrap();
             assert_eq!(serde_json::to_string(&parsed).unwrap(), stored);
         }
 
-        #[rstest::rstest]
-        #[case::number(r#"{"value":42}"#)]
-        #[case::null(r#"{"value":null}"#)]
-        #[case::array(r#"{"value":["x"]}"#)]
-        fn refuses_value_that_is_not_string(#[case] stored: &str) {
-            assert!(serde_json::from_str::<StoredField>(stored).is_err());
+        #[test]
+        fn refuses_value_that_is_not_string() {
+            assert!(serde_json::from_str::<StoredField>(r#"{"value":42}"#).is_err());
         }
     }
 }

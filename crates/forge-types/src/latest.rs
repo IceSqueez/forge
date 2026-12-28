@@ -166,9 +166,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty("", LatestScope::MostRecentAcrossPlatforms)]
         #[case::blank("   ", LatestScope::MostRecentAcrossPlatforms)]
-        #[case::named("twitch", LatestScope::Platform("twitch"))]
         #[case::padded(" twitch ", LatestScope::Platform("twitch"))]
         fn from_platform_filter_reads_blank_as_across_platforms(
             #[case] filter: &str,

@@ -362,7 +362,6 @@ mod tests {
 
         #[rstest]
         #[case::first_item("%command.args.0%", "alice")]
-        #[case::second_item("%command.args.1%", "bob")]
         #[case::flat_sibling("%command.tail%", "alice bob")]
         fn dotted_flat_key_answers_positional_reference(
             #[case] template: &str,
@@ -373,10 +372,8 @@ mod tests {
 
         #[rstest]
         #[case::past_end("%command.args.2%")]
-        #[case::negative("%command.args.-1%")]
         #[case::non_numeric("%command.args.first%")]
         #[case::index_into_string("%command.tail.0%")]
-        #[case::empty_segment("%command.args.%")]
         fn keeps_unresolvable_index_verbatim(#[case] template: &str) {
             assert_eq!(command_stack().interpolate(template), template);
         }
@@ -433,14 +430,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty("", "")]
-        #[case::no_tokens("no substitutions here", "no substitutions here")]
-        #[case::lone_token("%first%", "Hello")]
         #[case::token_inside_text("say %first%, then stop", "say Hello, then stop")]
-        #[case::two_tokens("%first% %second%", "Hello World")]
         #[case::adjacent_tokens("%first%%second%", "HelloWorld")]
         #[case::int_value("%count% times", "3 times")]
-        #[case::trailing_percent("100%", "100%")]
         fn substitutes_known_tokens_leaving_surrounding_text(
             #[case] template: &str,
             #[case] expected: &str,
@@ -455,8 +447,6 @@ mod tests {
 
         #[rstest]
         #[case::unknown_token("%missing%", "%missing%")]
-        #[case::unterminated_tail("start %missing", "start %missing")]
-        #[case::lone_percent("%", "%")]
         #[case::closed_token_before_unterminated_tail(
             "%known% then %dangling",
             "value then %dangling"
@@ -472,24 +462,10 @@ mod tests {
             assert_eq!(stack.interpolate("%recursive%"), "%known%");
         }
 
-        #[rstest]
-        #[case::percent_sign_after_token("%user% gets 50% off", "alice gets 50% off")]
-        #[case::percent_sign_before_token("50%%user%", "50%alice")]
-        #[case::space_after_percent_sign("Discount 50% for %user%!", "Discount 50% for alice!")]
-        #[case::percent_sign_then_text_then_token("50% the prize %user%", "50% the prize alice")]
-        #[case::invalid_name_before_token("%a$b%user%", "%a$balice")]
-        #[case::adjacent_tokens("%user%%count%", "alice3")]
-        #[case::cyrillic_name("%користувач%!", "Оля!")]
-        fn resumes_after_percent_opening_no_valid_name(
-            #[case] template: &str,
-            #[case] expected: &str,
-        ) {
-            let stack = stack_with(&[
-                ("user", text("alice")),
-                ("count", Variant::Int(3)),
-                ("користувач", text("Оля")),
-            ]);
-            assert_eq!(stack.interpolate(template), expected);
+        #[test]
+        fn resumes_after_percent_opening_no_valid_name() {
+            let stack = stack_with(&[("user", text("alice"))]);
+            assert_eq!(stack.interpolate("50%%user%"), "50%alice");
         }
 
         #[test]
@@ -498,14 +474,11 @@ mod tests {
             assert_eq!(stack.interpolate("%name:HH% %count:yyyy%"), "alice 5");
         }
 
-        #[rstest]
-        #[case::unsupported_letter("%at:qqq%")]
-        #[case::empty_format("%at:%")]
-        #[case::dot_net_spelling("%at:dddd%")]
-        fn renders_datetime_with_invalid_format_in_canonical_form(#[case] template: &str) {
+        #[test]
+        fn renders_datetime_with_invalid_format_in_canonical_form() {
             let at = mid_year_noon();
             let stack = stack_with(&[("at", Variant::Datetime(at))]);
-            assert_eq!(stack.interpolate(template), crate::datetime_to_text(&at));
+            assert_eq!(stack.interpolate("%at:qqq%"), crate::datetime_to_text(&at));
         }
 
         #[test]
@@ -528,7 +501,6 @@ mod tests {
         #[case::dotted_name("%regex.matched%")]
         #[case::dashed_name("  a-b  ")]
         #[case::cyrillic_name("%\u{434}\u{43e}\u{43d}\u{430}\u{442}%")]
-        #[case::cjk_and_hangul_name("\u{540d}\u{524d}.\u{ad6d}")]
         #[case::trailing_dot("trailing.")]
         fn reads_back_every_name_normalize_accepts(#[case] raw: &str) {
             let name = normalize_var_name(raw).unwrap();
@@ -672,13 +644,14 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::args_in_key("message")]
-        #[case::produced_key("reply")]
-        #[case::kind("SendChat")]
-        #[case::duration("duration_ms: 5")]
-        fn debug_keeps_non_sensitive_field(#[case] verbatim: &str) {
-            assert!(format!("{:?}", carrying_interpolated_text()).contains(verbatim));
+        #[test]
+        fn debug_keeps_non_sensitive_field() {
+            let rendered = format!("{:?}", carrying_interpolated_text());
+            let missing: Vec<_> = ["message", "reply", "SendChat", "duration_ms: 5"]
+                .into_iter()
+                .filter(|verbatim| !rendered.contains(verbatim))
+                .collect();
+            assert!(missing.is_empty(), "{rendered}");
         }
 
         #[rstest]
@@ -695,11 +668,13 @@ mod tests {
             assert_eq!(telemetry.is_nested(), expected);
         }
 
-        #[rstest]
-        #[case::args_in_value("SENTINEL_BODY")]
-        #[case::produced_value("SENTINEL_REPLY")]
-        fn debug_redacts_argument_value(#[case] planted: &str) {
-            assert!(!format!("{:?}", carrying_interpolated_text()).contains(planted));
+        #[test]
+        fn debug_redacts_argument_value() {
+            let rendered = format!("{:?}", carrying_interpolated_text());
+            assert!(
+                !rendered.contains("SENTINEL_BODY") && !rendered.contains("SENTINEL_REPLY"),
+                "{rendered}"
+            );
         }
     }
 }

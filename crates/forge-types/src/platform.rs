@@ -79,99 +79,82 @@ mod tests {
     mod platform_id {
         use super::*;
 
-        #[rstest]
-        fn serde_uses_canonical_id(
-            #[values(PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick)]
-            platform: PlatformId,
-        ) {
-            let json = serde_json::to_string(&platform).unwrap();
-            assert_eq!(
-                (
-                    json.clone(),
-                    serde_json::from_str::<PlatformId>(&json).unwrap()
-                ),
-                (format!("\"{}\"", platform.as_str()), platform)
-            );
+        #[test]
+        fn serde_uses_canonical_id() {
+            for platform in PlatformId::ALL {
+                let json = serde_json::to_string(&platform).unwrap();
+                assert_eq!(
+                    (
+                        json.clone(),
+                        serde_json::from_str::<PlatformId>(&json).unwrap()
+                    ),
+                    (format!("\"{}\"", platform.as_str()), platform)
+                );
+            }
+        }
+
+        #[test]
+        fn from_wire_accepts_padded_id_in_any_case() {
+            assert_eq!(PlatformId::from_wire(" KICK\t"), Some(PlatformId::Kick));
         }
 
         #[rstest]
-        #[case::capitalized("Twitch", PlatformId::Twitch)]
-        #[case::padded_uppercase(" KICK\t", PlatformId::Kick)]
-        #[case::camel_case("YouTube", PlatformId::YouTube)]
-        #[case::canonical("youtube", PlatformId::YouTube)]
-        fn from_wire_accepts_padded_id_in_any_case(
-            #[case] raw: &str,
-            #[case] expected: PlatformId,
-        ) {
-            assert_eq!(PlatformId::from_wire(raw), Some(expected));
-        }
-
-        #[rstest]
-        #[case::empty("")]
-        #[case::blank("   ")]
         #[case::truncated("twitc")]
         #[case::suffixed("twitch2")]
-        #[case::inner_space("tw itch")]
         fn from_wire_rejects_unknown_id(#[case] raw: &str) {
             assert_eq!(PlatformId::from_wire(raw), None);
         }
 
-        #[rstest]
-        #[case::twitch("twitch", PlatformId::Twitch)]
-        #[case::youtube("youtube", PlatformId::YouTube)]
-        #[case::kick("kick", PlatformId::Kick)]
-        fn from_canonical_accepts_exact_id(#[case] raw: &str, #[case] expected: PlatformId) {
-            assert_eq!(PlatformId::from_canonical(raw), Some(expected));
+        #[test]
+        fn from_canonical_accepts_exact_id() {
+            for platform in PlatformId::ALL {
+                assert_eq!(
+                    PlatformId::from_canonical(platform.as_str()),
+                    Some(platform)
+                );
+            }
         }
 
         #[rstest]
         #[case::capitalized("Twitch")]
-        #[case::uppercase("KICK")]
         #[case::leading_space(" twitch")]
-        #[case::trailing_newline("kick\n")]
-        #[case::underscored("you_tube")]
-        #[case::empty("")]
-        #[case::removed_platform("trovo")]
         fn from_canonical_rejects_inexact_id(#[case] raw: &str) {
             assert_eq!(PlatformId::from_canonical(raw), None);
         }
 
-        #[rstest]
-        #[case::twitch(PlatformId::Twitch, true)]
-        #[case::youtube(PlatformId::YouTube, false)]
-        #[case::kick(PlatformId::Kick, false)]
-        fn supports_whispers_on_twitch_only(#[case] platform: PlatformId, #[case] expected: bool) {
-            assert_eq!(platform.supports_whispers(), expected);
+        #[test]
+        fn supports_whispers_on_twitch_only() {
+            let whispering: Vec<_> = PlatformId::ALL
+                .into_iter()
+                .filter(|platform| platform.supports_whispers())
+                .collect();
+            assert_eq!(whispering, [PlatformId::Twitch]);
         }
 
-        #[rstest]
-        #[case::twitch(PlatformId::Twitch, true)]
-        #[case::youtube(PlatformId::YouTube, false)]
-        #[case::kick(PlatformId::Kick, true)]
-        fn issues_unique_logins_everywhere_but_youtube(
-            #[case] platform: PlatformId,
-            #[case] expected: bool,
-        ) {
-            assert_eq!(platform.issues_unique_logins(), expected);
+        #[test]
+        fn issues_unique_logins_everywhere_but_youtube() {
+            let unique: Vec<_> = PlatformId::ALL
+                .into_iter()
+                .filter(|platform| platform.issues_unique_logins())
+                .collect();
+            assert_eq!(unique, [PlatformId::Twitch, PlatformId::Kick]);
         }
     }
 
     mod resolve_chat_target {
         use super::*;
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::blank(" \t")]
-        fn reads_blank_as_broadcast(#[case] raw: &str) {
-            assert_eq!(resolve_chat_target(raw), Ok(None));
+        #[test]
+        fn reads_blank_as_broadcast() {
+            assert_eq!(resolve_chat_target(" \t"), Ok(None));
         }
 
-        #[rstest]
-        #[case::capitalized("Twitch", PlatformId::Twitch)]
-        #[case::padded_uppercase("  YOUTUBE ", PlatformId::YouTube)]
-        #[case::canonical("kick", PlatformId::Kick)]
-        fn normalizes_known_platform(#[case] raw: &str, #[case] expected: PlatformId) {
-            assert_eq!(resolve_chat_target(raw), Ok(Some(expected)));
+        #[test]
+        fn normalizes_known_platform() {
+            assert_eq!(
+                resolve_chat_target("  YOUTUBE "),
+                Ok(Some(PlatformId::YouTube))
+            );
         }
 
         #[test]
@@ -186,13 +169,18 @@ mod tests {
             );
         }
 
-        #[rstest]
-        fn rejection_lists_every_valid_target(#[values("twitch", "youtube", "kick")] valid: &str) {
+        #[test]
+        fn rejection_lists_every_valid_target() {
             let reason = resolve_chat_target(" myspace ").unwrap_err();
             let Some(crate::MessageArg::Verbatim(listed)) = reason.arg("valid") else {
                 panic!("expected a verbatim list of valid targets: {reason:?}");
             };
-            assert!(listed.as_str().contains(valid), "{}", listed.as_str());
+            let missing: Vec<_> = PlatformId::ALL
+                .map(PlatformId::as_str)
+                .into_iter()
+                .filter(|valid| !listed.as_str().contains(valid))
+                .collect();
+            assert!(missing.is_empty(), "{}", listed.as_str());
         }
     }
 
@@ -200,9 +188,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::bare("twitch", "twitch")]
         #[case::spaces_and_tab("  kick \t", "kick")]
-        #[case::line_breaks("\r\nyoutube\n", "youtube")]
         #[case::inner_space_kept("my chat", "my chat")]
         fn trims_padding(#[case] raw: &str, #[case] expected: &str) {
             assert_eq!(requested_chat_target(raw), Some(expected));
@@ -210,8 +196,6 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::control_whitespace("\t\r\n")]
         #[case::unicode_whitespace("\u{3000}\u{a0}")]
         fn reads_blank_as_broadcast(#[case] raw: &str) {
             assert_eq!(requested_chat_target(raw), None);

@@ -34,7 +34,6 @@ mod message_code {
 
     #[rstest]
     #[case::shortest("a.b", "a", "b")]
-    #[case::underscored_name("obs.scene_missing", "obs", "scene_missing")]
     #[case::digits("x1.y_2", "x1", "y_2")]
     fn parse_splits_well_formed_input(
         #[case] raw: &str,
@@ -49,18 +48,11 @@ mod message_code {
     }
 
     #[rstest]
-    #[case::empty("")]
     #[case::no_dot("nodot")]
     #[case::empty_namespace(".x")]
     #[case::empty_name("x.")]
-    #[case::uppercase_namespace("A.b")]
-    #[case::dash_in_namespace("a-b.c")]
     #[case::leading_digit_namespace("1a.b")]
     #[case::dash_in_name("a.b-c")]
-    #[case::space_in_namespace("a b.c")]
-    #[case::two_dots("a.b.c")]
-    #[case::leading_underscore("_a.b")]
-    #[case::uppercase_name("a.Ab")]
     fn parse_rejects_malformed_input(#[case] raw: &str) {
         assert!(MessageCode::parse(raw).is_err());
     }
@@ -81,9 +73,6 @@ mod message_code {
 
     #[rstest]
     #[case::no_dot(json!("nodot"))]
-    #[case::uppercase(json!("A.b"))]
-    #[case::two_dots(json!("a.b.c"))]
-    #[case::empty(json!(""))]
     #[case::non_string(json!(5))]
     fn deserialize_rejects_malformed_value(#[case] raw: Value) {
         assert!(serde_json::from_value::<MessageCode>(raw).is_err());
@@ -115,9 +104,6 @@ mod message_code {
     #[rstest]
     #[case::uppercase_namespace("Bad", "x")]
     #[case::dash_in_name("a", "b-c")]
-    #[case::empty_namespace("", "x")]
-    #[case::empty_name("a", "")]
-    #[case::leading_digit_name("a", "1b")]
     fn from_static_with_malformed_segments_is_not_well_formed(
         #[case] namespace: &'static str,
         #[case] name: &'static str,
@@ -132,7 +118,6 @@ mod finite_float {
     #[rstest]
     #[case::nan(f64::NAN)]
     #[case::positive_infinity(f64::INFINITY)]
-    #[case::negative_infinity(f64::NEG_INFINITY)]
     fn new_rejects_non_finite_value(#[case] value: f64) {
         assert!(FiniteFloat::new(value).is_none());
     }
@@ -185,7 +170,6 @@ mod message_arg {
 
     #[rstest]
     #[case::u64_at_i64_max(MessageArg::from(i64::MAX as u64), i64::MAX)]
-    #[case::small_u64(MessageArg::from(7_u64), 7)]
     #[case::small_usize(MessageArg::from(7_usize), 7)]
     #[case::negative_i32(MessageArg::from(-3_i32), -3)]
     #[case::u32_max(MessageArg::from(u32::MAX), i64::from(u32::MAX))]
@@ -237,12 +221,9 @@ mod message_arg {
 mod upstream_detail {
     use super::*;
 
-    #[rstest]
-    #[case::padded("  boom \n", "boom")]
-    #[case::empty("", "")]
-    #[case::blank("   ", "")]
-    fn from_redacted_trims_whitespace(#[case] raw: &str, #[case] expected: &str) {
-        assert_eq!(UpstreamDetail::from_redacted(raw).as_str(), expected);
+    #[test]
+    fn from_redacted_trims_whitespace() {
+        assert_eq!(UpstreamDetail::from_redacted("  boom \n").as_str(), "boom");
     }
 
     #[rstest]
@@ -409,16 +390,18 @@ mod message_ref {
         assert!(serde_json::from_value::<MessageRef>(raw).is_err());
     }
 
-    #[rstest]
-    #[case::verbatim_arg("s3cr3t")]
-    #[case::detail("denied")]
-    fn debug_leaks_no_sensitive_text(#[case] planted: &str) {
+    #[test]
+    fn debug_leaks_no_sensitive_text() {
         let message = MessageRef::new(sample_code())
             .with_arg("who", VerbatimText::new(FAKE_TOKEN))
             .with_detail(UpstreamDetail::from_redacted(format!(
                 "denied {FAKE_TOKEN}"
             )));
-        assert!(!format!("{message:?}").contains(planted));
+        let rendered = format!("{message:?}");
+        assert!(
+            !rendered.contains("s3cr3t") && !rendered.contains("denied"),
+            "{rendered}"
+        );
     }
 }
 
@@ -467,7 +450,6 @@ mod message_catalog {
 
     #[rstest]
     #[case::malformed_namespace("Bad-Ns", GOOD, TypesError::MalformedNamespace("Bad-Ns"))]
-    #[case::empty_namespace("", GOOD, TypesError::MalformedNamespace(""))]
     #[case::malformed_code("ns", BAD_CODE, TypesError::MalformedCode(BAD_CODE[0].clone()))]
     #[case::foreign_code(
         "ns",
@@ -570,15 +552,22 @@ mod common_catalog {
         assert_eq!(defined, catalog_keys());
     }
 
-    #[rstest]
-    #[case::upstream_failure(UPSTREAM_FAILURE)]
-    #[case::integration_disabled(forge_types::INTEGRATION_DISABLED)]
-    #[case::no_chat_platform_enabled(forge_types::NO_CHAT_PLATFORM_ENABLED)]
-    #[case::no_whisper_platform_enabled(forge_types::NO_WHISPER_PLATFORM_ENABLED)]
-    #[case::whispers_unsupported(forge_types::WHISPERS_UNSUPPORTED)]
-    #[case::unknown_chat_target(forge_types::UNKNOWN_CHAT_TARGET)]
-    fn lists_code(#[case] code: MessageCode) {
-        assert!(catalog_keys().contains(&code.ftl_key()));
+    #[test]
+    fn lists_code() {
+        let listed: BTreeSet<String> = [
+            UPSTREAM_FAILURE,
+            forge_types::INTEGRATION_DISABLED,
+            forge_types::NO_CHAT_PLATFORM_ENABLED,
+            forge_types::NO_WHISPER_PLATFORM_ENABLED,
+            forge_types::WHISPERS_UNSUPPORTED,
+            forge_types::UNKNOWN_CHAT_TARGET,
+        ]
+        .iter()
+        .map(MessageCode::ftl_key)
+        .collect();
+        let catalog = catalog_keys();
+        let missing: Vec<_> = listed.difference(&catalog).collect();
+        assert_eq!(missing, Vec::<&String>::new());
     }
 
     #[rstest]

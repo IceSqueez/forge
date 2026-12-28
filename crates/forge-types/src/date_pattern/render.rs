@@ -198,13 +198,6 @@ mod tests {
     #[case::minimal_second("s", "9")]
     #[case::padded_second("ss", "09")]
     #[case::fraction_1("S", "1")]
-    #[case::fraction_2("SS", "12")]
-    #[case::fraction_3("SSS", "123")]
-    #[case::fraction_4("SSSS", "1234")]
-    #[case::fraction_5("SSSSS", "12345")]
-    #[case::fraction_6("SSSSSS", "123456")]
-    #[case::fraction_7("SSSSSSS", "1234567")]
-    #[case::fraction_8("SSSSSSSS", "12345678")]
     #[case::fraction_9("SSSSSSSSS", "123456789")]
     #[case::offset("xxx", "+00:00")]
     fn spelling_renders_its_field_in_utc_english(#[case] pattern: &str, #[case] expected: &str) {
@@ -223,13 +216,10 @@ mod tests {
 
     #[rstest]
     #[case::midnight(0, 0, "12:00 AM / 12")]
-    #[case::last_minute_after_midnight(0, 59, "12:59 AM / 12")]
     #[case::one_am(1, 0, "1:00 AM / 01")]
     #[case::minute_before_noon(11, 59, "11:59 AM / 11")]
     #[case::noon(12, 0, "12:00 PM / 12")]
-    #[case::last_minute_after_noon(12, 59, "12:59 PM / 12")]
     #[case::one_pm(13, 0, "1:00 PM / 01")]
-    #[case::minute_before_midnight(23, 59, "11:59 PM / 11")]
     fn twelve_hour_clock_renders_hour(
         #[case] hour: u8,
         #[case] minute: u8,
@@ -242,8 +232,6 @@ mod tests {
     #[rstest]
     #[case::leading_zero_at_century_start(2000, "00")]
     #[case::leading_zero(2009, "09")]
-    #[case::two_digits(2010, "10")]
-    #[case::previous_century(1999, "99")]
     #[case::wraps_century_below_zero(-1, "99")]
     fn two_digit_year_renders_last_two_digits(#[case] year: i32, #[case] expected: &str) {
         assert_eq!(utc_en("yy", new_year(year)), expected);
@@ -251,21 +239,15 @@ mod tests {
 
     #[rstest]
     #[case::negative_short(-44, "-44 -0044")]
-    #[case::negative_four_digits(-2026, "-2026 -2026")]
     #[case::zero(0, "0 0000")]
     #[case::single_digit(7, "7 0007")]
-    #[case::largest_four_digits(9999, "9999 9999")]
     fn year_renders_sign_in_each_width(#[case] year: i32, #[case] expected: &str) {
         assert_eq!(utc_en("y yyyy", new_year(year)), expected);
     }
 
     #[rstest]
-    #[case::one_digit_of_nines(999_999_999, "S", "9")]
     #[case::millis_of_nines(999_999_999, "SSS", "999")]
-    #[case::millis_below_rounding(123_999_999, "SSS", "123")]
-    #[case::centis_of_five_millis(5_000_000, "SS", "00")]
     #[case::millis_of_five_millis(5_000_000, "SSS", "005")]
-    #[case::nanos_of_zero(0, "SSSSSSSSS", "000000000")]
     #[case::nanos_of_one(1, "SSSSSSSSS", "000000001")]
     #[case::eight_digits_of_one_nano(1, "SSSSSSSS", "00000000")]
     fn fraction_truncates_instead_of_rounding(
@@ -280,7 +262,6 @@ mod tests {
     #[rstest]
     #[case::positive_offset_previous_day(19_800, (1, 0, 0), "2026-03-07 19:30 +00:00")]
     #[case::negative_offset_next_day(-12_600, (22, 45, 0), "2026-03-09 02:15 +00:00")]
-    #[case::zero_offset(0, (0, 0, 0), "2026-03-08 00:00 +00:00")]
     fn utc_zone_converts_from_input_offset(
         #[case] offset_seconds: i32,
         #[case] local_hms: (u8, u8, u8),

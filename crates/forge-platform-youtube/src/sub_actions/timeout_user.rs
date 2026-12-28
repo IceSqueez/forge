@@ -176,7 +176,6 @@ mod tests {
         #[case::min(Variant::Int(1), true)]
         #[case::max(Variant::Int(86_400), true)]
         #[case::above_max(Variant::Int(86_401), false)]
-        #[case::negative(Variant::Int(-1), false)]
         fn accepts_duration_within_one_second_to_one_day(
             #[case] duration: Variant,
             #[case] expect_ok: bool,

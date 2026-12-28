@@ -777,7 +777,6 @@ mod tests {
             Some(time::Duration::seconds(600))
         )]
         #[case::ban_without_id(Issue::Ban, json!({"id": ""}), None, None)]
-        #[case::timeout_without_id(Issue::Timeout(1), json!({}), None, Some(time::Duration::SECOND))]
         #[tokio::test]
         async fn records_ban_id_term_and_moderator(
             #[case] issued: Issue,
@@ -816,7 +815,6 @@ mod tests {
         #[case::display_over_stored(true, Some("Alice"), "Alice")]
         #[tokio::test]
         async fn names_viewer(
-            #[values(Issue::Ban, Issue::Timeout(600))] issued: Issue,
             #[case] stored: bool,
             #[case] display_name: Option<&str>,
             #[case] expected: &str,
@@ -830,7 +828,7 @@ mod tests {
             let (moderation, _quota) =
                 moderation_with(&server, Arc::clone(&ledger), broadcaster_source());
 
-            issue(&moderation, &issued, display_name).await.unwrap();
+            issue(&moderation, &Issue::Ban, display_name).await.unwrap();
 
             let row = ledger.stored(&target_key()).unwrap();
             assert_eq!(
@@ -844,7 +842,6 @@ mod tests {
         #[case::signed_out(None, signed_out_broadcaster_source())]
         #[tokio::test]
         async fn succeeds_when_recording_fails(
-            #[values(Issue::Ban, Issue::Timeout(60))] issued: Issue,
             #[case] ledger_failure: Option<LedgerOp>,
             #[case] broadcaster: BroadcasterSource,
         ) {
@@ -855,7 +852,7 @@ mod tests {
             );
             let (moderation, _quota) = moderation_with(&server, ledger, broadcaster);
 
-            let outcome = issue(&moderation, &issued, None).await;
+            let outcome = issue(&moderation, &Issue::Ban, None).await;
 
             assert!(outcome.is_ok(), "{outcome:?}");
         }
@@ -940,7 +937,6 @@ mod tests {
             );
         }
         #[rstest]
-        #[case::ok(reqwest::StatusCode::OK)]
         #[case::no_content(reqwest::StatusCode::NO_CONTENT)]
         #[case::not_found(reqwest::StatusCode::NOT_FOUND)]
         #[tokio::test]

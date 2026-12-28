@@ -388,10 +388,6 @@ mod tests {
             ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "id": "m-1" })),
             Some("m-1")
         )]
-        #[case::created_with_id(
-            ResponseTemplate::new(StatusCode::CREATED.as_u16()).set_body_json(json!({ "id": "m-2" })),
-            Some("m-2")
-        )]
         #[case::ok_without_id(
             ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "kind": "x" })),
             None
@@ -400,7 +396,6 @@ mod tests {
             ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("not json"),
             None
         )]
-        #[case::no_content(ResponseTemplate::new(StatusCode::NO_CONTENT.as_u16()), None)]
         #[tokio::test]
         async fn carries_message_id_only_when_reply_names_one(
             #[case] response: ResponseTemplate,

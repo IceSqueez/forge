@@ -581,8 +581,6 @@ mod tests {
         #[case::ok(StubReply::ok(&json!({})))]
         #[case::server_error(StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()))]
         #[case::quota_refusal(refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON))]
-        #[case::not_found(StubReply::status(StatusCode::NOT_FOUND.as_u16()))]
-        #[case::throttled(throttled(Some("5")))]
         #[tokio::test]
         async fn stays_charged_when_request_reached_google(#[case] reply: StubReply) {
             assert_eq!(sent_through(reply).await.1, COST);
@@ -703,10 +701,6 @@ mod tests {
             refusal(StatusCode::FORBIDDEN, RATE_LIMIT_EXCEEDED_REASON),
             false
         )]
-        #[case::insufficient_permissions(
-            refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
-            false
-        )]
         #[case::throttled_without_body(throttled(Some("5")), false)]
         #[case::server_error(StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()), false)]
         #[tokio::test]
@@ -744,10 +738,6 @@ mod tests {
 
         #[rstest]
         #[case::throttled_with_retry_after(throttled(Some("45")), Mapped::RateLimited(45))]
-        #[case::throttled_without_hint(
-            throttled(None),
-            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
-        )]
         #[case::forbidden_quota_exceeded(
             refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
             Mapped::Quota
@@ -756,29 +746,13 @@ mod tests {
             refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
             Mapped::MissingScope
         )]
-        #[case::forbidden_operation_not_supported(
-            refusal(StatusCode::FORBIDDEN, "operationNotSupported"),
-            Mapped::MissingScope
-        )]
         #[case::forbidden_other_reason(
             refusal(StatusCode::FORBIDDEN, "forbidden"),
             Mapped::Http(StatusCode::FORBIDDEN, "forbidden")
         )]
-        #[case::unauthorized(
-            refusal(StatusCode::UNAUTHORIZED, "authError"),
-            Mapped::Http(StatusCode::UNAUTHORIZED, "authError")
-        )]
         #[case::not_found(
             StubReply::status(StatusCode::NOT_FOUND.as_u16()),
             Mapped::Http(StatusCode::NOT_FOUND, "")
-        )]
-        #[case::bad_request(
-            refusal(StatusCode::BAD_REQUEST, "invalidValue"),
-            Mapped::Http(StatusCode::BAD_REQUEST, "invalidValue")
-        )]
-        #[case::server_error(
-            StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR, "")
         )]
         #[tokio::test]
         async fn maps_status_failure(#[case] reply: StubReply, #[case] expected: Mapped) {

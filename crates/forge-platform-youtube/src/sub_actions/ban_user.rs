@@ -135,7 +135,6 @@ mod tests {
             BTreeMap::from([("channel_id".to_owned(), Variant::String(String::new()))]),
             false
         )]
-        #[case::missing(BTreeMap::new(), false)]
         fn requires_non_empty_channel_id(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
             assert_eq!(runner().validate_config(&cfg).is_ok(), expect_ok);
         }

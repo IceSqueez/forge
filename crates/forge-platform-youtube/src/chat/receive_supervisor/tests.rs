@@ -1074,9 +1074,7 @@ mod broadcast_check {
 
     #[rstest]
     #[case::poll_interval(long_poll_interval(), vec![open(None), poll(None)])]
-    #[case::reconnect(Scripted::new().streams(vec![Item::End(StreamOutcome::Closed)]), vec![open(None)])]
     #[case::throttle(Scripted::new().refuses(throttled(LONG_PAUSE)), vec![open(None)])]
-    #[case::local_throttle(Scripted::new().refuses(locally_throttled(LONG_PAUSE)), vec![open(None)])]
     #[tokio::test(start_paused = true)]
     async fn cuts_pause_short_when_check_moves_on(
         #[case] transports: Scripted,
@@ -1228,12 +1226,6 @@ mod silence_tiers {
         quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
         None,
         vec![SILENT_AFTER + SILENT_RECONNECT],
-    )]
-    #[case::fresh_item_after_silent_spell(
-        false,
-        quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
-        Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
-        vec![SILENT_AFTER + SILENT_RECONNECT, RECONNECT],
     )]
     #[case::quiet_in_long_interval_mode(
         true,

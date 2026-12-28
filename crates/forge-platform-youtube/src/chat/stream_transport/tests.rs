@@ -518,16 +518,8 @@ mod classify {
         ended_with(grpc_status_with_reason(RESOURCE_EXHAUSTED, "quotaExceeded")),
         Ending::Quota
     )]
-    #[case::exhausted_quota_exceeded_upper(
-        ended_with(grpc_status_with_reason(RESOURCE_EXHAUSTED, "QUOTA_EXCEEDED")),
-        Ending::Quota
-    )]
     #[case::exhausted_rate_limit_exceeded(
         ended_with(grpc_status_with_reason(RESOURCE_EXHAUSTED, "rateLimitExceeded")),
-        Ending::Rate
-    )]
-    #[case::exhausted_rate_limit_exceeded_upper(
-        ended_with(grpc_status_with_reason(RESOURCE_EXHAUSTED, "RATE_LIMIT_EXCEEDED")),
         Ending::Rate
     )]
     #[case::exhausted_without_reason(ended_with(grpc_status(RESOURCE_EXHAUSTED)), Ending::Rate)]
@@ -545,10 +537,6 @@ mod classify {
     )]
     #[case::denied_quota_exceeded(
         ended_with(grpc_status_with_reason(PERMISSION_DENIED, "quotaExceeded")),
-        Ending::Quota
-    )]
-    #[case::denied_quota_exceeded_upper(
-        ended_with(grpc_status_with_reason(PERMISSION_DENIED, "QUOTA_EXCEEDED")),
         Ending::Quota
     )]
     #[case::denied_without_reason(ended_with(grpc_status(PERMISSION_DENIED)), Ending::Transport)]

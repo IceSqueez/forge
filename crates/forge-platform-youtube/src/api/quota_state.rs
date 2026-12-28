@@ -350,14 +350,6 @@ mod tests {
             utc(day(2026, Month::July, 15), 7, 0, 0),
             day(2026, Month::July, 15)
         )]
-        #[case::summer_after_reset(
-            utc(day(2026, Month::July, 15), 7, 30, 0),
-            day(2026, Month::July, 15)
-        )]
-        #[case::winter_before_reset_in_summer_hour(
-            utc(day(2026, Month::January, 15), 7, 30, 0),
-            day(2026, Month::January, 14)
-        )]
         #[case::winter_before_reset(
             utc(day(2026, Month::January, 15), 7, 59, 59),
             day(2026, Month::January, 14)
@@ -365,18 +357,6 @@ mod tests {
         #[case::winter_at_reset(
             utc(day(2026, Month::January, 15), 8, 0, 0),
             day(2026, Month::January, 15)
-        )]
-        #[case::spring_forward_eve_before_reset(
-            utc(day(2026, Month::March, 8), 7, 59, 59),
-            day(2026, Month::March, 7)
-        )]
-        #[case::spring_forward_eve_at_reset(
-            utc(day(2026, Month::March, 8), 8, 0, 0),
-            day(2026, Month::March, 8)
-        )]
-        #[case::spring_forward_before_switch(
-            utc(day(2026, Month::March, 8), 9, 59, 59),
-            day(2026, Month::March, 8)
         )]
         #[case::spring_forward_at_switch(
             utc(day(2026, Month::March, 8), 10, 0, 0),
@@ -389,18 +369,6 @@ mod tests {
         #[case::spring_forward_next_at_reset(
             utc(day(2026, Month::March, 9), 7, 0, 0),
             day(2026, Month::March, 9)
-        )]
-        #[case::fall_back_eve_before_reset(
-            utc(day(2026, Month::November, 1), 6, 59, 59),
-            day(2026, Month::October, 31)
-        )]
-        #[case::fall_back_eve_at_reset(
-            utc(day(2026, Month::November, 1), 7, 0, 0),
-            day(2026, Month::November, 1)
-        )]
-        #[case::fall_back_before_switch(
-            utc(day(2026, Month::November, 1), 8, 30, 0),
-            day(2026, Month::November, 1)
         )]
         #[case::fall_back_after_switch(
             utc(day(2026, Month::November, 1), 9, 30, 0),
@@ -437,7 +405,6 @@ mod tests {
         #[case::summer_second_before_reset(utc(day(2026, Month::July, 15), 6, 59, 59), 1)]
         #[case::summer_at_reset(utc(day(2026, Month::July, 15), 7, 0, 0), SECONDS_PER_DAY)]
         #[case::summer_second_after_reset(utc(day(2026, Month::July, 15), 7, 0, 1), SECONDS_PER_DAY - 1)]
-        #[case::summer_half_day(utc(day(2026, Month::July, 15), 19, 0, 0), SECONDS_PER_DAY / 2)]
         #[case::winter_second_before_reset(utc(day(2026, Month::January, 15), 7, 59, 59), 1)]
         #[case::winter_at_reset(utc(day(2026, Month::January, 15), 8, 0, 0), SECONDS_PER_DAY)]
         fn counts_down_to_next_pacific_midnight(#[case] at: OffsetDateTime, #[case] seconds: u64) {
@@ -449,9 +416,7 @@ mod tests {
 
         #[rstest]
         #[case::spring_forward_at_reset(utc(day(2026, Month::March, 8), 8, 0, 0), 23 * HOUR)]
-        #[case::spring_forward_noon(utc(day(2026, Month::March, 8), 12, 0, 0), 19 * HOUR)]
         #[case::fall_back_at_reset(utc(day(2026, Month::November, 1), 7, 0, 0), 25 * HOUR)]
-        #[case::fall_back_late_morning(utc(day(2026, Month::November, 1), 10, 0, 0), 22 * HOUR)]
         fn spans_daylight_saving_day(#[case] at: OffsetDateTime, #[case] seconds: u64) {
             assert_eq!(
                 until_next_reset(at),

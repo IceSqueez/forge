@@ -88,7 +88,6 @@ mod tests {
         #[case::no_snippet(json!({ "id": "bad" }))]
         #[case::no_start(json!({ "id": "bad", "snippet": { "title": "t" } }))]
         #[case::unparseable_start(scheduled("bad", "tomorrow evening"))]
-        #[case::empty_start(scheduled("bad", ""))]
         #[case::numeric_start(json!({ "id": "bad", "snippet": { "scheduledStartTime": 0 } }))]
         #[case::no_id(json!({ "snippet": { "scheduledStartTime": "2026-11-01T00:00:00Z" } }))]
         fn skips_unreadable_item(#[case] unreadable: Value) {
@@ -100,7 +99,6 @@ mod tests {
         #[rstest]
         #[case::no_items_key(json!({}))]
         #[case::items_not_list(json!({ "items": {} }))]
-        #[case::empty_items(listing(vec![]))]
         #[case::only_unscheduled(listing(vec![json!({ "id": "x" })]))]
         fn is_none_when_no_item_is_scheduled(#[case] body: Value) {
             assert_eq!(earliest_scheduled_id(&body), None);

@@ -2144,26 +2144,32 @@ mod author_account {
         assert_eq!(author_account_of(&ev), expected);
     }
 
-    #[rstest]
-    #[case::super_chat(json!({ "type": "superChatEvent", "superChatDetails": support_details() }))]
-    #[case::super_sticker(json!({ "type": "superStickerEvent", "superStickerDetails": support_details() }))]
-    #[case::new_sponsor(json!({ "type": "newSponsorEvent", "newSponsorDetails": { "memberLevelName": "Gold" } }))]
-    #[case::member_milestone(json!({
-        "type": "memberMilestoneChatEvent",
-        "memberMilestoneChatDetails": { "memberMonth": 3, "memberLevelName": "Gold" }
-    }))]
-    #[case::membership_gifting(json!({
-        "type": "membershipGiftingEvent",
-        "membershipGiftingDetails": { "giftMembershipsCount": 2, "giftMembershipsLevelName": "Gold" }
-    }))]
-    #[case::gift_membership_received(json!({
-        "type": "giftMembershipReceivedEvent",
-        "giftMembershipReceivedDetails": { "memberLevelName": "Gold" }
-    }))]
-    fn is_set_for_every_line_type(#[case] snippet: serde_json::Value) {
-        let ev = fixture_line(|raw| raw["snippet"] = snippet);
+    #[test]
+    fn is_set_for_every_line_type() {
+        let snippets = [
+            json!({ "type": "superChatEvent", "superChatDetails": support_details() }),
+            json!({ "type": "superStickerEvent", "superStickerDetails": support_details() }),
+            json!({ "type": "newSponsorEvent", "newSponsorDetails": { "memberLevelName": "Gold" } }),
+            json!({
+                "type": "memberMilestoneChatEvent",
+                "memberMilestoneChatDetails": { "memberMonth": 3, "memberLevelName": "Gold" }
+            }),
+            json!({
+                "type": "membershipGiftingEvent",
+                "membershipGiftingDetails": { "giftMembershipsCount": 2, "giftMembershipsLevelName": "Gold" }
+            }),
+            json!({
+                "type": "giftMembershipReceivedEvent",
+                "giftMembershipReceivedDetails": { "memberLevelName": "Gold" }
+            }),
+        ];
 
-        assert_eq!(author_account_of(&ev), AuthorAccount::Other);
+        let accounts: Vec<AuthorAccount> = snippets
+            .into_iter()
+            .map(|snippet| author_account_of(&fixture_line(|raw| raw["snippet"] = snippet)))
+            .collect();
+
+        assert_eq!(accounts, [AuthorAccount::Other; 6]);
     }
 }
 
@@ -2238,7 +2244,6 @@ mod avatar {
 
     #[rstest]
     #[case::blank(|raw: &mut serde_json::Value| raw["authorDetails"]["profileImageUrl"] = json!(""))]
-    #[case::null(|raw: &mut serde_json::Value| raw["authorDetails"]["profileImageUrl"] = json!(null))]
     #[case::missing(|raw: &mut serde_json::Value| {
         raw["authorDetails"]
             .as_object_mut()

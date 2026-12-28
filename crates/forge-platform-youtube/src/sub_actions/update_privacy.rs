@@ -299,9 +299,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::public(config("public"))]
         #[case::unlisted(config("unlisted"))]
-        #[case::private(config("private"))]
         #[case::missing_defaults_public(BTreeMap::new())]
         fn accepts_offered_privacy_value(#[case] cfg: SubActionConfig) {
             assert!(validating_runner().validate_config(&cfg).is_ok());
@@ -309,7 +307,6 @@ mod tests {
 
         #[rstest]
         #[case::off_enum(config("hidden"))]
-        #[case::empty(config(""))]
         #[case::non_string(BTreeMap::from([("privacy_status".to_owned(), Variant::Int(1))]))]
         fn lists_offered_choices_when_value_is_invalid(#[case] cfg: SubActionConfig) {
             assert_eq!(

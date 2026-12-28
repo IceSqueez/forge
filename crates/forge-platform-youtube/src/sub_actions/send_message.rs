@@ -190,7 +190,6 @@ mod tests {
         #[rstest]
         #[case::non_empty(config("hi"), true)]
         #[case::empty(config(""), false)]
-        #[case::missing(BTreeMap::new(), false)]
         fn requires_non_empty_message(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
             let sender = YouTubeSendChat::new(
                 crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),

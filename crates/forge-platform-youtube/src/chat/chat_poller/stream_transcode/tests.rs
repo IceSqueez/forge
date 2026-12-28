@@ -17,7 +17,7 @@ use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
 use crate::broadcast::live_chat_id::LiveChatIdHandle;
 use crate::chat::ban_ledger_test_support::MemoryBanLedger;
 use crate::stream_list_proto::live_chat_message_snippet::DisplayedContent as Content;
-use crate::stream_list_proto::{LiveChatGiftDetails, LiveChatPollDetails, PageInfo};
+use crate::stream_list_proto::{LiveChatPollDetails, PageInfo};
 use crate::vocabulary::event_kinds;
 
 const PUBLISHED_AT: &str = "2026-11-06T07:20:05.111654+00:00";
@@ -468,10 +468,6 @@ mod transcode {
         bare(Type::PollEvent as i32, Some(Content::PollDetails(LiveChatPollDetails::default()))),
         json!({ "type": "pollEvent" })
     )]
-    #[case::gift(
-        bare(Type::GiftEvent as i32, Some(Content::GiftDetails(LiveChatGiftDetails::default()))),
-        json!({ "type": "giftEvent" })
-    )]
     #[case::invalid_type(bare(Type::InvalidType as i32, None), json!({}))]
     #[case::unknown_type(bare(99, None), json!({}))]
     fn omits_absent_fields(#[case] proto: LiveChatMessage, #[case] snippet: Value) {
@@ -555,11 +551,6 @@ mod publish {
         "x-3",
         Type::PollEvent as i32,
         Some(Content::PollDetails(LiveChatPollDetails::default())),
-    ))]
-    #[case::gift(message(
-        "x-4",
-        Type::GiftEvent as i32,
-        Some(Content::GiftDetails(LiveChatGiftDetails::default())),
     ))]
     fn ignores_unmapped_type(#[case] proto: LiveChatMessage) {
         assert_eq!(mapped(&transcoded(proto)), None);

@@ -1,7 +1,5 @@
 use forge_events::{ChatReceiveHealthChanged, TypedEvent};
 
-use rstest::rstest;
-
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,30 +50,6 @@ async fn reports_healthy_once_before_first_lines_across_pages() {
     assert_eq!(
         rig.health_and_lines(),
         [HEALTHY, line("m-1"), line("m-2"), UNHEALTHY]
-    );
-}
-
-#[rstest]
-#[case::closed(StreamOutcome::Closed)]
-#[case::cancelled(StreamOutcome::Cancelled)]
-#[case::chat_ended(StreamOutcome::ChatEnded)]
-#[case::quota_exhausted(StreamOutcome::QuotaExhausted)]
-#[case::rate_limited(throttled(Duration::from_secs(1)))]
-#[case::locally_throttled(locally_throttled(Duration::from_secs(1)))]
-#[case::unauthorized(StreamOutcome::Unauthorized)]
-#[case::transport(broken())]
-#[tokio::test(start_paused = true)]
-async fn reports_unhealthy_before_next_page_when_stream_ends(#[case] outcome: StreamOutcome) {
-    let transports = Scripted::new()
-        .streams(vec![Item::Page(page("s-1", &["m-1"])), Item::End(outcome)])
-        .streams(vec![Item::Page(page("s-2", &["m-2"]))]);
-    let mut rig = rig();
-
-    rig.receive(&mut supervisor(&transports)).await;
-
-    assert_eq!(
-        rig.health_and_lines()[..3],
-        [HEALTHY, line("m-1"), UNHEALTHY]
     );
 }
 

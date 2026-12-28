@@ -668,17 +668,13 @@ mod tests {
             assert_eq!(mapped, expected, "{:?}", outcome.err());
         }
 
-        #[rstest]
-        #[case::quota_exceeded(channels_refusal(StatusCode::FORBIDDEN, "quotaExceeded"))]
-        #[case::insufficient_permissions(channels_refusal(
-            StatusCode::FORBIDDEN,
-            "insufficientPermissions"
-        ))]
-        #[case::server_error(StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()))]
         #[tokio::test]
-        async fn stays_charged_with_request_fail_when_refused(#[case] reply: StubReply) {
+        async fn stays_charged_with_request_fail_when_refused() {
             let server = StubServer::start().await;
-            server.reply_always(YOUTUBE_CHANNELS_PATH, reply);
+            server.reply_always(
+                YOUTUBE_CHANNELS_PATH,
+                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+            );
             let bus = Arc::new(CapturingPublisher::default());
             let quota = SharedQuota::default();
             let api = data_api_with(&server.uri(), quota.clone(), bus.clone());

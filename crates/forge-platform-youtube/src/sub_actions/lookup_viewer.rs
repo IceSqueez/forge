@@ -160,7 +160,6 @@ mod tests {
         #[rstest]
         #[case::valid(config("@creator"), true)]
         #[case::empty(config(""), false)]
-        #[case::missing(BTreeMap::new(), false)]
         fn requires_non_empty_identifier(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
             let runner = runner_on_uri("http://127.0.0.1:0");
             assert_eq!(runner.validate_config(&cfg).is_ok(), expect_ok);

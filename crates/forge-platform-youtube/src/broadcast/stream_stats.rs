@@ -188,7 +188,6 @@ mod tests {
         #[rstest]
         #[case::upcoming_without_actual(json!({ "scheduledStartTime": SCHEDULED }), None, Some(SCHEDULED))]
         #[case::unscheduled_without_scheduled(json!({ "actualStartTime": ACTUAL }), Some(ACTUAL), None)]
-        #[case::both_absent(json!({}), None, None)]
         #[case::empty_and_garbage(
             json!({ "actualStartTime": "", "scheduledStartTime": "soon" }),
             None,

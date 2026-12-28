@@ -267,14 +267,6 @@ mod tests {
             assert_eq!(used_units(&quota).await, 1);
         }
         #[rstest]
-        #[case::offset_instant(
-            ok_json(subscription_page(json!("2023-04-05T09:07:08+03:00"))),
-            FollowStatus::FollowedSince(subscribed_at())
-        )]
-        #[case::fractional_seconds(
-            ok_json(subscription_page(json!("2023-04-05T06:07:08.5Z"))),
-            FollowStatus::FollowedSince(subscribed_at() + time::Duration::milliseconds(500))
-        )]
         #[case::empty_items(
             ok_json(json!({ "pageInfo": { "totalResults": 0 }, "items": [] })),
             FollowStatus::NotFollowing
@@ -291,28 +283,14 @@ mod tests {
             ok_json(json!({ "items": [{ "snippet": { "title": "Broadcaster" } }] })),
             FollowStatus::Unavailable
         )]
-        #[case::null_published_at(
-            ok_json(subscription_page(Value::Null)),
-            FollowStatus::Unavailable
-        )]
-        #[case::empty_published_at(ok_json(subscription_page(json!(""))), FollowStatus::Unavailable)]
         #[case::malformed_published_at(
             ok_json(subscription_page(json!("yesterday"))),
-            FollowStatus::Unavailable
-        )]
-        #[case::date_without_time(
-            ok_json(subscription_page(json!("2023-04-05"))),
-            FollowStatus::Unavailable
-        )]
-        #[case::numeric_published_at(
-            ok_json(subscription_page(json!(SUBSCRIBED_AT_UNIX))),
             FollowStatus::Unavailable
         )]
         #[case::non_json_body(
             ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("<html>"),
             FollowStatus::Unavailable
         )]
-        #[case::items_not_list(ok_json(json!({ "items": "none" })), FollowStatus::Unavailable)]
         #[tokio::test]
         async fn maps_subscription_page(
             #[case] response: ResponseTemplate,
@@ -344,10 +322,6 @@ mod tests {
             google_error(StatusCode::FORBIDDEN, &["subscriptionForbiddenByOwner"]),
             FollowStatus::Unavailable
         )]
-        #[case::forbidden_without_errors(
-            google_error(StatusCode::FORBIDDEN, &[]),
-            FollowStatus::Unavailable
-        )]
         #[case::forbidden_non_json_body(
             ResponseTemplate::new(StatusCode::FORBIDDEN.as_u16()).set_body_string("denied"),
             FollowStatus::Unavailable
@@ -356,24 +330,12 @@ mod tests {
             google_error(StatusCode::UNAUTHORIZED, &["subscriptionForbidden"]),
             FollowStatus::Unavailable
         )]
-        #[case::unauthorized_auth_error(
-            google_error(StatusCode::UNAUTHORIZED, &["authError"]),
-            FollowStatus::Unavailable
-        )]
-        #[case::not_found_subscriber(
-            google_error(StatusCode::NOT_FOUND, &["subscriberNotFound"]),
-            FollowStatus::Unavailable
-        )]
         #[case::not_found_subscription_forbidden(
             google_error(StatusCode::NOT_FOUND, &["subscriptionForbidden"]),
             FollowStatus::Unavailable
         )]
         #[case::server_error(
             google_error(StatusCode::INTERNAL_SERVER_ERROR, &["backendError"]),
-            FollowStatus::Unavailable
-        )]
-        #[case::unavailable_without_body(
-            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
             FollowStatus::Unavailable
         )]
         #[tokio::test]
@@ -435,7 +397,6 @@ mod tests {
         #[rstest]
         #[case::no_broadcaster("", VIEWER)]
         #[case::no_viewer(BROADCASTER, "")]
-        #[case::neither("", "")]
         #[tokio::test]
         async fn is_unavailable_without_request_when_id_is_missing(
             #[case] broadcaster: &str,

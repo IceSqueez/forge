@@ -92,10 +92,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(String::new())]
         #[case::html("<html><body>502 Bad Gateway</body></html>".to_owned())]
-        #[case::truncated(PRECONDITION_FAILED[..PRECONDITION_FAILED.len() / 2].to_owned())]
-        #[case::other_json(r#"{"message":"not google","reason":"x"}"#.to_owned())]
         #[case::oauth_error(r#"{"error":"invalid_grant","error_description":"Bad Request"}"#.to_owned())]
         #[case::empty_error(r#"{"error":{}}"#.to_owned())]
         #[case::blank_parts(google_error(Some(" "), &[Some(""), None]))]

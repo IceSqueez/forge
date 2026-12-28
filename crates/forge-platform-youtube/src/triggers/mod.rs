@@ -55,7 +55,6 @@ mod tests {
     };
 
     use crate::register_youtube_triggers;
-    use rstest::rstest;
 
     fn youtube_registry() -> TriggerRegistry {
         let mut registry = TriggerRegistry::new();
@@ -83,22 +82,32 @@ mod tests {
     mod registry {
         use super::*;
 
-        #[rstest]
-        #[case::chat_message("youtube.chat.message")]
-        #[case::chat_command("youtube.chat.command")]
-        #[case::chat_super_chat("youtube.chat.super_chat")]
-        #[case::chat_super_sticker("youtube.chat.super_sticker")]
-        #[case::channel_member("youtube.channel.member")]
-        #[case::channel_member_milestone("youtube.channel.member_milestone")]
-        #[case::channel_user_banned("youtube.channel.user_banned")]
-        #[case::chat_message_deleted("youtube.chat.message_deleted")]
-        #[case::channel_member_gift("youtube.channel.member_gift")]
-        #[case::channel_member_gift_received("youtube.channel.member_gift_received")]
-        #[case::stream_online("youtube.stream.online")]
-        #[case::stream_offline("youtube.stream.offline")]
-        #[case::stream_title_changed("youtube.stream.title_changed")]
-        fn registers_stored_kind_id(#[case] id: &str) {
-            assert!(youtube_registry().get(id).is_some());
+        #[test]
+        fn registers_every_stored_kind_id() {
+            let mut ids: Vec<String> = youtube_registry()
+                .all()
+                .map(|descriptor| descriptor.id().to_string())
+                .collect();
+            ids.sort();
+
+            assert_eq!(
+                ids,
+                [
+                    "youtube.channel.member",
+                    "youtube.channel.member_gift",
+                    "youtube.channel.member_gift_received",
+                    "youtube.channel.member_milestone",
+                    "youtube.channel.user_banned",
+                    "youtube.chat.command",
+                    "youtube.chat.message",
+                    "youtube.chat.message_deleted",
+                    "youtube.chat.super_chat",
+                    "youtube.chat.super_sticker",
+                    "youtube.stream.offline",
+                    "youtube.stream.online",
+                    "youtube.stream.title_changed",
+                ]
+            );
         }
     }
 
@@ -131,23 +140,26 @@ mod tests {
     mod broadcast_triggers {
         use super::*;
 
-        #[rstest]
-        #[case::online("youtube.stream.online")]
-        #[case::offline("youtube.stream.offline")]
-        #[case::title_changed("youtube.stream.title_changed")]
-        fn declare_no_actor_variables(#[case] id: &str) {
+        #[test]
+        fn declare_no_actor_variables() {
             let registry = youtube_registry();
-            let descriptor = registry.get(id).unwrap();
-            let declared = declared_names(descriptor);
-            let stack = descriptor.build_arg_stack(&empty_event(descriptor));
-            for role in ActorRole::ALL {
-                for slot in ActorSlot::ALL {
-                    let name = CanonicalVariable::actor(role, slot).name();
-                    assert!(
-                        !declared.contains(&name.to_owned()),
-                        "'{id}' declares '{name}'"
-                    );
-                    assert_eq!(stack.get(name), None, "'{id}' sets '{name}'");
+            for id in [
+                "youtube.stream.online",
+                "youtube.stream.offline",
+                "youtube.stream.title_changed",
+            ] {
+                let descriptor = registry.get(id).unwrap();
+                let declared = declared_names(descriptor);
+                let stack = descriptor.build_arg_stack(&empty_event(descriptor));
+                for role in ActorRole::ALL {
+                    for slot in ActorSlot::ALL {
+                        let name = CanonicalVariable::actor(role, slot).name();
+                        assert!(
+                            !declared.contains(&name.to_owned()),
+                            "'{id}' declares '{name}'"
+                        );
+                        assert_eq!(stack.get(name), None, "'{id}' sets '{name}'");
+                    }
                 }
             }
         }

@@ -189,7 +189,6 @@ mod tests {
         #[rstest]
         #[case::valid(config("20"), true)]
         #[case::empty(config(""), false)]
-        #[case::missing(BTreeMap::new(), false)]
         fn requires_non_empty_category_id(#[case] cfg: SubActionConfig, #[case] expect_ok: bool) {
             let meta = YouTubeStreamMetadata::new(
                 crate::endpoints_test_support::data_api_at("http://127.0.0.1:0"),

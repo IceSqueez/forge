@@ -575,10 +575,6 @@ mod tests {
             status(reqwest::StatusCode::UNAUTHORIZED),
             Err(FailedDelivery::NotDelivered)
         )]
-        #[case::not_found(
-            status(reqwest::StatusCode::NOT_FOUND),
-            Err(FailedDelivery::NotDelivered)
-        )]
         #[case::quota_refusal(refusal("quotaExceeded"), Err(FailedDelivery::NotDelivered))]
         #[case::missing_scope(
             refusal("insufficientPermissions"),

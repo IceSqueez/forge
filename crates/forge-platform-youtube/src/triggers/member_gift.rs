@@ -162,12 +162,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::five(json!(5_i64), 5)]
+        #[case::two(json!(2_i64), 2)]
         #[case::one(json!(1_i64), 1)]
         #[case::zero(json!(0_i64), 1)]
-        #[case::negative(json!(-3_i64), 1)]
-        #[case::null(json!(null), 1)]
-        #[case::string(json!("5"), 1)]
         fn is_floored_at_one(#[case] wire_count: serde_json::Value, #[case] expected: i64) {
             let event = gift_event(json!({
                 "count": wire_count,

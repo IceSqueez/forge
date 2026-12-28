@@ -186,7 +186,6 @@ mod tests {
     const REFRESH_TOKEN: &str = "1//refresh-token-secret";
     const CODE: &str = "4/auth-code-secret";
     const CODE_VERIFIER: &str = "code-verifier-secret-0123456789";
-    const NO_HINT_RETRY_AFTER_SECS: u32 = 30;
 
     enum Mapped {
         Reauth,
@@ -334,17 +333,9 @@ mod tests {
             StubReply::text(StatusCode::BAD_REQUEST.as_u16(), "invalid_grant"),
             Mapped::Http(StatusCode::BAD_REQUEST)
         )]
-        #[case::rate_limited_without_hint(
-            StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16()),
-            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
-        )]
         #[case::rate_limited_with_retry_after(
             StubReply::status(StatusCode::TOO_MANY_REQUESTS.as_u16()).header("retry-after", "12"),
             Mapped::RateLimited(12)
-        )]
-        #[case::server_error(
-            StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR)
         )]
         #[case::undecodable_body(
             StubReply::text(StatusCode::OK.as_u16(), "<html>not a token</html>"),

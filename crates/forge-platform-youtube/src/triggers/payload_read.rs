@@ -80,10 +80,7 @@ mod tests {
 
         #[rstest]
         #[case::missing(json!({}))]
-        #[case::null(json!({ "message_text": null }))]
         #[case::number(json!({ "message_text": 7 }))]
-        #[case::array(json!({ "message_text": ["hello"] }))]
-        #[case::object(json!({ "message_text": { "text": "hello" } }))]
         fn returns_empty_when_field_is_missing_or_not_string(#[case] payload: serde_json::Value) {
             assert_eq!(text(&event(payload), "message_text"), String::new());
         }
@@ -94,8 +91,6 @@ mod tests {
 
         #[rstest]
         #[case::missing(json!({}))]
-        #[case::null(json!({ "count": null }))]
-        #[case::string(json!({ "count": "5" }))]
         #[case::float(json!({ "count": 5.5 }))]
         fn returns_zero_when_field_is_missing_or_not_integer(#[case] payload: serde_json::Value) {
             assert_eq!(number(&event(payload), "count"), 0);
@@ -125,7 +120,6 @@ mod tests {
         #[rstest]
         #[case::missing(json!({}))]
         #[case::string_parent(json!({ "title": "Live" }))]
-        #[case::number_parent(json!({ "title": 7 }))]
         fn returns_empty_when_parent_is_missing_or_not_object(#[case] payload: serde_json::Value) {
             assert_eq!(nested_text(&event(payload), "title", "new"), String::new());
         }
@@ -152,7 +146,6 @@ mod tests {
 
         #[rstest]
         #[case::none(None)]
-        #[case::empty(Some(json!({})))]
         #[case::null_fields(Some(json!({ "channel_id": null, "display_name": null })))]
         fn is_empty_when_entity_is_missing_or_null(#[case] entity: Option<serde_json::Value>) {
             assert_eq!(

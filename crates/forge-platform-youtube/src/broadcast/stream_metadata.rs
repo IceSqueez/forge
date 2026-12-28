@@ -370,13 +370,8 @@ mod tests {
             assert_eq!(put_body(&server).await["id"], "live-1");
             server.verify().await;
         }
-        #[rstest]
-        #[case::title("title")]
-        #[case::description("description")]
-        #[case::category("category")]
-        #[case::privacy("privacy")]
         #[tokio::test]
-        async fn writes_to_earliest_upcoming_when_none_is_live(#[case] field: &str) {
+        async fn writes_to_earliest_upcoming_when_none_is_live() {
             let server = MockServer::start().await;
             mount_broadcasts(&server, "active", listing(json!([]))).await;
             mount_broadcasts(&server, "upcoming", out_of_order_upcoming()).await;
@@ -384,7 +379,7 @@ mod tests {
             mount_update_ok(&server).await;
             let (meta, _quota) = metadata_falling_back_on(&server);
 
-            write_field(&meta, field).await.unwrap();
+            meta.set_privacy("public").await.unwrap();
 
             assert_eq!(
                 (

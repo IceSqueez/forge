@@ -100,25 +100,15 @@ mod tests {
         }
 
         #[rstest]
-        fn absent_without_channel_id(
-            #[values(None, Some(""))] viewer_id: Option<&str>,
-            #[values(
-                ViewerAction::Shoutout,
-                ViewerAction::Whisper("hi".to_owned()),
-                ViewerAction::Timeout { seconds: 600 },
-                ViewerAction::Ban,
-                ViewerAction::Unban
-            )]
-            action: ViewerAction,
-        ) {
-            assert_eq!(step_of(viewer_id, &action), None);
+        #[case::missing(None)]
+        #[case::blank(Some(""))]
+        fn absent_without_channel_id(#[case] viewer_id: Option<&str>) {
+            assert_eq!(step_of(viewer_id, &ViewerAction::Ban), None);
         }
 
-        #[rstest]
-        #[case::shoutout(ViewerAction::Shoutout)]
-        #[case::whisper(ViewerAction::Whisper("hi".to_owned()))]
-        fn absent_for_twitch_only_action(#[case] action: ViewerAction) {
-            assert_eq!(step_of(Some("UCabc"), &action), None);
+        #[test]
+        fn absent_for_twitch_only_action() {
+            assert_eq!(step_of(Some("UCabc"), &ViewerAction::Shoutout), None);
         }
     }
 

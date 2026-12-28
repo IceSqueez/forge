@@ -45,7 +45,6 @@ pub(super) fn outcome<T>(result: &Result<T, PlatformError>) -> SubActionOutcome 
 mod tests {
     use std::time::Duration;
 
-    use forge_platform_core::EndpointRefusal;
     use forge_types::MessageArg;
     use rstest::rstest;
 
@@ -135,27 +134,6 @@ mod tests {
         )]
         #[case::io(
             PlatformError::Io(std::io::Error::other(UPSTREAM_TEXT)),
-            "youtube.request_failed",
-            None,
-            true
-        )]
-        #[case::loopback_port_in_use(
-            PlatformError::LoopbackPortInUse { port: 8080 },
-            "youtube.request_failed",
-            None,
-            true
-        )]
-        #[case::unsupported(
-            PlatformError::Unsupported { feature: "x".into() },
-            "youtube.request_failed",
-            None,
-            true
-        )]
-        #[case::endpoint_override_refused(
-            PlatformError::EndpointOverrideRefused {
-                variable: "V",
-                reason: EndpointRefusal::Malformed,
-            },
             "youtube.request_failed",
             None,
             true

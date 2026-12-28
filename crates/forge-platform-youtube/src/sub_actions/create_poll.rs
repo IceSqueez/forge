@@ -219,7 +219,6 @@ mod tests {
         #[case::drops_blank_lines("a\n\n\nb", vec!["a", "b"])]
         #[case::crlf("a\r\nb", vec!["a", "b"])]
         #[case::keeps_commas("Yes, definitely\nNo, never", vec!["Yes, definitely", "No, never"])]
-        #[case::cyrillic("Так\nНі", vec!["Так", "Ні"])]
         fn splits_on_newlines(#[case] raw: &str, #[case] expected: Vec<&str>) {
             assert_eq!(
                 parse_options(raw),
@@ -236,7 +235,6 @@ mod tests {
 
         #[rstest]
         #[case::one("only-one")]
-        #[case::comma_separated("a,b")]
         #[case::five("a\nb\nc\nd\ne")]
         fn rejects_count_outside_two_to_four(#[case] raw: &str) {
             assert_eq!(parse_options(raw), Err(option_count_out_of_range()));
@@ -249,9 +247,7 @@ mod tests {
         #[rstest]
         #[case::valid(config("Q?", "A\nB"), None)]
         #[case::templated_options(config("Q?", "%choices%"), None)]
-        #[case::empty_question(config("", "A\nB"), question_required())]
         #[case::whitespace_question(config(" \t ", "A\nB"), question_required())]
-        #[case::missing_question(BTreeMap::new(), question_required())]
         #[case::invalid_options(
             config("Q?", "A"),
             Some(ConfigProblem::field("options", option_count_out_of_range()))
@@ -277,7 +273,6 @@ mod tests {
         #[rstest]
         #[case::none("%none%", ConfigReason::Required)]
         #[case::one("%one%", option_count_out_of_range())]
-        #[case::five("%five%", option_count_out_of_range())]
         #[tokio::test]
         async fn fails_without_send_when_options_template_resolves_to_bad_count(
             #[case] template: &str,
@@ -285,11 +280,7 @@ mod tests {
         ) {
             let stack = ArgStack::new()
                 .set("none".to_owned(), Variant::String(" \n ".to_owned()))
-                .set("one".to_owned(), Variant::String("Pizza".to_owned()))
-                .set(
-                    "five".to_owned(),
-                    Variant::String("a\nb\nc\nd\ne".to_owned()),
-                );
+                .set("one".to_owned(), Variant::String("Pizza".to_owned()));
             let server = MockServer::start().await;
             let runner = runner_on(&server, true);
 

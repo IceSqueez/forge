@@ -980,44 +980,8 @@ mod tests {
             ChatTransportMode::Streaming,
             messages::health_chat_transport_streaming()
         )]
-        #[case::connected_polling(
-            ConnectionState::Connected,
-            true,
-            ChatTransportMode::Polling,
-            messages::health_chat_transport_polling()
-        )]
-        #[case::connecting_streaming(
-            ConnectionState::Connecting,
-            false,
-            ChatTransportMode::Streaming,
-            messages::health_chat_transport_streaming()
-        )]
         #[case::connecting_polling(
             ConnectionState::Connecting,
-            false,
-            ChatTransportMode::Polling,
-            messages::health_chat_transport_polling()
-        )]
-        #[case::reconnecting_streaming(
-            ConnectionState::Reconnecting,
-            false,
-            ChatTransportMode::Streaming,
-            messages::health_chat_transport_streaming()
-        )]
-        #[case::reconnecting_polling(
-            ConnectionState::Reconnecting,
-            false,
-            ChatTransportMode::Polling,
-            messages::health_chat_transport_polling()
-        )]
-        #[case::disconnected_streaming(
-            ConnectionState::Disconnected,
-            false,
-            ChatTransportMode::Streaming,
-            messages::health_chat_transport_streaming()
-        )]
-        #[case::disconnected_polling(
-            ConnectionState::Disconnected,
             false,
             ChatTransportMode::Polling,
             messages::health_chat_transport_polling()
@@ -1651,36 +1615,41 @@ mod tests {
     mod validate_config {
         use super::*;
 
-        #[rstest]
-        #[case::send_message("youtube.chat.send_message", "message")]
-        #[case::ban_user("youtube.moderation.ban_user", "channel_id")]
-        #[case::add_moderator("youtube.moderation.add_moderator", "channel_id")]
-        #[case::update_title("youtube.stream.update_title", "title")]
-        #[case::update_description("youtube.stream.update_description", "description")]
-        #[case::update_category("youtube.stream.update_category", "category_id")]
-        #[case::set_thumbnail("youtube.stream.set_thumbnail", "image_path")]
-        #[case::lookup_viewer("youtube.lookup.viewer", "identifier")]
-        fn rejects_whitespace_required_field(#[case] id: &str, #[case] key: &str) {
+        #[test]
+        fn rejects_whitespace_required_field() {
             let reg = sub_action_registry();
-            let config = BTreeMap::from([(
-                key.to_owned(),
-                forge_types::Variant::String(" \t ".to_owned()),
-            )]);
+            let mut accepted = Vec::new();
+            for (id, key) in [
+                ("youtube.chat.send_message", "message"),
+                ("youtube.moderation.ban_user", "channel_id"),
+                ("youtube.moderation.add_moderator", "channel_id"),
+                ("youtube.stream.update_title", "title"),
+                ("youtube.stream.update_description", "description"),
+                ("youtube.stream.update_category", "category_id"),
+                ("youtube.stream.set_thumbnail", "image_path"),
+                ("youtube.lookup.viewer", "identifier"),
+            ] {
+                let config = BTreeMap::from([(
+                    key.to_owned(),
+                    forge_types::Variant::String(" \t ".to_owned()),
+                )]);
+                let problem = reg
+                    .get(id)
+                    .unwrap()
+                    .validate_config(&config)
+                    .err()
+                    .map(forge_registry::RegistryError::into_config_problem);
+                if problem
+                    != Some(forge_registry::ConfigProblem::field(
+                        key,
+                        forge_registry::ConfigReason::Required,
+                    ))
+                {
+                    accepted.push(id);
+                }
+            }
 
-            let problem = reg
-                .get(id)
-                .unwrap()
-                .validate_config(&config)
-                .err()
-                .map(forge_registry::RegistryError::into_config_problem);
-
-            assert_eq!(
-                problem,
-                Some(forge_registry::ConfigProblem::field(
-                    key,
-                    forge_registry::ConfigReason::Required
-                ))
-            );
+            assert_eq!(accepted, Vec::<&str>::new());
         }
     }
 

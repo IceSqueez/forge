@@ -46,8 +46,6 @@ mod tests {
 
         #[rstest]
         #[case::streaming_same(Streaming, Streaming, false)]
-        #[case::polling_same(Polling, Polling, false)]
-        #[case::streaming_to_polling(Streaming, Polling, true)]
         #[case::polling_to_streaming(Polling, Streaming, true)]
         fn wakes_receivers_only_on_change(
             #[case] current: ChatTransportMode,

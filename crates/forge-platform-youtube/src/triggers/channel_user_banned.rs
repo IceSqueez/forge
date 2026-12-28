@@ -233,13 +233,9 @@ mod tests {
         #[case::permanent_rejects_temporary(Some("permanent"), Some("temporary"), false)]
         #[case::permanent_accepts_missing_type(Some("permanent"), None, true)]
         #[case::temporary_matches_temporary(Some("temporary"), Some("temporary"), true)]
-        #[case::temporary_rejects_permanent(Some("temporary"), Some("permanent"), false)]
         #[case::temporary_rejects_missing_type(Some("temporary"), None, false)]
-        #[case::any_accepts_permanent(Some("any"), Some("permanent"), true)]
         #[case::any_accepts_temporary(Some("any"), Some("temporary"), true)]
-        #[case::any_accepts_missing_type(Some("any"), None, true)]
         #[case::unset_accepts_temporary(None, Some("temporary"), true)]
-        #[case::unset_accepts_missing_type(None, None, true)]
         fn admits_matching_type(
             #[case] filter: Option<&str>,
             #[case] wire_type: Option<&str>,

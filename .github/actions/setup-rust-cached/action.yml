@@ -1,5 +1,5 @@
 name: Setup Rust with cache
-description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies, written only by the CI cache job; lint, clippy and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
+description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies, written only by the CI cache job; doc, clippy and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
 
 inputs:
   shared-key:
@@ -10,6 +10,10 @@ inputs:
     description: "Whether to save a new cache entry after this run. Set to 'false' on workflows that should READ the cache but not write new entries (e.g. pull-request runs and manual workflow_dispatch runs that would otherwise bloat storage with per-PR or per-run caches)."
     required: false
     default: 'true'
+  lookup-only:
+    description: "Only check whether an entry with exactly this key exists, without downloading it. A miss still saves after the job when save-if allows."
+    required: false
+    default: 'false'
 
 outputs:
   cache-hit:
@@ -48,3 +52,4 @@ runs:
         shared-key: ${{ inputs.shared-key }}-${{ steps.root-manifest.outputs.hash }}
         cache-on-failure: 'false'
         save-if: ${{ inputs.save-if }}
+        lookup-only: ${{ inputs.lookup-only }}

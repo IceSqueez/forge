@@ -126,7 +126,7 @@ jobs:
 
   cache:
     name: cache (${{ matrix.os }})
-    if: "${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && startsWith(github.event.head_commit.message, 'chore(release): ')) }}"
+    if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -141,7 +141,7 @@ jobs:
         id: setup
         uses: ./.github/actions/setup-rust-cached
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          lookup-only: 'true'
 
       - name: Install cargo-nextest
         if: steps.setup.outputs.cache-hit != 'true'
@@ -156,7 +156,7 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
-    needs: [lint, cache]
+    needs: lint
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:

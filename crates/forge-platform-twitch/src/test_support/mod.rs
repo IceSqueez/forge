@@ -1,4 +1,7 @@
 pub(crate) mod bot_account;
+mod live_bundle;
+
+pub(crate) use live_bundle::*;
 
 use forge_events::test_support::NullPublisher;
 use forge_storage::test_support::MemoryCredentials;
@@ -330,29 +333,4 @@ pub(crate) fn unreachable_twitch_endpoints() -> PlatformEndpoints {
             "ws://127.0.0.1:0",
         ),
     ])
-}
-
-pub(crate) struct TestBundle {
-    pub(crate) state: crate::chat::ChatSessionState,
-    pub(crate) tracker: crate::subscriptions::SubscriptionTracker,
-    pub(crate) creds: Arc<dyn forge_storage::CredentialsRepo>,
-    pub(crate) tier: crate::account::identity::BroadcasterTier,
-    pub(crate) transport: Arc<dyn HelixTransport>,
-    pub(crate) broadcaster_id: String,
-    pub(crate) credentials_manager:
-        Option<Arc<crate::credentials_manager::TwitchCredentialsManager>>,
-}
-
-impl Default for TestBundle {
-    fn default() -> Self {
-        Self {
-            state: crate::chat::ChatSessionState::Disconnected,
-            tracker: crate::subscriptions::SubscriptionTracker::default(),
-            creds: Arc::new(MemoryCredentials::default()),
-            tier: crate::account::identity::BroadcasterTier::Standard,
-            transport: Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
-            broadcaster_id: "1".to_owned(),
-            credentials_manager: None,
-        }
-    }
 }

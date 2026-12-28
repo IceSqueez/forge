@@ -59,49 +59,18 @@ impl FollowLookup for TwitchIntegrationBundle {
 mod tests {
     use std::sync::Arc;
 
-    use forge_net::TokenBucketRateLimiter;
-    use forge_platform_core::PlatformEndpoints;
-    use forge_types::OAuthToken;
     use rstest::rstest;
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::{Mock, ResponseTemplate};
 
     use super::*;
-    use crate::BroadcasterTier;
-    use crate::chat::ChatSessionState;
-    use crate::chat_platform::EVENT_CHANNEL_CAPACITY;
-    use crate::config::{HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
-    use crate::error::TwitchError;
-    use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
-    use crate::helix_gateway::helix_gateway;
-    use crate::test_support::{
-        MockCreds, MockTransport, endpoints_with, unreachable_twitch_endpoints,
-    };
-    use forge_events::EventChannel;
+    use crate::test_support::{LiveSetup, ScriptedHelix, live_bundle};
 
     const BROADCASTER: &str = "100000001";
     const VIEWER: &str = "200000042";
     const FOLLOWED_AT: &str = "2023-04-05T06:07:08Z";
     const FOLLOWED_AT_UNIX: i64 = 1_680_674_828;
-
-    struct StaleToken;
-
-    #[async_trait]
-    impl HelixTokenSource for StaleToken {
-        async fn access_token(&self) -> Result<OAuthToken, TwitchError> {
-            Ok(OAuthToken::new("stale-token"))
-        }
-    }
-
-    struct FreshTokenRefresher;
-
-    #[async_trait]
-    impl HelixTokenRefresher for FreshTokenRefresher {
-        async fn refresh(&self, _failed_token: &OAuthToken) -> Result<OAuthToken, TwitchError> {
-            Ok(OAuthToken::new("fresh-token"))
-        }
-    }
 
     fn followed_at() -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(FOLLOWED_AT_UNIX).unwrap()
@@ -120,49 +89,28 @@ mod tests {
         })
     }
 
-    fn bundle(
-        transport: Arc<dyn HelixTransport>,
-        broadcaster_id: &str,
-    ) -> Arc<TwitchIntegrationBundle> {
-        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier: BroadcasterTier::Affiliate,
-            transport,
-            broadcaster_id: broadcaster_id.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        })
+    fn setup() -> LiveSetup {
+        LiveSetup {
+            broadcaster_id: BROADCASTER.to_owned(),
+            ..LiveSetup::default()
+        }
     }
 
-    fn answering(body: Value) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning(Ok(body)));
-        let bundle = bundle(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            BROADCASTER,
-        );
-        (transport, bundle)
+    async fn answering(body: Value) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(setup().answering(vec![Ok(body)])).await
     }
 
-    fn over_http(endpoints: &PlatformEndpoints) -> Arc<TwitchIntegrationBundle> {
-        let transport = HelixHttpTransport::new(
-            helix_gateway(
-                endpoints,
-                Arc::new(TokenBucketRateLimiter::new(
-                    HELIX_BUDGET_CAPACITY,
-                    HELIX_BUDGET_WINDOW,
-                )),
-                Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY)),
-            )
-            .unwrap(),
-            "test-client".to_owned(),
-            Arc::new(StaleToken),
-        )
-        .with_refresher(Arc::new(FreshTokenRefresher));
-        bundle(Arc::new(transport), BROADCASTER)
-    }
-
-    fn api_override(server: &MockServer) -> PlatformEndpoints {
-        endpoints_with(&[(crate::endpoint_surfaces::TWITCH_API, &server.uri())])
+    async fn serving(response: ResponseTemplate) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        let (helix, bundle) = live_bundle(setup()).await;
+        Mock::given(method("GET"))
+            .and(path("/helix/channels/followers"))
+            .and(query_param("broadcaster_id", BROADCASTER))
+            .and(query_param("user_id", VIEWER))
+            .and(query_param("first", "1"))
+            .respond_with(response)
+            .mount(helix.server())
+            .await;
+        (helix, bundle)
     }
 
     mod follow_status {
@@ -178,19 +126,10 @@ mod tests {
 
         #[tokio::test]
         async fn queries_one_row_for_viewer() {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/helix/channels/followers"))
-                .and(query_param("broadcaster_id", BROADCASTER))
-                .and(query_param("user_id", VIEWER))
-                .and(query_param("first", "1"))
-                .respond_with(
-                    status(reqwest::StatusCode::OK)
-                        .set_body_json(follower_page(json!(FOLLOWED_AT))),
-                )
-                .mount(&server)
-                .await;
-            let bundle = over_http(&api_override(&server));
+            let (_helix, bundle) = serving(
+                status(reqwest::StatusCode::OK).set_body_json(follower_page(json!(FOLLOWED_AT))),
+            )
+            .await;
 
             let status = bundle.follow_status(VIEWER).await;
 
@@ -219,7 +158,7 @@ mod tests {
         #[case::date_without_time(follower_page(json!("2023-04-05")), FollowStatus::Unavailable)]
         #[tokio::test]
         async fn maps_follower_page(#[case] body: Value, #[case] expected: FollowStatus) {
-            let (_transport, bundle) = answering(body);
+            let (_helix, bundle) = answering(body).await;
 
             assert_eq!(bundle.follow_status(VIEWER).await, expected);
         }
@@ -235,13 +174,7 @@ mod tests {
         #[case::unauthorized_after_refresh(status(reqwest::StatusCode::UNAUTHORIZED))]
         #[tokio::test]
         async fn is_unavailable_when_api_fails(#[case] response: ResponseTemplate) {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/helix/channels/followers"))
-                .respond_with(response)
-                .mount(&server)
-                .await;
-            let bundle = over_http(&api_override(&server));
+            let (_helix, bundle) = serving(response).await;
 
             assert_eq!(
                 bundle.follow_status(VIEWER).await,
@@ -251,7 +184,11 @@ mod tests {
 
         #[tokio::test]
         async fn is_unavailable_when_api_host_unreachable() {
-            let bundle = over_http(&unreachable_twitch_endpoints());
+            let (_helix, bundle) = live_bundle(LiveSetup {
+                api_reachable: false,
+                ..setup()
+            })
+            .await;
 
             assert_eq!(
                 bundle.follow_status(VIEWER).await,
@@ -261,24 +198,24 @@ mod tests {
 
         #[tokio::test]
         async fn is_not_following_without_request_for_broadcaster_self() {
-            let (transport, bundle) = answering(follower_page(json!(FOLLOWED_AT)));
+            let (helix, bundle) = answering(follower_page(json!(FOLLOWED_AT))).await;
 
             let status = bundle.follow_status(BROADCASTER).await;
 
             assert_eq!(
-                (status, transport.call_count()),
+                (status, helix.call_count().await),
                 (FollowStatus::NotFollowing, 0)
             );
         }
 
         #[tokio::test]
         async fn is_unavailable_without_request_for_empty_viewer_id() {
-            let (transport, bundle) = answering(follower_page(json!(FOLLOWED_AT)));
+            let (helix, bundle) = answering(follower_page(json!(FOLLOWED_AT))).await;
 
             let status = bundle.follow_status("").await;
 
             assert_eq!(
-                (status, transport.call_count()),
+                (status, helix.call_count().await),
                 (FollowStatus::Unavailable, 0)
             );
         }

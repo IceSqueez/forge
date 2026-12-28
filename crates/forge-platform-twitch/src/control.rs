@@ -101,11 +101,17 @@ mod tests {
         }
     }
 
-    fn bundle_over(repo: Arc<KeyedRepo>) -> Arc<TwitchIntegrationBundle> {
-        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+    async fn bundle_over(
+        repo: Arc<KeyedRepo>,
+    ) -> (
+        crate::test_support::ScriptedHelix,
+        Arc<TwitchIntegrationBundle>,
+    ) {
+        crate::test_support::live_bundle(crate::test_support::LiveSetup {
             creds: repo,
-            ..crate::test_support::TestBundle::default()
+            ..crate::test_support::LiveSetup::default()
         })
+        .await
     }
 
     #[derive(Clone, Copy)]
@@ -147,7 +153,7 @@ mod tests {
         ) {
             let repo = Arc::new(KeyedRepo::default());
             repo.fail_loads_with(error);
-            let bundle = bundle_over(repo);
+            let (_helix, bundle) = bundle_over(repo).await;
 
             assert_eq!(run(&bundle, verb).await, Err(want));
         }
@@ -163,7 +169,7 @@ mod tests {
         #[case::refresh_token(Verb::RefreshToken)]
         #[tokio::test]
         async fn reports_not_connected(#[case] verb: Verb) {
-            let bundle = bundle_over(Arc::new(KeyedRepo::default()));
+            let (_helix, bundle) = bundle_over(Arc::new(KeyedRepo::default())).await;
 
             assert_eq!(run(&bundle, verb).await, Err(ControlFailure::NotConnected));
         }

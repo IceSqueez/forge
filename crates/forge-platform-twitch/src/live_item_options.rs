@@ -227,30 +227,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::account::identity::BroadcasterTier;
-    use crate::chat::ChatSessionState;
     use crate::custom_rewards::{CUSTOM_REWARD_REDEMPTIONS_PATH, CUSTOM_REWARDS_PATH};
     use crate::error::TwitchError;
-    use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
-    use crate::test_support::{MockCreds, MockTransport, SELF_USER_ID};
+    use crate::helix::HelixMethod;
+    use crate::test_support::{
+        LiveSetup, Reply, SELF_USER_ID, ScriptedHelix, SeenRequest, live_bundle,
+    };
     use rstest::rstest;
 
-    type Reply = Result<Value, TwitchError>;
-
-    fn bundle_answering(
+    async fn bundle_answering(
         replies: Vec<Reply>,
         broadcaster_id: &str,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning_sequence(replies));
-        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier: BroadcasterTier::Affiliate,
-            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+    ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(LiveSetup {
             broadcaster_id: broadcaster_id.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        });
-        (transport, bundle)
+            replies,
+            ..LiveSetup::default()
+        })
+        .await
     }
 
     fn rows_of(rows: Vec<Value>) -> Reply {
@@ -289,7 +283,7 @@ mod tests {
             .collect()
     }
 
-    fn query_of(request: &HelixRequest) -> Vec<(&str, &str)> {
+    fn query_of(request: &SeenRequest) -> Vec<(&str, &str)> {
         let mut query: Vec<(&str, &str)> = request
             .query
             .iter()
@@ -337,7 +331,7 @@ mod tests {
             #[case] rows: Vec<Value>,
             #[case] expected: Vec<&str>,
         ) {
-            let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
+            let (_helix, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID).await;
 
             let entries = resolved(&bundle, list, &nothing_chosen()).await.unwrap();
 
@@ -346,10 +340,11 @@ mod tests {
 
         #[tokio::test]
         async fn open_prediction_hints_locked_apart_from_active() {
-            let (_, bundle) = bundle_answering(
+            let (_helix, bundle) = bundle_answering(
                 vec![rows_of(vec![status_row("ACTIVE"), status_row("LOCKED")])],
                 SELF_USER_ID,
-            );
+            )
+            .await;
 
             let entries = resolved(&bundle, OPEN_PREDICTION_LIST, &nothing_chosen())
                 .await
@@ -377,7 +372,7 @@ mod tests {
             #[case] rows: Vec<Value>,
             #[case] expected: Vec<&str>,
         ) {
-            let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
+            let (_helix, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID).await;
 
             let entries = resolved(&bundle, list, &nothing_chosen()).await.unwrap();
 
@@ -401,7 +396,7 @@ mod tests {
             #[case] row: Value,
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
         ) {
-            let (_, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID);
+            let (_helix, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID).await;
 
             let entries = resolved(&bundle, list, &values).await.unwrap();
 
@@ -426,16 +421,16 @@ mod tests {
             #[case] list: &str,
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
         ) {
-            let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
+            let (helix, bundle) = bundle_answering(Vec::new(), SELF_USER_ID).await;
 
             let entries = resolved(&bundle, list, &values).await.unwrap();
 
-            assert_eq!((entries.len(), transport.call_count()), (0, 0));
+            assert_eq!((entries.len(), helix.call_count().await), (0, 0));
         }
 
         #[tokio::test]
         async fn offers_outcomes_of_chosen_prediction_only() {
-            let (_, bundle) = bundle_answering(
+            let (_helix, bundle) = bundle_answering(
                 vec![rows_of(vec![
                     json!({ "id": "other", "outcomes": [{ "id": "x", "title": "No" }] }),
                     json!({ "id": "chosen", "outcomes": [
@@ -444,7 +439,8 @@ mod tests {
                     ] }),
                 ])],
                 SELF_USER_ID,
-            );
+            )
+            .await;
 
             let entries = resolved(
                 &bundle,
@@ -464,7 +460,7 @@ mod tests {
         #[case::outcomes_corrupt(vec![json!({ "id": "chosen", "outcomes": "corrupt" })])]
         #[tokio::test]
         async fn offers_no_outcomes_without_chosen_prediction_outcomes(#[case] rows: Vec<Value>) {
-            let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
+            let (_helix, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID).await;
 
             let entries = resolved(
                 &bundle,
@@ -479,14 +475,15 @@ mod tests {
 
         #[tokio::test]
         async fn hides_rewards_skipping_request_queue() {
-            let (_, bundle) = bundle_answering(
+            let (_helix, bundle) = bundle_answering(
                 vec![rows_of(vec![
                     json!({ "id": "queued", SKIP_REQUEST_QUEUE_KEY: false }),
                     json!({ "id": "instant", SKIP_REQUEST_QUEUE_KEY: true }),
                     json!({ "id": "unstated" }),
                 ])],
                 SELF_USER_ID,
-            );
+            )
+            .await;
 
             let entries = resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
                 .await
@@ -497,19 +494,20 @@ mod tests {
 
         #[tokio::test]
         async fn reward_list_sends_single_manageable_rewards_request() {
-            let (transport, bundle) =
-                bundle_answering(vec![rows_of(vec![json!({ "id": "queued" })])], SELF_USER_ID);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![json!({ "id": "queued" })])], SELF_USER_ID)
+                    .await;
 
             resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
                 .await
                 .unwrap();
 
-            let request = transport.last_request();
+            let request = helix.last_request().await;
             assert_eq!(
                 (
-                    transport.call_count(),
+                    helix.call_count().await,
                     request.method,
-                    request.path,
+                    request.path.as_str(),
                     query_of(&request),
                 ),
                 (
@@ -526,7 +524,7 @@ mod tests {
 
         #[tokio::test]
         async fn redemption_list_reads_redemptions_of_chosen_reward() {
-            let (transport, bundle) = bundle_answering(vec![rows_of(Vec::new())], SELF_USER_ID);
+            let (helix, bundle) = bundle_answering(vec![rows_of(Vec::new())], SELF_USER_ID).await;
 
             resolved(
                 &bundle,
@@ -536,11 +534,11 @@ mod tests {
             .await
             .unwrap();
 
-            let request = transport.last_request();
+            let request = helix.last_request().await;
             assert_eq!(
                 (
-                    transport.call_count(),
-                    request.path,
+                    helix.call_count().await,
+                    request.path.as_str(),
                     query_of(&request)
                         .into_iter()
                         .find(|(key, _)| *key == "reward_id"),
@@ -555,14 +553,15 @@ mod tests {
 
         #[tokio::test]
         async fn labels_redemption_by_viewer_with_input() {
-            let (_, bundle) = bundle_answering(
+            let (_helix, bundle) = bundle_answering(
                 vec![rows_of(vec![
                     json!({ "id": "r1", "user_name": "Nova", "user_input": "play <b>%song%</b>" }),
                     json!({ "id": "r2", "user_name": "Вітер", "user_input": "" }),
                     json!({ "id": "r3", "user_name": "Mira" }),
                 ])],
                 SELF_USER_ID,
-            );
+            )
+            .await;
 
             let entries = resolved(
                 &bundle,
@@ -593,7 +592,7 @@ mod tests {
             #[case] row: Value,
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
         ) {
-            let (_, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID);
+            let (_helix, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID).await;
 
             let entries = resolved(&bundle, list, &values).await.unwrap();
 
@@ -612,8 +611,8 @@ mod tests {
             #[case] list: &str,
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
         ) {
-            let (_, bundle) =
-                bundle_answering(vec![Err(TwitchError::ReauthRequired)], SELF_USER_ID);
+            let (_helix, bundle) =
+                bundle_answering(vec![Err(TwitchError::ReauthRequired)], SELF_USER_ID).await;
 
             assert_eq!(
                 resolved(&bundle, list, &values).await,
@@ -623,12 +622,12 @@ mod tests {
 
         #[tokio::test]
         async fn refuses_unknown_list_by_name_without_helix_call() {
-            let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
+            let (helix, bundle) = bundle_answering(Vec::new(), SELF_USER_ID).await;
 
             let failure = resolved(&bundle, "twitch.no_such_list", &nothing_chosen()).await;
 
             assert_eq!(
-                (failure, transport.call_count()),
+                (failure, helix.call_count().await),
                 (
                     Err(CollectionFailure::InvalidInput {
                         field: None,
@@ -642,9 +641,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn revisions_follow_live_item_changes() {
-        let (_, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
+    #[tokio::test]
+    async fn revisions_follow_live_item_changes() {
+        let (_helix, bundle) = bundle_answering(Vec::new(), SELF_USER_ID).await;
         let mut revisions = BuiltinOptionSource::revisions(bundle.as_ref());
 
         bundle

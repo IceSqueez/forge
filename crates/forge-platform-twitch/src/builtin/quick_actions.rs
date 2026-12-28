@@ -730,9 +730,10 @@ mod tests {
     use super::*;
     use crate::builtin::tests::make_bundle_with_tier;
     use crate::chat::ChatSessionState;
+    use crate::test_support::LiveBundle;
 
-    fn bundle_at(tier: BroadcasterTier) -> std::sync::Arc<TwitchIntegrationBundle> {
-        make_bundle_with_tier(ChatSessionState::Connected, tier)
+    async fn bundle_at(tier: BroadcasterTier) -> LiveBundle {
+        make_bundle_with_tier(ChatSessionState::Connected, tier).await
     }
 
     fn action_running(bundle: &TwitchIntegrationBundle, kind: &str) -> QuickAction {
@@ -766,12 +767,13 @@ mod tests {
             false
         )]
         #[case::affiliate_unlocked(BroadcasterTier::Affiliate, None, true)]
-        fn commercial_follows_tier(
+        #[tokio::test]
+        async fn commercial_follows_tier(
             #[case] tier: BroadcasterTier,
             #[case] locked_reason: Option<UserText>,
             #[case] enabled: bool,
         ) {
-            let commercial = action_running(&bundle_at(tier), "twitch.channel.run_ad");
+            let commercial = action_running(&*bundle_at(tier).await, "twitch.channel.run_ad");
 
             assert_eq!(
                 (commercial.locked_reason, commercial.enabled),
@@ -782,8 +784,9 @@ mod tests {
         #[rstest]
         #[case::standard(BroadcasterTier::Standard)]
         #[case::affiliate(BroadcasterTier::Affiliate)]
-        fn chat_message_never_locks(#[case] tier: BroadcasterTier) {
-            let send = action_running(&bundle_at(tier), "twitch.chat.send_message");
+        #[tokio::test]
+        async fn chat_message_never_locks(#[case] tier: BroadcasterTier) {
+            let send = action_running(&*bundle_at(tier).await, "twitch.chat.send_message");
 
             assert_eq!(send.locked_reason, None);
         }
@@ -795,8 +798,9 @@ mod tests {
         #[case::prediction_lock(sub_action_ids::PREDICTION_LOCK)]
         #[case::prediction_resolve(sub_action_ids::PREDICTION_RESOLVE)]
         #[case::prediction_cancel(sub_action_ids::PREDICTION_CANCEL)]
-        fn poll_and_prediction_actions_sit_in_gated_group(#[case] kind: &str) {
-            let actions = bundle_at(BroadcasterTier::Standard).actions();
+        #[tokio::test]
+        async fn poll_and_prediction_actions_sit_in_gated_group(#[case] kind: &str) {
+            let actions = bundle_at(BroadcasterTier::Standard).await.actions();
 
             assert!(
                 actions
@@ -813,12 +817,13 @@ mod tests {
             false
         )]
         #[case::affiliate_unlocked(BroadcasterTier::Affiliate, None, true)]
-        fn gated_group_follows_tier(
+        #[tokio::test]
+        async fn gated_group_follows_tier(
             #[case] tier: BroadcasterTier,
             #[case] locked_reason: Option<UserText>,
             #[case] enabled: bool,
         ) {
-            let actions = bundle_at(tier).actions();
+            let actions = bundle_at(tier).await.actions();
 
             let mismatched: Vec<String> = actions
                 .iter()
@@ -858,8 +863,12 @@ mod tests {
             sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION,
             REDEMPTION_PICK
         )]
-        fn picks_from_declared_option_list(#[case] kind: &str, #[case] picks: &[(&str, &str)]) {
-            let bundle = bundle_at(BroadcasterTier::Affiliate);
+        #[tokio::test]
+        async fn picks_from_declared_option_list(
+            #[case] kind: &str,
+            #[case] picks: &[(&str, &str)],
+        ) {
+            let bundle = bundle_at(BroadcasterTier::Affiliate).await;
             let declared: Vec<OptionListId> = bundle
                 .option_lists()
                 .into_iter()
@@ -892,9 +901,9 @@ mod tests {
             }
         }
 
-        #[test]
-        fn dependent_field_comes_after_its_parent() {
-            let bundle = bundle_at(BroadcasterTier::Affiliate);
+        #[tokio::test]
+        async fn dependent_field_comes_after_its_parent() {
+            let bundle = bundle_at(BroadcasterTier::Affiliate).await;
             let lists = bundle.option_lists();
 
             let mut followers = std::collections::BTreeSet::new();
@@ -1006,9 +1015,9 @@ mod tests {
     mod current_value {
         use super::*;
 
-        #[test]
-        fn only_stream_info_fields_read_it() {
-            let bundle = bundle_at(BroadcasterTier::Affiliate);
+        #[tokio::test]
+        async fn only_stream_info_fields_read_it() {
+            let bundle = bundle_at(BroadcasterTier::Affiliate).await;
 
             let readable: Vec<(String, Vec<String>)> = bundle
                 .actions()

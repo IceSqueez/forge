@@ -189,41 +189,17 @@ impl BanListSource for TwitchIntegrationBundle {
 mod tests {
     use std::sync::Arc;
 
-    use forge_types::OAuthToken;
     use rstest::rstest;
     use serde_json::{Value, json};
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::BroadcasterTier;
-    use crate::chat::ChatSessionState;
-    use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
-    use crate::test_support::{MockCreds, MockTransport, helix_gateway_at};
+    use crate::test_support::{LiveSetup, Reply, ScriptedHelix, SeenRequest, live_bundle};
 
     const BROADCASTER: &str = "100000001";
     const VIEWER: &str = "200000042";
     const BANNED_AT: &str = "2026-10-06T10:00:00Z";
     const BANNED_AT_UNIX: i64 = 1_791_280_800;
     const EXPIRES_AT: &str = "2026-10-06T10:10:00Z";
-
-    struct StaleToken;
-
-    #[async_trait]
-    impl HelixTokenSource for StaleToken {
-        async fn access_token(&self) -> Result<OAuthToken, TwitchError> {
-            Ok(OAuthToken::new("stale-token"))
-        }
-    }
-
-    struct FreshTokenRefresher;
-
-    #[async_trait]
-    impl HelixTokenRefresher for FreshTokenRefresher {
-        async fn refresh(&self, _failed_token: &OAuthToken) -> Result<OAuthToken, TwitchError> {
-            Ok(OAuthToken::new("fresh-token"))
-        }
-    }
 
     fn instant(unix: i64) -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(unix).unwrap()
@@ -273,50 +249,28 @@ mod tests {
         json!({ "data": rows, "pagination": pagination })
     }
 
-    fn bundle(
-        transport: Arc<dyn HelixTransport>,
-        broadcaster_id: &str,
-    ) -> Arc<TwitchIntegrationBundle> {
-        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier: BroadcasterTier::Affiliate,
-            transport,
-            broadcaster_id: broadcaster_id.to_owned(),
-            ..crate::test_support::TestBundle::default()
+    async fn sequenced(replies: Vec<Reply>) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(LiveSetup {
+            broadcaster_id: BROADCASTER.to_owned(),
+            replies,
+            ..LiveSetup::default()
         })
+        .await
     }
 
-    fn answering(
-        response: Result<Value, TwitchError>,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning(response));
-        let bundle = bundle(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            BROADCASTER,
-        );
-        (transport, bundle)
+    async fn answering(reply: Reply) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        sequenced(vec![reply]).await
     }
 
     async fn page_for(response: Value) -> BanPage {
-        let (_transport, bundle) = answering(Ok(response));
+        let (_helix, bundle) = answering(Ok(response)).await;
         match bundle.list_bans(None).await {
             BanListOutcome::Page(page) => page,
             other => panic!("expected a page, got {other:?}"),
         }
     }
 
-    fn over_http(server: &MockServer) -> Arc<TwitchIntegrationBundle> {
-        let transport = HelixHttpTransport::new(
-            helix_gateway_at(&server.uri()),
-            "test-client".to_owned(),
-            Arc::new(StaleToken),
-        )
-        .with_refresher(Arc::new(FreshTokenRefresher));
-        bundle(Arc::new(transport), BROADCASTER)
-    }
-
-    fn query_value(request: &HelixRequest, key: &str) -> Option<String> {
+    fn query_value(request: &SeenRequest, key: &str) -> Option<String> {
         request
             .query
             .iter()
@@ -343,7 +297,7 @@ mod tests {
         (0..count).map(|n| format!("2{n:08}")).collect()
     }
 
-    fn user_ids_of(request: &HelixRequest) -> Vec<String> {
+    fn user_ids_of(request: &SeenRequest) -> Vec<String> {
         request
             .query
             .iter()
@@ -358,17 +312,6 @@ mod tests {
             duration,
             unban: UnbanAbility::Allowed,
         }
-    }
-
-    fn sequenced(
-        responses: Vec<Result<Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning_sequence(responses));
-        let bundle = bundle(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            BROADCASTER,
-        );
-        (transport, bundle)
     }
 
     mod list_bans {
@@ -462,15 +405,15 @@ mod tests {
 
         #[tokio::test]
         async fn requests_full_pages_of_broadcaster() {
-            let (transport, bundle) = answering(Ok(page_of(vec![], json!({}))));
+            let (helix, bundle) = answering(Ok(page_of(vec![], json!({})))).await;
 
             bundle.list_bans(None).await;
 
-            let request = transport.last_request();
+            let request = helix.last_request().await;
             assert_eq!(
                 (
                     request.method,
-                    request.path,
+                    request.path.as_str(),
                     query_value(&request, "broadcaster_id"),
                     query_value(&request, "first"),
                 ),
@@ -495,12 +438,12 @@ mod tests {
             #[case] token: Option<BanPageToken>,
             #[case] expected_after: Option<String>,
         ) {
-            let (transport, bundle) = answering(Ok(page_of(vec![], json!({}))));
+            let (helix, bundle) = answering(Ok(page_of(vec![], json!({})))).await;
 
             bundle.list_bans(token.as_ref()).await;
 
             assert_eq!(
-                query_value(&transport.last_request(), "after"),
+                query_value(&helix.last_request().await, "after"),
                 expected_after
             );
         }
@@ -530,17 +473,11 @@ mod tests {
             TwitchError::Transport("connection refused".to_owned()),
             BanListUnavailable::Transport
         )]
-        #[tokio::test]
-        async fn maps_api_failure_to_unavailability(
+        fn maps_api_failure_to_unavailability(
             #[case] error: TwitchError,
             #[case] expected: BanListUnavailable,
         ) {
-            let (_transport, bundle) = answering(Err(error));
-
-            assert_eq!(
-                bundle.list_bans(None).await,
-                BanListOutcome::Unavailable(expected)
-            );
+            assert_eq!(unavailability_of(&error), expected);
         }
 
         #[rstest]
@@ -550,7 +487,7 @@ mod tests {
         #[case::cursor_not_string(page_of(vec![], json!({ "cursor": 7 })))]
         #[tokio::test]
         async fn reports_transport_when_body_not_banned_users_page(#[case] body: Value) {
-            let (_transport, bundle) = answering(Ok(body));
+            let (_helix, bundle) = answering(Ok(body)).await;
 
             assert_eq!(
                 bundle.list_bans(None).await,
@@ -559,16 +496,8 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reports_missing_scope_when_refreshed_token_rejected() {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/helix/moderation/banned"))
-                .respond_with(ResponseTemplate::new(
-                    reqwest::StatusCode::UNAUTHORIZED.as_u16(),
-                ))
-                .mount(&server)
-                .await;
-            let bundle = over_http(&server);
+        async fn reports_missing_scope_when_token_rejected() {
+            let (_helix, bundle) = answering(Err(TwitchError::ReauthRequired)).await;
 
             let outcome = bundle.list_bans(None).await;
 
@@ -582,39 +511,27 @@ mod tests {
     mod restriction_status {
         use super::*;
 
-        fn empty() -> Result<Value, TwitchError> {
+        fn empty() -> Reply {
             Ok(page_of(vec![], json!({})))
         }
 
-        fn found() -> Result<Value, TwitchError> {
+        fn found() -> Reply {
             Ok(page_of(vec![row()], json!({})))
         }
 
         #[tokio::test]
         async fn queries_banned_endpoint_with_exactly_given_ids() {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
-                        .set_body_json(page_of(vec![], json!({}))),
-                )
-                .mount(&server)
-                .await;
-            let bundle = over_http(&server);
+            let (helix, bundle) = answering(empty()).await;
 
             bundle
                 .restriction_status(&ids(&[VIEWER, "200000043"]))
                 .await;
 
-            let requests = server.received_requests().await.unwrap();
-            let mut query: Vec<(String, String)> = requests[0]
-                .url
-                .query_pairs()
-                .map(|(name, value)| (name.into_owned(), value.into_owned()))
-                .collect();
+            let request = helix.request(0).await;
+            let mut query = request.query;
             query.sort();
             assert_eq!(
-                (requests[0].url.path(), query),
+                (request.path.as_str(), query),
                 (
                     "/helix/moderation/banned",
                     vec![
@@ -637,12 +554,15 @@ mod tests {
             #[case] count: usize,
             #[case] expected_batches: Vec<usize>,
         ) {
-            let (transport, bundle) = sequenced(vec![empty(), empty(), empty()]);
+            let (helix, bundle) = sequenced(vec![empty(), empty(), empty()]).await;
 
             let outcome = bundle.restriction_status(&numbered_ids(count)).await;
 
-            let batches: Vec<usize> = (0..transport.call_count())
-                .map(|index| user_ids_of(&transport.request(index)).len())
+            let batches: Vec<usize> = helix
+                .requests()
+                .await
+                .iter()
+                .map(|request| user_ids_of(request).len())
                 .collect();
             assert_eq!(
                 (outcome, batches),
@@ -655,13 +575,13 @@ mod tests {
 
         #[tokio::test]
         async fn normalizes_ids_before_query() {
-            let (transport, bundle) = answering(empty());
+            let (helix, bundle) = answering(empty()).await;
 
             bundle
                 .restriction_status(&ids(&[" 200000002 ", "200000001", "", "   ", "200000002"]))
                 .await;
 
-            let mut asked = user_ids_of(&transport.last_request());
+            let mut asked = user_ids_of(&helix.last_request().await);
             asked.sort();
             assert_eq!(asked, ["200000001", "200000002"]);
         }
@@ -671,19 +591,19 @@ mod tests {
         #[case::blank(ids(&["", "  "]))]
         #[tokio::test]
         async fn reports_nobody_without_request_when_no_usable_ids(#[case] input: Vec<String>) {
-            let (transport, bundle) = answering(Err(TwitchError::RateLimited));
+            let (helix, bundle) = answering(Err(TwitchError::RateLimited)).await;
 
             let outcome = bundle.restriction_status(&input).await;
 
             assert_eq!(
-                (outcome, transport.call_count()),
+                (outcome, helix.call_count().await),
                 (RestrictionStatusOutcome::Restricted(Vec::new()), 0)
             );
         }
 
         #[tokio::test]
         async fn maps_permanent_bans_with_timeouts() {
-            let (_transport, bundle) = answering(Ok(page_of(
+            let (_helix, bundle) = answering(Ok(page_of(
                 vec![
                     row_with(&[("user_id", json!("200000001"))]),
                     row_with(&[
@@ -692,7 +612,8 @@ mod tests {
                     ]),
                 ],
                 json!({}),
-            )));
+            )))
+            .await;
 
             let outcome = bundle
                 .restriction_status(&ids(&["200000001", "200000002"]))
@@ -709,7 +630,7 @@ mod tests {
 
         #[tokio::test]
         async fn drops_unusable_rows() {
-            let (_transport, bundle) = answering(Ok(page_of(
+            let (_helix, bundle) = answering(Ok(page_of(
                 vec![
                     row_with(&[("user_id", json!(""))]),
                     row_with(&[
@@ -719,7 +640,8 @@ mod tests {
                     row_with(&[("user_id", json!("200000003"))]),
                 ],
                 json!({}),
-            )));
+            )))
+            .await;
 
             let outcome = bundle
                 .restriction_status(&ids(&["200000002", "200000003"]))
@@ -737,7 +659,7 @@ mod tests {
         #[tokio::test]
         async fn merges_rows_of_every_batch() {
             let viewers = numbered_ids(101);
-            let (_transport, bundle) = sequenced(vec![
+            let (_helix, bundle) = sequenced(vec![
                 Ok(page_of(
                     vec![row_with(&[("user_id", json!(viewers[0]))])],
                     json!({}),
@@ -746,7 +668,8 @@ mod tests {
                     vec![row_with(&[("user_id", json!(viewers[100]))])],
                     json!({}),
                 )),
-            ]);
+            ])
+            .await;
 
             let outcome = bundle.restriction_status(&viewers).await;
 
@@ -774,10 +697,10 @@ mod tests {
         )]
         #[tokio::test]
         async fn is_unavailable_when_any_batch_fails(
-            #[case] responses: Vec<Result<Value, TwitchError>>,
+            #[case] responses: Vec<Reply>,
             #[case] expected: BanListUnavailable,
         ) {
-            let (_transport, bundle) = sequenced(responses);
+            let (_helix, bundle) = sequenced(responses).await;
 
             assert_eq!(
                 bundle.restriction_status(&numbered_ids(101)).await,

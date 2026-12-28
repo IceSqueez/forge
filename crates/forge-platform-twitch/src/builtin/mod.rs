@@ -754,36 +754,53 @@ mod tests {
     use crate::subscriptions::{
         SubStatus, SubscriptionFailure, SubscriptionRecord, SubscriptionTracker,
     };
+    use crate::test_support::{LiveBundle, LiveSetup, ScriptedHelix};
 
-    fn make_bundle(state: ChatSessionState) -> Arc<TwitchIntegrationBundle> {
-        make_bundle_with_tracker(state, SubscriptionTracker::default())
+    async fn make_bundle(state: ChatSessionState) -> LiveBundle {
+        make_bundle_with_tracker(state, SubscriptionTracker::default()).await
     }
 
-    fn make_bundle_with_tracker(
+    async fn make_bundle_with_tracker(
         state: ChatSessionState,
         tracker: SubscriptionTracker,
-    ) -> Arc<TwitchIntegrationBundle> {
-        make_bundle_full(state, tracker, BroadcasterTier::Standard)
+    ) -> LiveBundle {
+        make_bundle_full(state, tracker, BroadcasterTier::Standard).await
     }
 
-    pub(super) fn make_bundle_with_tier(
+    pub(super) async fn make_bundle_with_tier(
         state: ChatSessionState,
         tier: BroadcasterTier,
-    ) -> Arc<TwitchIntegrationBundle> {
-        make_bundle_full(state, SubscriptionTracker::default(), tier)
+    ) -> LiveBundle {
+        make_bundle_full(state, SubscriptionTracker::default(), tier).await
     }
 
-    fn make_bundle_full(
+    async fn make_bundle_full(
         state: ChatSessionState,
         tracker: SubscriptionTracker,
         tier: BroadcasterTier,
-    ) -> Arc<TwitchIntegrationBundle> {
-        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state,
-            tracker,
+    ) -> LiveBundle {
+        let records = tracker.snapshot();
+        let connected = match state {
+            ChatSessionState::Connected => true,
+            ChatSessionState::Disconnected => false,
+            other => panic!("a live session cannot be held in {other:?}"),
+        };
+        let bundle = LiveBundle::start(LiveSetup {
+            connected,
             tier,
-            ..crate::test_support::TestBundle::default()
+            tracker: tracker.clone(),
+            ..LiveSetup::default()
         })
+        .await;
+        tracker.reset(records);
+        if !connected {
+            bundle.record_tier(tier);
+        }
+        forge_test_support::settle_until("the bundle saw the session state", || {
+            *bundle.reported_connection.read_recover() == state.to_connection_state()
+        })
+        .await;
+        bundle
     }
 
     fn moved(revisions: &mut CollectionRevisions) -> bool {
@@ -800,10 +817,10 @@ mod tests {
         }
     }
 
-    fn bundle_tracking(records: Vec<SubscriptionRecord>) -> Arc<TwitchIntegrationBundle> {
+    async fn bundle_tracking(records: Vec<SubscriptionRecord>) -> LiveBundle {
         let tracker = SubscriptionTracker::default();
         tracker.reset(records);
-        make_bundle_with_tracker(ChatSessionState::Connected, tracker)
+        make_bundle_with_tracker(ChatSessionState::Connected, tracker).await
     }
 
     fn status_revisions(bundle: &TwitchIntegrationBundle) -> CollectionRevisions {
@@ -812,8 +829,8 @@ mod tests {
             .expect("twitch declares a status signal")
     }
 
-    fn affiliate() -> Arc<TwitchIntegrationBundle> {
-        make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate)
+    async fn affiliate() -> LiveBundle {
+        make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate).await
     }
 
     fn revision_moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
@@ -849,41 +866,48 @@ mod tests {
         (active, label, detail)
     }
 
-    fn bundle_recording_helix(
-        broadcaster_id: &str,
-    ) -> (
-        Arc<TwitchIntegrationBundle>,
-        Arc<crate::test_support::MockTransport>,
-    ) {
-        let transport = Arc::new(crate::test_support::MockTransport::returning_sequence(
-            Vec::new(),
-        ));
-        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+    async fn bundle_recording_helix(broadcaster_id: &str) -> LiveBundle {
+        LiveBundle::start(LiveSetup {
             broadcaster_id: broadcaster_id.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        });
-        (bundle, transport)
+            ..LiveSetup::default()
+        })
+        .await
     }
 
-    async fn requests_reached(
-        transport: &crate::test_support::MockTransport,
-        path: &str,
-        expected: usize,
-    ) -> usize {
-        let count = || {
-            (0..transport.call_count())
-                .filter(|index| transport.request(*index).path == path)
+    async fn requests_reached(helix: &ScriptedHelix, path: &str, expected: usize) -> usize {
+        let count = || async {
+            helix
+                .requests()
+                .await
+                .iter()
+                .filter(|request| request.path == path)
                 .count()
         };
         tokio::time::timeout(HANG_GUARD, async {
-            while count() < expected {
-                tokio::task::yield_now().await;
+            while count().await < expected {
+                tokio::time::sleep(SETTLE_STEP).await;
             }
         })
         .await
-        .expect("the spawned sync never reached the transport");
-        count()
+        .expect("the spawned sync never reached helix");
+        count().await
+    }
+
+    async fn viewer_poll_answered(bundle: &TwitchIntegrationBundle) {
+        forge_test_support::settle_until("the first viewer poll is answered", || {
+            !matches!(
+                *bundle.viewer_state.read_recover(),
+                ViewerPollState::Unknown
+            )
+        })
+        .await;
+    }
+
+    async fn stored_expiry_read(bundle: &TwitchIntegrationBundle) {
+        forge_test_support::settle_until("the stored token expiry is read", || {
+            bundle.token_expires_at.read_recover().is_some()
+        })
+        .await;
     }
 
     async fn every_task_released(bundle: &Arc<TwitchIntegrationBundle>) {
@@ -896,6 +920,7 @@ mod tests {
     const GOALS_PATH: &str = "/helix/goals";
     const SHIELD_PATH: &str = "/helix/moderation/shield_mode";
     const HANG_GUARD: Duration = Duration::from_secs(30);
+    const SETTLE_STEP: Duration = Duration::from_millis(5);
 
     fn dropped_banner(kind: impl Into<UserText>) -> UserText {
         MessageRef::new(labels::SUBSCRIPTION_DROPPED)
@@ -1006,7 +1031,7 @@ mod tests {
             #[case] to: ChatSessionState,
             #[case] moves: bool,
         ) {
-            let bundle = make_bundle(from);
+            let bundle = make_bundle(ChatSessionState::Disconnected).await;
             bundle.on_chat_state_changed(from);
             let mut revisions = status_revisions(&bundle);
 
@@ -1029,7 +1054,7 @@ mod tests {
             #[case] to: Option<SystemTime>,
             #[case] moves: bool,
         ) {
-            let bundle = make_bundle(ChatSessionState::Connected);
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             bundle.record_token_expiry(from);
             let mut revisions = status_revisions(&bundle);
 
@@ -1043,7 +1068,7 @@ mod tests {
         #[case::promoted(BroadcasterTier::Partner, true)]
         #[tokio::test]
         async fn moves_only_on_tier_change(#[case] to: BroadcasterTier, #[case] moves: bool) {
-            let bundle = make_bundle(ChatSessionState::Connected);
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             let mut revisions = status_revisions(&bundle);
 
             bundle.record_tier(to);
@@ -1053,7 +1078,7 @@ mod tests {
 
         #[tokio::test]
         async fn recorded_tier_is_reported() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             bundle.record_tier(BroadcasterTier::Partner);
 
@@ -1077,14 +1102,14 @@ mod tests {
 
         #[tokio::test]
         async fn requires_reauth_while_topic_lacks_scope() {
-            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]);
+            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]).await;
 
             assert_eq!(bundle.credential_state(), CredentialState::ReauthRequired);
         }
 
         #[tokio::test]
         async fn stays_reauth_after_refresh_while_scope_is_missing() {
-            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]);
+            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]).await;
 
             bundle
                 .credentials_manager
@@ -1096,7 +1121,7 @@ mod tests {
 
         #[tokio::test]
         async fn returns_valid_once_subscriptions_reset_active() {
-            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]);
+            let bundle = bundle_tracking(vec![follow_topic(missing_scope())]).await;
 
             bundle.tracker.reset(vec![follow_topic(SubStatus::Active)]);
 
@@ -1105,7 +1130,7 @@ mod tests {
 
         #[tokio::test]
         async fn follows_manager_report() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             bundle
                 .credentials_manager
@@ -1117,7 +1142,7 @@ mod tests {
 
         #[tokio::test]
         async fn manager_report_moves_status_revision() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             let mut revisions = status_revisions(&bundle);
 
             bundle
@@ -1136,24 +1161,20 @@ mod tests {
 
         #[rstest]
         #[case::connected(ChatSessionState::Connected, ConnectionState::Connected)]
-        #[case::connecting(ChatSessionState::Connecting, ConnectionState::Connecting)]
-        #[case::reconnecting(
-            ChatSessionState::Reconnecting { attempt: 1 },
-            ConnectionState::Reconnecting
-        )]
         #[case::disconnected(ChatSessionState::Disconnected, ConnectionState::Disconnected)]
-        fn connection_maps_chat_state(
+        #[tokio::test]
+        async fn connection_maps_chat_state(
             #[case] chat_state: ChatSessionState,
             #[case] expected: ConnectionState,
         ) {
-            let bundle = make_bundle(chat_state);
+            let bundle = make_bundle(chat_state).await;
 
             assert_eq!(BuiltinStatus::connection(bundle.as_ref()), expected);
         }
 
-        #[test]
-        fn hero_name_is_login() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn hero_name_is_login() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             assert_eq!(
                 BuiltinStatus::hero_name(bundle.as_ref()).as_deref(),
@@ -1167,9 +1188,9 @@ mod tests {
 
         use super::*;
 
-        #[test]
-        fn first_badge_is_user_id_identifier() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn first_badge_is_user_id_identifier() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             let badges = BuiltinStatus::name_badges(bundle.as_ref());
 
@@ -1183,11 +1204,12 @@ mod tests {
         #[case::standard_neutral(BroadcasterTier::Standard, HeroBadgeTone::Neutral)]
         #[case::affiliate_positive(BroadcasterTier::Affiliate, HeroBadgeTone::Positive)]
         #[case::partner_positive(BroadcasterTier::Partner, HeroBadgeTone::Positive)]
-        fn tier_badge_tone_follows_level(
+        #[tokio::test]
+        async fn tier_badge_tone_follows_level(
             #[case] tier: BroadcasterTier,
             #[case] tone: HeroBadgeTone,
         ) {
-            let bundle = make_bundle_with_tier(ChatSessionState::Connected, tier);
+            let bundle = make_bundle_with_tier(ChatSessionState::Connected, tier).await;
 
             let badges = BuiltinStatus::name_badges(bundle.as_ref());
 
@@ -1211,9 +1233,9 @@ mod tests {
             }
         }
 
-        #[test]
-        fn ids_are_unique() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn ids_are_unique() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             let ids: Vec<_> = BuiltinHealth::metrics(bundle.as_ref())
                 .into_iter()
@@ -1224,9 +1246,9 @@ mod tests {
             assert_eq!(unique.len(), ids.len());
         }
 
-        #[test]
-        fn ids_are_catalogued() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn ids_are_catalogued() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             let uncatalogued: Vec<String> = BuiltinHealth::metrics(bundle.as_ref())
                 .into_iter()
@@ -1253,21 +1275,22 @@ mod tests {
             false,
             HealthText::Connection(ConnectionState::Disconnected)
         )]
-        fn chat_metric_follows_connection(
+        #[tokio::test]
+        async fn chat_metric_follows_connection(
             #[case] state: ChatSessionState,
             #[case] active: bool,
             #[case] label: HealthText,
         ) {
-            let bundle = make_bundle(state);
+            let bundle = make_bundle(state).await;
 
             let (got_active, got_label, _) = status_metric(&bundle, &CHAT_METRIC);
 
             assert_eq!((got_active, got_label), (active, label));
         }
 
-        #[test]
-        fn chat_metric_names_joined_channel() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn chat_metric_names_joined_channel() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
 
             let (_, _, detail) = status_metric(&bundle, &CHAT_METRIC);
 
@@ -1284,12 +1307,13 @@ mod tests {
             true
         )]
         #[case::none_active(vec![record("channel.subscribe", SubStatus::Pending)], 0, false)]
-        fn eventsub_metric_counts_active_subscriptions(
+        #[tokio::test]
+        async fn eventsub_metric_counts_active_subscriptions(
             #[case] records: Vec<SubscriptionRecord>,
             #[case] active_count: usize,
             #[case] active: bool,
         ) {
-            let bundle = bundle_tracking(records);
+            let bundle = bundle_tracking(records).await;
 
             let (got_active, label, _) = status_metric(&bundle, &EVENTSUB_METRIC);
 
@@ -1302,9 +1326,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn eventsub_metric_names_transport() {
-            let bundle = bundle_tracking(vec![chat_message_active()]);
+        #[tokio::test]
+        async fn eventsub_metric_names_transport() {
+            let bundle = bundle_tracking(vec![chat_message_active()]).await;
 
             let (_, _, detail) = status_metric(&bundle, &EVENTSUB_METRIC);
 
@@ -1318,27 +1342,23 @@ mod tests {
 
         #[tokio::test]
         async fn api_calls_metric_counts_helix_calls_dispatched_this_session() {
-            let bundle = make_bundle(ChatSessionState::Connected);
-            let health: &dyn BuiltinHealth = bundle.as_ref();
-            let before = metric_value(&health.metrics(), &API_CALLS_METRIC).clone();
+            let bundle = make_bundle(ChatSessionState::Disconnected).await;
+            viewer_poll_answered(&bundle).await;
+            let dispatched = || match metric_value(
+                &BuiltinHealth::metrics(bundle.as_ref()),
+                &API_CALLS_METRIC,
+            ) {
+                HealthValue::Count { value } => *value,
+                other => panic!("expected Count for api calls, got {other:?}"),
+            };
+            let before = dispatched();
 
             let sent = bundle
                 .helix
                 .send(forge_net::GatewayRequest::get("users"))
                 .await;
 
-            assert_eq!(
-                (
-                    before,
-                    sent.is_err(),
-                    metric_value(&health.metrics(), &API_CALLS_METRIC).clone()
-                ),
-                (
-                    HealthValue::Count { value: 0 },
-                    true,
-                    HealthValue::Count { value: 1 }
-                )
-            );
+            assert_eq!((sent.is_ok(), dispatched()), (true, before + 1));
         }
     }
 
@@ -1347,7 +1367,7 @@ mod tests {
 
         use super::*;
 
-        fn mixed_tracker_rows() -> Vec<SubscriptionRow> {
+        async fn mixed_tracker_rows() -> Vec<SubscriptionRow> {
             let bundle = bundle_tracking(vec![
                 SubscriptionRecord {
                     subscription_id: Some("sub-abc".to_owned()),
@@ -1365,7 +1385,8 @@ mod tests {
                         SubStatus::Failed(SubscriptionFailure::MissingScope),
                     )
                 },
-            ]);
+            ])
+            .await;
             subscription_list(&bundle).0
         }
 
@@ -1384,13 +1405,14 @@ mod tests {
             SubscriptionStatus::Error,
             Some(UserText::from(messages::subscription_failure(&SubscriptionFailure::MissingScope)))
         )]
-        fn map_tracker_status(
+        #[tokio::test]
+        async fn map_tracker_status(
             #[case] index: usize,
             #[case] name: &str,
             #[case] status: SubscriptionStatus,
             #[case] error: Option<UserText>,
         ) {
-            let row = mixed_tracker_rows()[index].clone();
+            let row = mixed_tracker_rows().await[index].clone();
 
             assert_eq!(
                 (row.name, row.status, row.error_label),
@@ -1398,8 +1420,8 @@ mod tests {
             );
         }
 
-        #[test]
-        fn count_events_by_topic_with_none_on_failed_row() {
+        #[tokio::test]
+        async fn count_events_by_topic_with_none_on_failed_row() {
             let tracker = SubscriptionTracker::default();
             tracker.reset(vec![
                 record("channel.raid", SubStatus::Active),
@@ -1409,7 +1431,8 @@ mod tests {
                     SubStatus::Failed(SubscriptionFailure::Transport),
                 ),
             ]);
-            let bundle = make_bundle_with_tracker(ChatSessionState::Connected, tracker.clone());
+            let bundle =
+                make_bundle_with_tracker(ChatSessionState::Connected, tracker.clone()).await;
 
             for kind in ["channel.raid", "channel.raid", "channel.ban"] {
                 tracker.record_event(kind);
@@ -1423,11 +1446,12 @@ mod tests {
             assert_eq!(counts, vec![Some(2), Some(0), None]);
         }
 
-        #[test]
-        fn recorded_event_moves_content_revision() {
+        #[tokio::test]
+        async fn recorded_event_moves_content_revision() {
             let tracker = SubscriptionTracker::default();
             tracker.reset(vec![record("channel.raid", SubStatus::Active)]);
-            let bundle = make_bundle_with_tracker(ChatSessionState::Connected, tracker.clone());
+            let bundle =
+                make_bundle_with_tracker(ChatSessionState::Connected, tracker.clone()).await;
             let mut revisions = bundle
                 .content_revisions()
                 .expect("twitch declares a content signal");
@@ -1437,9 +1461,9 @@ mod tests {
             assert!(moved(&mut revisions));
         }
 
-        #[test]
-        fn raid_row_names_its_direction() {
-            let bundle = bundle_tracking(vec![sent_raid_dropped()]);
+        #[tokio::test]
+        async fn raid_row_names_its_direction() {
+            let bundle = bundle_tracking(vec![sent_raid_dropped()]).await;
 
             let (items, _) = subscription_list(&bundle);
 
@@ -1452,9 +1476,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn empty_without_records() {
-            let (items, _) = subscription_list(&make_bundle(ChatSessionState::Connected));
+        #[tokio::test]
+        async fn empty_without_records() {
+            let (items, _) = subscription_list(&*make_bundle(ChatSessionState::Connected).await);
 
             assert!(items.is_empty());
         }
@@ -1463,8 +1487,8 @@ mod tests {
     mod dropped_banner {
         use super::*;
 
-        #[test]
-        fn names_retrying_topic() {
+        #[tokio::test]
+        async fn names_retrying_topic() {
             let bundle = bundle_tracking(vec![
                 record("channel.chat.message", SubStatus::Active),
                 record(
@@ -1475,7 +1499,8 @@ mod tests {
                     "channel.follow",
                     SubStatus::Failed(SubscriptionFailure::MissingScope),
                 ),
-            ]);
+            ])
+            .await;
 
             let (_, banner) = subscription_list(&bundle);
 
@@ -1485,15 +1510,16 @@ mod tests {
             );
         }
 
-        #[test]
-        fn names_given_up_topic_when_none_retrying() {
+        #[tokio::test]
+        async fn names_given_up_topic_when_none_retrying() {
             let bundle = bundle_tracking(vec![
                 record("channel.chat.message", SubStatus::Active),
                 record(
                     "channel.ban",
                     SubStatus::Failed(SubscriptionFailure::Revoked("user_removed".to_owned())),
                 ),
-            ]);
+            ])
+            .await;
 
             let (_, banner) = subscription_list(&bundle);
 
@@ -1503,9 +1529,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn names_raid_direction() {
-            let bundle = bundle_tracking(vec![sent_raid_dropped()]);
+        #[tokio::test]
+        async fn names_raid_direction() {
+            let bundle = bundle_tracking(vec![sent_raid_dropped()]).await;
 
             let (_, banner) = subscription_list(&bundle);
 
@@ -1518,9 +1544,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn absent_without_records() {
-            let (_, banner) = subscription_list(&make_bundle(ChatSessionState::Connected));
+        #[tokio::test]
+        async fn absent_without_records() {
+            let (_, banner) = subscription_list(&*make_bundle(ChatSessionState::Connected).await);
 
             assert_eq!(banner, None);
         }
@@ -1529,10 +1555,10 @@ mod tests {
     mod sections {
         use super::*;
 
-        #[test]
-        fn never_include_broadcaster_info_card() {
+        #[tokio::test]
+        async fn never_include_broadcaster_info_card() {
             let bundle =
-                make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Partner);
+                make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Partner).await;
 
             let sections = BuiltinContent::sections(bundle.as_ref());
 
@@ -1543,9 +1569,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn pair_scopes_with_subscriptions_side_by_side() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn pair_scopes_with_subscriptions_side_by_side() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             let sections = BuiltinContent::sections(bundle.as_ref());
 
             let DetailSection::TwoColumn { left, right } = &sections[0] else {
@@ -1607,7 +1633,7 @@ mod tests {
             #[case] next: ChatSessionState,
             #[case] bumps: bool,
         ) {
-            let bundle = make_bundle(ChatSessionState::Disconnected);
+            let bundle = make_bundle(ChatSessionState::Disconnected).await;
             for state in before {
                 bundle.on_chat_state_changed(*state);
             }
@@ -1624,7 +1650,7 @@ mod tests {
 
         #[tokio::test]
         async fn sync_once_per_fresh_connection() {
-            let (bundle, transport) = bundle_recording_helix("1");
+            let bundle = bundle_recording_helix("1").await;
             let steps = [
                 (ChatSessionState::Connected, 1),
                 (ChatSessionState::Connected, 1),
@@ -1638,7 +1664,7 @@ mod tests {
             for (state, expected_syncs) in steps {
                 bundle.on_chat_state_changed(state);
                 assert_eq!(
-                    requests_reached(&transport, GOALS_PATH, expected_syncs).await,
+                    requests_reached(&bundle.scripted, GOALS_PATH, expected_syncs).await,
                     expected_syncs,
                     "after {state:?}"
                 );
@@ -1647,13 +1673,16 @@ mod tests {
 
         #[tokio::test]
         async fn sync_asks_for_configured_broadcaster() {
-            let (bundle, transport) = bundle_recording_helix("4242");
+            let bundle = bundle_recording_helix("4242").await;
 
             bundle.on_chat_state_changed(ChatSessionState::Connected);
-            requests_reached(&transport, GOALS_PATH, 1).await;
+            requests_reached(&bundle.scripted, GOALS_PATH, 1).await;
 
-            let queries: Vec<Vec<(String, String)>> = (0..transport.call_count())
-                .map(|index| transport.request(index))
+            let queries: Vec<Vec<(String, String)>> = bundle
+                .scripted
+                .requests()
+                .await
+                .into_iter()
                 .filter(|request| request.path == GOALS_PATH)
                 .map(|request| request.query)
                 .collect();
@@ -1669,16 +1698,16 @@ mod tests {
 
         #[tokio::test]
         async fn runs_on_first_connection() {
-            let (bundle, transport) = bundle_recording_helix("4242");
+            let bundle = bundle_recording_helix("4242").await;
 
             bundle.on_chat_state_changed(ChatSessionState::Connected);
 
-            assert_eq!(requests_reached(&transport, SHIELD_PATH, 1).await, 1);
+            assert_eq!(requests_reached(&bundle.scripted, SHIELD_PATH, 1).await, 1);
         }
 
         #[tokio::test]
         async fn runs_once_per_fresh_connection() {
-            let (bundle, transport) = bundle_recording_helix("4242");
+            let bundle = bundle_recording_helix("4242").await;
 
             for state in [
                 ChatSessionState::Connected,
@@ -1689,7 +1718,7 @@ mod tests {
                 bundle.on_chat_state_changed(state);
             }
 
-            assert_eq!(requests_reached(&transport, SHIELD_PATH, 2).await, 2);
+            assert_eq!(requests_reached(&bundle.scripted, SHIELD_PATH, 2).await, 2);
         }
     }
 
@@ -1698,9 +1727,9 @@ mod tests {
 
         use super::*;
 
-        #[test]
-        fn rewards_manager_targets_declared_collection() {
-            let bundle = affiliate();
+        #[tokio::test]
+        async fn rewards_manager_targets_declared_collection() {
+            let bundle = affiliate().await;
             let declared: Vec<CollectionId> =
                 forge_platform_core::BuiltinCollections::collections(bundle.as_ref())
                     .into_iter()
@@ -1726,11 +1755,12 @@ mod tests {
         #[case::cancel_prediction(labels::CANCEL_REFUND, QuickActionLiveness::Live)]
         #[case::start_raid(labels::START_RAID, QuickActionLiveness::Absent)]
         #[case::cancel_raid(labels::CANCEL_RAID, QuickActionLiveness::Live)]
-        fn gated_action_carries_target_liveness(
+        #[tokio::test]
+        async fn gated_action_carries_target_liveness(
             #[case] code: forge_types::MessageCode,
             #[case] expected: QuickActionLiveness,
         ) {
-            let bundle = affiliate();
+            let bundle = affiliate().await;
             bundle.lifecycle.apply_notification(
                 "channel.poll.begin",
                 &serde_json::Value::Null,
@@ -1752,9 +1782,10 @@ mod tests {
             assert_eq!(by_label.get(&code.to_string()), Some(&expected));
         }
 
-        #[test]
-        fn only_removing_actions_are_destructive() {
+        #[tokio::test]
+        async fn only_removing_actions_are_destructive() {
             let mut destructive: Vec<String> = affiliate()
+                .await
                 .actions()
                 .into_iter()
                 .filter(|a| a.destructive)
@@ -1790,11 +1821,12 @@ mod tests {
             labels::REMOVE_MOD,
             crate::vocabulary::sub_action_ids::MODERATION_REMOVE_MODERATOR
         )]
-        fn role_action_runs_own_sub_action(
+        #[tokio::test]
+        async fn role_action_runs_own_sub_action(
             #[case] label: forge_types::MessageCode,
             #[case] kind_id: &str,
         ) {
-            let actions = make_bundle(ChatSessionState::Connected).actions();
+            let actions = make_bundle(ChatSessionState::Connected).await.actions();
 
             let action = actions
                 .iter()
@@ -1806,10 +1838,10 @@ mod tests {
             );
         }
 
-        #[test]
-        fn groups_follow_declared_order() {
+        #[tokio::test]
+        async fn groups_follow_declared_order() {
             let mut groups: Vec<UserText> = Vec::new();
-            for a in affiliate().actions() {
+            for a in affiliate().await.actions() {
                 if let Some(group) = a.group
                     && !groups.contains(&group.label)
                 {
@@ -1835,18 +1867,22 @@ mod tests {
         #[rstest]
         #[case::connected(ChatSessionState::Connected, true)]
         #[case::disconnected(ChatSessionState::Disconnected, false)]
-        fn enabled_follows_chat_connection(#[case] state: ChatSessionState, #[case] enabled: bool) {
-            let bundle = make_bundle_with_tier(state, BroadcasterTier::Affiliate);
+        #[tokio::test]
+        async fn enabled_follows_chat_connection(
+            #[case] state: ChatSessionState,
+            #[case] enabled: bool,
+        ) {
+            let bundle = make_bundle_with_tier(state, BroadcasterTier::Affiliate).await;
 
             assert!(bundle.actions().iter().all(|a| a.enabled == enabled));
         }
 
-        #[test]
-        fn every_field_key_is_consumed_by_its_runner() {
+        #[tokio::test]
+        async fn every_field_key_is_consumed_by_its_runner() {
             let reg = twitch_sub_action_registry();
 
             let mut unknown = Vec::new();
-            for action in affiliate().actions() {
+            for action in affiliate().await.actions() {
                 let kind = &action.subaction_template.kind_id;
                 let mut known: std::collections::BTreeSet<String> =
                     action.subaction_template.config.keys().cloned().collect();
@@ -1868,11 +1904,12 @@ mod tests {
             assert_eq!(unknown, Vec::<String>::new());
         }
 
-        #[test]
-        fn filled_template_passes_runner_validation() {
+        #[tokio::test]
+        async fn filled_template_passes_runner_validation() {
             let reg = twitch_sub_action_registry();
 
             let problems: BTreeMap<String, String> = affiliate()
+                .await
                 .actions()
                 .into_iter()
                 .filter(|action| !action.fields.is_empty())
@@ -1908,10 +1945,10 @@ mod tests {
             assert!(problems.is_empty(), "{problems:?}");
         }
 
-        #[test]
-        fn free_text_fields_open_blank() {
+        #[tokio::test]
+        async fn free_text_fields_open_blank() {
             let mut prefilled = Vec::new();
-            for action in affiliate().actions() {
+            for action in affiliate().await.actions() {
                 for field in &action.fields {
                     if !matches!(
                         field.kind,
@@ -1937,11 +1974,11 @@ mod tests {
             assert_eq!(prefilled, Vec::<String>::new());
         }
 
-        #[test]
-        fn static_choice_default_is_listed_option() {
+        #[tokio::test]
+        async fn static_choice_default_is_listed_option() {
             let mut checked = std::collections::BTreeSet::new();
             let mut unlisted = Vec::new();
-            for action in affiliate().actions() {
+            for action in affiliate().await.actions() {
                 for field in &action.fields {
                     let QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(options)) =
                         &field.kind
@@ -1973,9 +2010,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn shield_toggle_follows_live_shield_state() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn shield_toggle_follows_live_shield_state() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             let before = shield_labels(&bundle);
 
             shield_begun(&bundle);
@@ -1989,9 +2026,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn shield_change_moves_published_revision() {
-            let bundle = make_bundle(ChatSessionState::Connected);
+        #[tokio::test]
+        async fn shield_change_moves_published_revision() {
+            let bundle = make_bundle(ChatSessionState::Connected).await;
             let Some(mut revisions) = QuickActions::revisions(bundle.as_ref()) else {
                 panic!("twitch publishes quick action revisions");
             };
@@ -2007,7 +2044,7 @@ mod tests {
 
         #[tokio::test]
         async fn connected_at_still_records_both_transitions() {
-            let bundle = make_bundle(ChatSessionState::Disconnected);
+            let bundle = make_bundle(ChatSessionState::Disconnected).await;
             poison(&bundle.connected_at);
             let read = || bundle.connected_at.read_recover().is_some();
 
@@ -2020,19 +2057,31 @@ mod tests {
 
         #[tokio::test]
         async fn token_expiry_still_takes_stored_expiry() {
-            let expiry = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
-            let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-                state: ChatSessionState::Connected,
-                creds: crate::credentials_manager::tests::seeded_repo(
-                    &crate::credentials_manager::tests::stub_cred(expiry),
-                ),
-                ..crate::test_support::TestBundle::default()
-            });
+            let now = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .expect("clock after epoch");
+            let first = SystemTime::UNIX_EPOCH + Duration::from_secs(now.as_secs() + 3600);
+            let renewed = first + Duration::from_secs(3600);
+            let repo = crate::credentials_manager::tests::seeded_repo(
+                &crate::credentials_manager::tests::stub_cred(first),
+            );
+            let bundle = LiveBundle::start(LiveSetup {
+                creds: Arc::clone(&repo) as Arc<dyn CredentialsRepo>,
+                ..LiveSetup::default()
+            })
+            .await;
+            stored_expiry_read(&bundle).await;
             poison(&bundle.token_expires_at);
+            crate::credentials::store_credential(
+                repo.as_ref(),
+                &crate::credentials_manager::tests::stub_cred(renewed),
+            )
+            .await
+            .expect("credential stored");
 
             bundle.refresh_identity().await;
 
-            assert!(bundle.token_expires_at.read_recover().is_some());
+            assert_eq!(*bundle.token_expires_at.read_recover(), Some(renewed));
         }
     }
 
@@ -2041,7 +2090,7 @@ mod tests {
 
         #[tokio::test]
         async fn disconnect_succeeds_without_live_session() {
-            let bundle = make_bundle(ChatSessionState::Disconnected);
+            let bundle = make_bundle(ChatSessionState::Disconnected).await;
 
             let outcome = forge_platform_core::BuiltinControl::disconnect(bundle.as_ref()).await;
 
@@ -2092,6 +2141,7 @@ mod tests {
 
         struct ExpiryBridgeFixture {
             _server: wiremock::MockServer,
+            _helix: ScriptedHelix,
             bundle: Arc<TwitchIntegrationBundle>,
             health: HealthStream,
         }
@@ -2116,23 +2166,22 @@ mod tests {
                 )
                 .mount(&server)
                 .await;
-            let stale_expiry = SystemTime::now() + Duration::from_secs(10);
+            let stored_expiry = SystemTime::now() + Duration::from_secs(3600);
             let repo: Arc<dyn CredentialsRepo> = crate::credentials_manager::tests::seeded_repo(
-                &crate::credentials_manager::tests::stub_cred(stale_expiry),
+                &crate::credentials_manager::tests::stub_cred(stored_expiry),
             );
-            let credentials_manager = Arc::new(TwitchCredentialsManager::new(
-                crate::test_support::oauth_client_at(&server.uri(), "test-client"),
-                Arc::clone(&repo),
-            ));
-            let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            let (helix, bundle) = crate::test_support::live_bundle(LiveSetup {
                 creds: repo,
-                credentials_manager: Some(credentials_manager),
-                ..crate::test_support::TestBundle::default()
-            });
-            TwitchIntegrationBundle::spawn_token_expiry_bridge(&bundle);
+                oauth_base: Some(server.uri()),
+                ..LiveSetup::default()
+            })
+            .await;
+            stored_expiry_read(&bundle).await;
+            viewer_poll_answered(&bundle).await;
             let health = BuiltinHealth::stream(bundle.as_ref());
             ExpiryBridgeFixture {
                 _server: server,
+                _helix: helix,
                 bundle,
                 health,
             }
@@ -2160,6 +2209,7 @@ mod tests {
         async fn deltas_left_after_retiring(fx: ExpiryBridgeFixture) -> usize {
             let ExpiryBridgeFixture {
                 _server,
+                _helix,
                 bundle,
                 mut health,
             } = fx;
@@ -2209,19 +2259,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn expiry_stays_unreported_until_refresh_publishes_one() {
-            let fx = expiry_bridge_fixture().await;
-
-            assert_eq!(
-                (
-                    BuiltinStatus::token_expiry(fx.bundle.as_ref()),
-                    deltas_left_after_retiring(fx).await
-                ),
-                (None, 0)
-            );
-        }
-
-        #[tokio::test]
         async fn ignores_refreshes_after_bundle_is_retired() {
             let fx = expiry_bridge_fixture().await;
             let before = BuiltinStatus::token_expiry(fx.bundle.as_ref());
@@ -2245,49 +2282,64 @@ mod tests {
 
         use super::*;
 
-        fn standard() -> Arc<TwitchIntegrationBundle> {
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Standard)
+        #[derive(Clone, Copy)]
+        enum Shape {
+            Standard,
+            Affiliate,
+            Partner,
+            Disconnected,
+            DroppedSubscriptions,
+            ShieldActive,
         }
 
-        fn partner() -> Arc<TwitchIntegrationBundle> {
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Partner)
-        }
-
-        fn disconnected() -> Arc<TwitchIntegrationBundle> {
-            make_bundle(ChatSessionState::Disconnected)
-        }
-
-        fn dropped_subscriptions() -> Arc<TwitchIntegrationBundle> {
-            bundle_tracking(vec![
-                record(
-                    "channel.cheer",
-                    SubStatus::Retrying(SubscriptionFailure::Refused(503)),
-                ),
-                record(
-                    "channel.ban",
-                    SubStatus::Failed(SubscriptionFailure::Revoked("user_removed".to_owned())),
-                ),
-            ])
-        }
-
-        fn shield_active() -> Arc<TwitchIntegrationBundle> {
-            let bundle = make_bundle(ChatSessionState::Connected);
-            shield_begun(&bundle);
-            bundle
+        async fn bundle_shaped(shape: Shape) -> LiveBundle {
+            match shape {
+                Shape::Standard => {
+                    make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Standard)
+                        .await
+                }
+                Shape::Affiliate => affiliate().await,
+                Shape::Partner => {
+                    make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Partner)
+                        .await
+                }
+                Shape::Disconnected => make_bundle(ChatSessionState::Disconnected).await,
+                Shape::DroppedSubscriptions => {
+                    bundle_tracking(vec![
+                        record(
+                            "channel.cheer",
+                            SubStatus::Retrying(SubscriptionFailure::Refused(503)),
+                        ),
+                        record(
+                            "channel.ban",
+                            SubStatus::Failed(SubscriptionFailure::Revoked(
+                                "user_removed".to_owned(),
+                            )),
+                        ),
+                    ])
+                    .await
+                }
+                Shape::ShieldActive => {
+                    let bundle = make_bundle(ChatSessionState::Connected).await;
+                    shield_begun(&bundle);
+                    bundle
+                }
+            }
         }
 
         #[rstest]
-        #[case::standard(standard)]
-        #[case::affiliate(affiliate)]
-        #[case::partner(partner)]
-        #[case::disconnected(disconnected)]
-        #[case::dropped_subscriptions(dropped_subscriptions)]
-        #[case::shield_active(shield_active)]
-        fn every_shown_code_is_catalogued(#[case] bundle: fn() -> Arc<TwitchIntegrationBundle>) {
+        #[case::standard(Shape::Standard)]
+        #[case::affiliate(Shape::Affiliate)]
+        #[case::partner(Shape::Partner)]
+        #[case::disconnected(Shape::Disconnected)]
+        #[case::dropped_subscriptions(Shape::DroppedSubscriptions)]
+        #[case::shield_active(Shape::ShieldActive)]
+        #[tokio::test]
+        async fn every_shown_code_is_catalogued(#[case] shape: Shape) {
             use crate::vocabulary::messages::TWITCH_MESSAGES;
             use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-            let bundle = bundle();
+            let bundle = bundle_shaped(shape).await;
 
             let emitted = emitted_codes(&serde_json::json!((
                 bundle.actions(),

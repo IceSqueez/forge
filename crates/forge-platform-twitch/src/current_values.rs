@@ -82,29 +82,22 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::BroadcasterTier;
-    use crate::chat::ChatSessionState;
     use crate::error::TwitchError;
-    use crate::helix::HelixTransport;
     use crate::sub_actions::UpdateTagsRunner;
-    use crate::test_support::{MockCreds, MockTransport, make_ctx, runner_with};
+    use crate::test_support::{LiveSetup, ScriptedHelix, live_bundle, make_ctx, runner_with};
     use forge_registry::SubActionRunner;
 
     const BROADCASTER: &str = "100000001";
 
-    fn bundle_answering(
+    async fn bundle_answering(
         reply: Result<Value, TwitchError>,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning(reply));
-        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier: BroadcasterTier::Affiliate,
-            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+    ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(LiveSetup {
             broadcaster_id: BROADCASTER.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        });
-        (transport, bundle)
+            replies: vec![reply],
+            ..LiveSetup::default()
+        })
+        .await
     }
 
     fn channel(title: &str, game_name: &str, tags: &[&str]) -> Value {
@@ -139,19 +132,19 @@ mod tests {
         reply: Result<Value, TwitchError>,
         requested: &[String],
     ) -> BTreeMap<String, QuickActionFieldValue> {
-        let (_transport, bundle) = bundle_answering(reply);
+        let (_helix, bundle) = bundle_answering(reply).await;
         bundle.read_current(requested).await
     }
 
     #[tokio::test]
     async fn requests_own_channel() {
-        let (transport, bundle) = bundle_answering(Ok(channel("t", "g", &[])));
+        let (helix, bundle) = bundle_answering(Ok(channel("t", "g", &[]))).await;
 
         bundle.read_current(&all_keys()).await;
 
-        let request = transport.request(0);
+        let request = helix.request(0).await;
         assert_eq!(
-            (request.method, request.path, request.query),
+            (request.method, request.path.as_str(), request.query),
             (
                 HelixMethod::Get,
                 CHANNELS_PATH,

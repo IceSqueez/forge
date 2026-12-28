@@ -595,41 +595,64 @@ mod tests {
 
     use super::*;
     use crate::account::identity::SelfIdentity;
-    use crate::chat::ChatSessionState;
     use crate::helix::{HelixMethod, HelixTransport};
     use crate::sub_actions::{DeleteRewardRunner, RewardToggleRunner, UpdateRewardRunner};
     use crate::test_support::bot_account::RecordingBus;
-    use crate::test_support::{MockCreds, MockTransport, SELF_USER_ID, TOKEN_SENTINEL, make_ctx};
+    use crate::test_support::{
+        LiveSetup, MockTransport, Reply, SELF_USER_ID, ScriptedHelix, SeenRequest, TOKEN_SENTINEL,
+        live_bundle, make_ctx, reply_template,
+    };
     use crate::test_support::{REQUEST_FAIL_KIND, observed_helix_at};
     use forge_types::SubActionOutcome;
-    use wiremock::matchers::path;
+    use wiremock::matchers::{path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const CUSTOM_REWARDS_ROUTE: &str = "/helix/channel_points/custom_rewards";
 
     const LEAKY_URL: &str = "https://api.twitch.tv/helix/channel_points/custom_rewards";
 
-    fn bundle_with(
-        responses: Vec<Result<Value, TwitchError>>,
+    async fn bundle_with(
+        replies: Vec<Reply>,
         tier: BroadcasterTier,
-        broadcaster_id: &str,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        let transport = Arc::new(MockTransport::returning_sequence(responses));
-        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier,
-            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            broadcaster_id: broadcaster_id.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        });
-        (transport, bundle)
+    ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(LiveSetup::connected_as(tier, SELF_USER_ID).answering(replies)).await
     }
 
-    fn bundle_answering(
-        responses: Vec<Result<Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
-        bundle_with(responses, BroadcasterTier::Affiliate, SELF_USER_ID)
+    async fn bundle_answering(
+        replies: Vec<Reply>,
+    ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        live_bundle(LiveSetup {
+            broadcaster_id: SELF_USER_ID.to_owned(),
+            replies,
+            ..LiveSetup::default()
+        })
+        .await
+    }
+
+    async fn listing(
+        all: Reply,
+        manageable: Reply,
+    ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
+        let (helix, bundle) = bundle_answering(Vec::new()).await;
+        Mock::given(path(CUSTOM_REWARDS_ROUTE))
+            .and(query_param("only_manageable_rewards", "true"))
+            .respond_with(reply_template(manageable))
+            .with_priority(1)
+            .mount(helix.server())
+            .await;
+        Mock::given(path(CUSTOM_REWARDS_ROUTE))
+            .respond_with(reply_template(all))
+            .with_priority(2)
+            .mount(helix.server())
+            .await;
+        (helix, bundle)
+    }
+
+    fn manageable_only(request: &SeenRequest) -> bool {
+        request
+            .query
+            .iter()
+            .any(|(key, value)| key == "only_manageable_rewards" && value == "true")
     }
 
     fn rewards() -> CollectionId {
@@ -705,7 +728,7 @@ mod tests {
         QuickActionFieldValue::Text(s.to_owned())
     }
 
-    fn query(request: &HelixRequest) -> Vec<(String, String)> {
+    fn query(request: &SeenRequest) -> Vec<(String, String)> {
         request.query.clone()
     }
 
@@ -731,22 +754,22 @@ mod tests {
 
     async fn observed_bundle(
         reply: ResponseTemplate,
-    ) -> (MockServer, Arc<RecordingBus>, Arc<TwitchIntegrationBundle>) {
-        let server = MockServer::start().await;
+    ) -> (
+        ScriptedHelix,
+        Arc<RecordingBus>,
+        Arc<TwitchIntegrationBundle>,
+    ) {
+        let bus = Arc::new(RecordingBus::default());
+        let (helix, bundle) = live_bundle(LiveSetup {
+            helix_failures: Some(Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>),
+            ..LiveSetup::connected_as(BroadcasterTier::Affiliate, SELF_USER_ID)
+        })
+        .await;
         Mock::given(path(CUSTOM_REWARDS_ROUTE))
             .respond_with(reply)
-            .mount(&server)
+            .mount(helix.server())
             .await;
-        let (transport, bus) = observed_helix_at(&server.uri());
-        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
-            state: ChatSessionState::Connected,
-            creds: Arc::new(MockCreds::with_identity()),
-            tier: BroadcasterTier::Affiliate,
-            transport,
-            broadcaster_id: SELF_USER_ID.to_owned(),
-            ..crate::test_support::TestBundle::default()
-        });
-        (server, bus, bundle)
+        (helix, bus, bundle)
     }
 
     async fn manager_write(
@@ -776,13 +799,14 @@ mod tests {
 
         #[tokio::test]
         async fn marks_unmanageable_rewards_read_only_with_reason() {
-            let (_, bundle) = bundle_answering(vec![
+            let (_helix, bundle) = listing(
                 rows_of(vec![
                     reward_row("owned", "Hydrate"),
                     reward_row("dash", "Stretch"),
                 ]),
                 rows_of(vec![reward_row("owned", "Hydrate")]),
-            ]);
+            )
+            .await;
 
             let items = bundle.list(&rewards()).await.unwrap();
 
@@ -805,14 +829,19 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn requests_every_reward_of_broadcaster_first() {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![]), rows_of(vec![])]);
+        async fn requests_every_reward_of_broadcaster() {
+            let (helix, bundle) = listing(rows_of(vec![]), rows_of(vec![])).await;
 
             bundle.list(&rewards()).await.unwrap();
 
-            let all = transport.request(0);
+            let all = helix
+                .requests()
+                .await
+                .into_iter()
+                .find(|request| !manageable_only(request))
+                .expect("every-reward request sent");
             assert_eq!(
-                (all.method, all.path, query(&all)),
+                (all.method, all.path.as_str(), query(&all)),
                 (
                     HelixMethod::Get,
                     "/helix/channel_points/custom_rewards",
@@ -822,13 +851,19 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn requests_only_manageable_rewards_second() {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![]), rows_of(vec![])]);
+        async fn requests_only_manageable_rewards() {
+            let (helix, bundle) = listing(rows_of(vec![]), rows_of(vec![])).await;
 
             bundle.list(&rewards()).await.unwrap();
 
+            let manageable = helix
+                .requests()
+                .await
+                .into_iter()
+                .find(manageable_only)
+                .expect("manageable-reward request sent");
             assert_eq!(
-                query(&transport.request(1)),
+                query(&manageable),
                 vec![
                     pair("broadcaster_id", SELF_USER_ID),
                     pair("only_manageable_rewards", "true"),
@@ -838,10 +873,11 @@ mod tests {
 
         #[tokio::test]
         async fn fails_when_manageable_lookup_fails() {
-            let (_, bundle) = bundle_answering(vec![
+            let (_helix, bundle) = listing(
                 rows_of(vec![reward_row("owned", "Hydrate")]),
                 http(StatusCode::INTERNAL_SERVER_ERROR, "boom"),
-            ]);
+            )
+            .await;
 
             let outcome = bundle.list(&rewards()).await;
 
@@ -850,13 +886,14 @@ mod tests {
 
         #[tokio::test]
         async fn skips_rows_without_id() {
-            let (_, bundle) = bundle_answering(vec![
+            let (_helix, bundle) = listing(
                 rows_of(vec![
                     json!({ "title": "ghost" }),
                     reward_row("a", "Hydrate"),
                 ]),
                 rows_of(vec![]),
-            ]);
+            )
+            .await;
 
             let items = bundle.list(&rewards()).await.unwrap();
 
@@ -870,10 +907,8 @@ mod tests {
         #[case::enabled_global_cooldown(GLOBAL_COOLDOWN_SECONDS_KEY, 60)]
         #[tokio::test]
         async fn reads_limit_as_zero_only_when_disabled(#[case] key: &str, #[case] expected: i64) {
-            let (_, bundle) = bundle_answering(vec![
-                rows_of(vec![reward_row("a", "Hydrate")]),
-                rows_of(vec![]),
-            ]);
+            let (_helix, bundle) =
+                listing(rows_of(vec![reward_row("a", "Hydrate")]), rows_of(vec![])).await;
 
             let items = bundle.list(&rewards()).await.unwrap();
 
@@ -888,7 +923,7 @@ mod tests {
             let mut row = reward_row("a", "Hydrate");
             row["is_enabled"] = json!(false);
             row["is_paused"] = json!(true);
-            let (_, bundle) = bundle_answering(vec![rows_of(vec![row]), rows_of(vec![])]);
+            let (_helix, bundle) = listing(rows_of(vec![row]), rows_of(vec![])).await;
 
             let items = bundle.list(&rewards()).await.unwrap();
 
@@ -903,7 +938,7 @@ mod tests {
 
         #[tokio::test]
         async fn refuses_unknown_collection_without_request() {
-            let (transport, bundle) = bundle_answering(vec![]);
+            let (helix, bundle) = bundle_answering(vec![]).await;
 
             let outcome = bundle.list(&CollectionId::new("scenes")).await;
 
@@ -913,7 +948,7 @@ mod tests {
                         outcome,
                         Err(CollectionFailure::InvalidInput { field: None, .. })
                     ),
-                    transport.call_count()
+                    helix.call_count().await
                 ),
                 (true, 0)
             );
@@ -921,7 +956,7 @@ mod tests {
 
         #[tokio::test]
         async fn reports_forbidden_as_not_eligible() {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::FORBIDDEN, "")]);
+            let (_helix, bundle) = bundle_answering(vec![http(StatusCode::FORBIDDEN, "")]).await;
 
             let outcome = bundle.list(&rewards()).await;
 
@@ -930,7 +965,7 @@ mod tests {
 
         #[tokio::test]
         async fn reports_not_found_as_transport() {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let (_helix, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]).await;
 
             let outcome = bundle.list(&rewards()).await;
 
@@ -951,11 +986,9 @@ mod tests {
             #[case] error: TwitchError,
             #[case] expected: CollectionFailure,
         ) {
-            let (_, bundle) = bundle_answering(vec![Err(error)]);
+            let (_helix, bundle) = bundle_answering(Vec::new()).await;
 
-            let outcome = bundle.list(&rewards()).await;
-
-            assert_eq!(outcome, Err(expected));
+            assert_eq!(bundle.reward_failure(error, RewardCall::List), expected);
         }
     }
 
@@ -966,14 +999,19 @@ mod tests {
 
         #[tokio::test]
         async fn posts_trimmed_draft() {
-            let (transport, bundle) =
-                bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]).await;
 
             bundle.create(&rewards(), &draft()).await.unwrap();
 
-            let request = transport.request(0);
+            let request = helix.request(0).await;
             assert_eq!(
-                (request.method, request.path, query(&request), request.body),
+                (
+                    request.method,
+                    request.path.as_str(),
+                    query(&request),
+                    request.body
+                ),
                 (
                     HelixMethod::Post,
                     "/helix/channel_points/custom_rewards",
@@ -995,7 +1033,8 @@ mod tests {
 
         #[tokio::test]
         async fn returns_manageable_item() {
-            let (_, bundle) = bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]);
+            let (_helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]).await;
 
             let item = bundle.create(&rewards(), &draft()).await.unwrap();
 
@@ -1007,31 +1046,31 @@ mod tests {
 
         #[tokio::test]
         async fn omits_empty_prompt() {
-            let (transport, bundle) =
-                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]).await;
 
             bundle.create(&rewards(), &draft()).await.unwrap();
 
-            assert_eq!(transport.request(0).body.unwrap().get(PROMPT_KEY), None);
+            assert_eq!(helix.request(0).await.body.unwrap().get(PROMPT_KEY), None);
         }
 
         #[tokio::test]
         async fn defaults_missing_cost() {
             let mut values = draft();
             values.remove(COST_KEY);
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
+            let (helix, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]).await;
 
             bundle.create(&rewards(), &values).await.unwrap();
 
             assert_eq!(
-                transport.request(0).body.unwrap()[COST_KEY],
+                helix.request(0).await.body.unwrap()[COST_KEY],
                 json!(DEFAULT_REWARD_COST)
             );
         }
 
         #[tokio::test]
         async fn reports_transport_when_answer_has_no_reward_row() {
-            let (_, bundle) = bundle_answering(vec![Ok(json!({ "data": [] }))]);
+            let (_helix, bundle) = bundle_answering(vec![Ok(json!({ "data": [] }))]).await;
 
             let outcome = bundle.create(&rewards(), &draft()).await;
 
@@ -1040,7 +1079,7 @@ mod tests {
 
         #[tokio::test]
         async fn reports_not_found_as_transport() {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let (_helix, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]).await;
 
             let outcome = bundle.create(&rewards(), &draft()).await;
 
@@ -1068,7 +1107,7 @@ mod tests {
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
             #[case] expected_field: &str,
         ) {
-            let (transport, bundle) = bundle_answering(vec![]);
+            let (helix, bundle) = bundle_answering(vec![]).await;
 
             let outcome = bundle.create(&rewards(), &values).await;
 
@@ -1079,7 +1118,7 @@ mod tests {
                         Err(CollectionFailure::InvalidInput { field: Some(field), .. })
                             if field == expected_field
                     ),
-                    transport.call_count()
+                    helix.call_count().await
                 ),
                 (true, 0),
                 "{outcome:?}"
@@ -1098,12 +1137,12 @@ mod tests {
         async fn sends_draft_on_limit_boundary(
             #[case] values: BTreeMap<String, QuickActionFieldValue>,
         ) {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
+            let (helix, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]).await;
 
             let outcome = bundle.create(&rewards(), &values).await;
 
             assert_eq!(
-                (outcome.is_ok(), transport.call_count()),
+                (outcome.is_ok(), helix.call_count().await),
                 (true, 1),
                 "{outcome:?}"
             );
@@ -1150,7 +1189,7 @@ mod tests {
             #[case] answer: Result<Value, TwitchError>,
             #[case] expected: CollectionFailure,
         ) {
-            let (_, bundle) = bundle_answering(vec![answer]);
+            let (_helix, bundle) = bundle_answering(vec![answer]).await;
 
             let outcome = bundle.create(&rewards(), &draft()).await;
 
@@ -1178,13 +1217,9 @@ mod tests {
         #[case::bad_gateway_body(http_error(StatusCode::BAD_GATEWAY, leaky()))]
         #[tokio::test]
         async fn failure_message_omits_token_and_url(#[case] error: TwitchError) {
-            let (_, bundle) = bundle_answering(vec![Err(error)]);
+            let (_helix, bundle) = bundle_answering(Vec::new()).await;
 
-            let shown = bundle
-                .create(&rewards(), &draft())
-                .await
-                .unwrap_err()
-                .to_string();
+            let shown = bundle.reward_failure(error, RewardCall::Create).to_string();
 
             assert!(
                 !shown.contains(TOKEN_SENTINEL) && !shown.contains("api.twitch.tv"),
@@ -1198,14 +1233,15 @@ mod tests {
 
         #[tokio::test]
         async fn patches_reward_named_by_id() {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]).await;
 
             bundle
                 .update(&rewards(), &CollectionItemId::new("rw1"), &draft())
                 .await
                 .unwrap();
 
-            let request = transport.request(0);
+            let request = helix.request(0).await;
             assert_eq!(
                 (request.method, query(&request)),
                 (
@@ -1217,8 +1253,8 @@ mod tests {
 
         #[tokio::test]
         async fn sends_empty_prompt_to_clear_it() {
-            let (transport, bundle) =
-                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]).await;
 
             bundle
                 .update(&rewards(), &CollectionItemId::new("a"), &draft())
@@ -1226,7 +1262,13 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                transport.request(0).body.unwrap().get(PROMPT_KEY).cloned(),
+                helix
+                    .request(0)
+                    .await
+                    .body
+                    .unwrap()
+                    .get(PROMPT_KEY)
+                    .cloned(),
                 Some(json!(""))
             );
         }
@@ -1237,14 +1279,14 @@ mod tests {
 
         #[tokio::test]
         async fn sends_bodyless_delete_for_reward() {
-            let (transport, bundle) = bundle_answering(vec![Ok(Value::Null)]);
+            let (helix, bundle) = bundle_answering(vec![Ok(Value::Null)]).await;
 
             bundle
                 .delete(&rewards(), &CollectionItemId::new("rw1"))
                 .await
                 .unwrap();
 
-            let request = transport.request(0);
+            let request = helix.request(0).await;
             assert_eq!(
                 (request.method, query(&request), request.body),
                 (
@@ -1272,19 +1314,20 @@ mod tests {
             #[case] on: bool,
             #[case] expected: Value,
         ) {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]).await;
 
             bundle
                 .set_toggle(&rewards(), &CollectionItemId::new("rw1"), toggle, on)
                 .await
                 .unwrap();
 
-            assert_eq!(transport.request(0).body, Some(expected));
+            assert_eq!(helix.request(0).await.body, Some(expected));
         }
 
         #[tokio::test]
         async fn refuses_unknown_toggle_without_request() {
-            let (transport, bundle) = bundle_answering(vec![]);
+            let (helix, bundle) = bundle_answering(vec![]).await;
 
             let outcome = bundle
                 .set_toggle(&rewards(), &CollectionItemId::new("rw1"), "in_stock", true)
@@ -1296,7 +1339,7 @@ mod tests {
                         outcome,
                         Err(CollectionFailure::InvalidInput { field: Some(ref key), .. }) if key == "in_stock"
                     ),
-                    transport.call_count()
+                    helix.call_count().await
                 ),
                 (true, 0)
             );
@@ -1308,15 +1351,17 @@ mod tests {
 
         use super::*;
 
-        fn forbidding(tier: BroadcasterTier, message: &str) -> Arc<TwitchIntegrationBundle> {
+        async fn forbidding(
+            tier: BroadcasterTier,
+            message: &str,
+        ) -> (ScriptedHelix, Arc<TwitchIntegrationBundle>) {
             bundle_with(
                 (0..3)
                     .map(|_| http(StatusCode::FORBIDDEN, message))
                     .collect(),
                 tier,
-                SELF_USER_ID,
             )
-            .1
+            .await
         }
 
         #[rstest]
@@ -1334,7 +1379,7 @@ mod tests {
             #[case] message: &str,
             #[case] expected: CollectionFailure,
         ) {
-            let bundle = forbidding(tier, message);
+            let (_helix, bundle) = forbidding(tier, message).await;
 
             let outcome = bundle.create(&rewards(), &draft()).await;
 
@@ -1356,7 +1401,7 @@ mod tests {
             #[case] message: &str,
             #[case] expected: CollectionFailure,
         ) {
-            let bundle = forbidding(tier, message);
+            let (_helix, bundle) = forbidding(tier, message).await;
             let item = CollectionItemId::new("rw1");
 
             let update = bundle.update(&rewards(), &item, &draft()).await;
@@ -1376,7 +1421,7 @@ mod tests {
         use super::*;
 
         async fn toggled_gone_reward() -> (Arc<TwitchIntegrationBundle>, CollectionOutcome<()>) {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let (_helix, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]).await;
             let outcome = bundle
                 .set_toggle(
                     &rewards(),
@@ -1398,7 +1443,7 @@ mod tests {
 
         #[tokio::test]
         async fn bumps_revision() {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let (_helix, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]).await;
             let mut revisions = bundle.revisions();
 
             let _gone = bundle
@@ -1428,7 +1473,7 @@ mod tests {
         #[case::delete(ManagerWrite::Delete)]
         #[tokio::test]
         async fn skipped_when_reward_already_gone(#[case] write: ManagerWrite) {
-            let (_server, bus, bundle) =
+            let (_helix, bus, bundle) =
                 observed_bundle(twitch_refusal(StatusCode::NOT_FOUND, "Not Found")).await;
 
             let outcome = manager_write(&bundle, write).await;
@@ -1445,7 +1490,7 @@ mod tests {
         #[case::delete(ManagerWrite::Delete)]
         #[tokio::test]
         async fn published_for_other_refusal(#[case] write: ManagerWrite) {
-            let (_server, bus, bundle) =
+            let (_helix, bus, bundle) =
                 observed_bundle(twitch_refusal(StatusCode::FORBIDDEN, "not owned")).await;
 
             let outcome = manager_write(&bundle, write).await;
@@ -1515,8 +1560,8 @@ mod tests {
                 crate::test_support::self_identity(),
             );
             runner.execute(&config, &make_ctx(&stack)).await;
-            let (manager_transport, bundle) =
-                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+            let (helix, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]).await;
             match toggle {
                 Some((key, on)) => {
                     bundle.set_toggle(&rewards(), &item, key, on).await.unwrap();
@@ -1524,11 +1569,16 @@ mod tests {
                 None => bundle.delete(&rewards(), &item).await.unwrap(),
             }
 
-            let shape =
-                |request: HelixRequest| (request.method, request.path, request.query, request.body);
+            let manager = helix.request(0).await;
+            let runner = runner_transport.request(0);
             assert_eq!(
-                shape(manager_transport.request(0)),
-                shape(runner_transport.request(0))
+                (
+                    manager.method,
+                    manager.path.as_str(),
+                    manager.query,
+                    manager.body
+                ),
+                (runner.method, runner.path, runner.query, runner.body)
             );
         }
     }

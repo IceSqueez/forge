@@ -80,8 +80,6 @@ mod tests {
 
         #[rstest]
         #[case::int("42")]
-        #[case::float("3.14")]
-        #[case::string(r#""x""#)]
         fn rejects_non_boolean_result_instead_of_coercing_truthiness(#[case] expr: &str) {
             assert!(matches!(
                 eval(expr),

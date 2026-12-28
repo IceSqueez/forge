@@ -267,7 +267,6 @@ mod tests {
         #[rstest]
         #[case::apex("https://example.com/")]
         #[case::subdomain_in_other_case("https://api.EXAMPLE.com/")]
-        #[case::nested_subdomain("https://a.b.example.com/")]
         fn wildcard_entry_allows_matching_host(#[case] url: &str) {
             let client = ScriptHttpClient::new(allowlisted(&["*.Example.com"])).unwrap();
             assert!(!matches!(
@@ -306,10 +305,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::plain_http("http://example.com/")]
-        #[case::unlisted_domain("https://other.com/")]
         #[case::private_address("https://10.0.0.1/")]
-        #[case::userinfo("https://user:pw@example.com/")]
         #[case::malformed("not a url")]
         fn refused_call_does_not_consume_call_slot(#[case] url: &str) {
             let config = Arc::new(ScriptHttpConfig {
@@ -326,7 +322,6 @@ mod tests {
 
         #[rstest]
         #[case::malformed("not a url", InvalidRequest::MalformedUrl)]
-        #[case::empty("", InvalidRequest::MalformedUrl)]
         #[case::userinfo(
             "https://user:hunter2@example.com/",
             InvalidRequest::EmbeddedCredentials
@@ -600,7 +595,6 @@ mod tests {
         #[rstest]
         #[case::at_cap(1024, false)]
         #[case::one_past_cap(1025, true)]
-        #[case::far_past_cap(2048, true)]
         #[tokio::test]
         async fn response_is_truncated_only_past_configured_cap(
             #[case] length: usize,

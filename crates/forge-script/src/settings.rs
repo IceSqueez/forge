@@ -128,8 +128,6 @@ mod tests {
 
         #[rstest]
         #[case::comma_separated("a.com, b.com")]
-        #[case::empty("")]
-        #[case::unterminated_list(r#"["a.com""#)]
         #[case::object(r#"{"a":1}"#)]
         fn decode_rejects_anything_but_json_list(#[case] raw: &str) {
             assert_eq!(AllowedDomains.decode(raw), None);

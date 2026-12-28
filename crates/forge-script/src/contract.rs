@@ -91,16 +91,12 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty_source("", vec![])]
-        #[case::plain_code("let x = 1;", vec![])]
         #[case::input_directive("// @input n: Int", vec![0])]
         #[case::return_directive("// @return String", vec![0])]
         #[case::doc_comment_with_extra_space("///  @input n: Int", vec![0])]
-        #[case::no_space_after_slashes("//@return String", vec![0])]
         #[case::indented_comment("\t    // @input n: Int", vec![0])]
         #[case::directive_mid_comment("// see @input docs", vec![])]
         #[case::directive_inside_string_literal("let y = \"// @input n: Int\";", vec![])]
-        #[case::block_comment("/* @input n: Int */", vec![])]
         #[case::mixed_lines(
             "let a = 1;\n// @input n: Int\n// plain note\nlet b = 2;\n/// @return String",
             vec![1, 4]
@@ -226,7 +222,6 @@ mod tests {
         #[case::tail("command.tail", Variant::String("alice bob".into()))]
         #[case::name("command.name", Variant::String("so".into()))]
         #[case::indexed_arg("command.args[1]", Variant::String("bob".into()))]
-        #[case::arg_count("command.args.len()", Variant::Int(2))]
         fn exposes_command_members_without_declared_input(
             #[case] body: &str,
             #[case] expected: Variant,

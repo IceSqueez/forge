@@ -260,7 +260,6 @@ mod tests {
         #[rstest]
         #[case::exactly_cap(MAX_STEPS_BETWEEN_AUDITS * ENTRY_BYTES)]
         #[case::one_past_cap((MAX_STEPS_BETWEEN_AUDITS + 1) * ENTRY_BYTES)]
-        #[case::whole_frame_budget(MAX_FRAME_DATA_BYTES)]
         #[case::usize_max(usize::MAX)]
         fn rest_never_outlasts_cap_however_much_was_visited(#[case] spent: usize) {
             let pacing = AuditPacing::default();

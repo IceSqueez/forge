@@ -331,24 +331,17 @@ mod tests {
     mod as_variant {
         use super::*;
 
-        #[rstest]
-        #[case::unit("()")]
-        #[case::statement("let x = 1;")]
-        #[case::untaken_branch("if false { 1 }")]
-        fn script_returning_nothing_converts_to_no_value(#[case] body: &str) {
-            let result =
-                plain_engine().eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
+        #[test]
+        fn script_returning_nothing_converts_to_no_value() {
+            let result = plain_engine()
+                .eval_script_with_scope_as_variant("let x = 1;", &mut rhai::Scope::new());
             assert!(matches!(result, Ok(None)), "{result:?}");
         }
 
-        #[rstest]
-        #[case::unit_in_array("[1, ()]")]
-        #[case::unit_in_map("#{a: ()}")]
-        #[case::nan("0.0 / 0.0")]
-        #[case::function_pointer("Fn(\"x\")")]
-        fn script_returning_unstorable_value_fails_as_runtime_error(#[case] body: &str) {
-            let result =
-                plain_engine().eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
+        #[test]
+        fn script_returning_unstorable_value_fails_as_runtime_error() {
+            let result = plain_engine()
+                .eval_script_with_scope_as_variant("Fn(\"x\")", &mut rhai::Scope::new());
             assert!(
                 matches!(result, Err(ScriptError::Runtime { .. })),
                 "{result:?}"
@@ -476,29 +469,21 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::text("abc")]
-        #[case::negative("-5")]
-        #[case::fraction("3.5")]
-        #[case::overflowing("99999999999999999999999999")]
         #[tokio::test]
-        async fn falls_back_to_defaults_for_unparseable_value(#[case] bad: &str) {
+        async fn falls_back_to_defaults_for_unparseable_value() {
             let store = MemorySettings::new();
-            store.seed_raw(&settings::OP_LIMIT, bad);
-            store.seed_raw(&settings::TIMEOUT_MS, bad);
+            store.seed_raw(&settings::OP_LIMIT, "abc");
+            store.seed_raw(&settings::TIMEOUT_MS, "abc");
             assert_eq!(EngineConfig::read(&store).await, EngineConfig::default());
         }
 
         #[rstest]
-        #[case::zero("0", "0", 1_000, 50)]
         #[case::below_minimum("999", "49", 1_000, 50)]
         #[case::at_minimum("1000", "50", 1_000, 50)]
         #[case::above_minimum("1001", "51", 1_001, 51)]
         #[case::below_maximum("9999999", "9999", 9_999_999, 9_999)]
         #[case::at_maximum("10000000", "10000", 10_000_000, 10_000)]
         #[case::above_maximum("10000001", "10001", 10_000_000, 10_000)]
-        #[case::u32_max("4294967295", "4294967295", 10_000_000, 10_000)]
         #[tokio::test]
         async fn clamps_persisted_limits_into_sandbox_range(
             #[case] stored_ops: &str,

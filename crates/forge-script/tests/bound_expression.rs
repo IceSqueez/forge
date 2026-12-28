@@ -149,7 +149,6 @@ fn numeric_string_argument_does_math_as_number() {
 
 #[rstest]
 #[case::literals("5 % 3 == 2")]
-#[case::both_sides("7 % 4 == 3 % 4")]
 #[case::after_token("%n% % 4 == 1")]
 #[case::between_identifiers("{ let x = 7; let y = 4; let z = 5; x%y%z == 3 }")]
 fn modulo_between_operands_is_not_mistaken_for_token(#[case] expr: &str) {

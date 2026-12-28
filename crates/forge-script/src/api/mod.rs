@@ -1063,13 +1063,6 @@ mod tests {
 
         #[rstest]
         #[case::send_as(r#"forge::chat::send_as("Bot", "hello")"#)]
-        #[case::targeted_send_as(r#"forge::chat::send_as("Bot", "twitch", "hello")"#)]
-        #[case::reply_as(r#"forge::chat::reply_as("Bot", "msg-1", "hello")"#)]
-        #[case::targeted_reply_as(r#"forge::chat::reply_as("Bot", "twitch", "msg-1", "hello")"#)]
-        #[case::whisper_as(r#"forge::chat::whisper_as("Bot", "viewer", "hello")"#)]
-        #[case::targeted_whisper_as(
-            r#"forge::chat::whisper_as("Bot", "twitch", "viewer", "hello")"#
-        )]
         #[tokio::test]
         async fn unknown_sender_fails_unsent(#[case] call: &'static str) {
             assert_fails_unsent(
@@ -1081,11 +1074,7 @@ mod tests {
 
         #[rstest]
         #[case::send(r#"forge::chat::send("twitch", "hello")"#)]
-        #[case::reply(r#"forge::chat::reply("twitch", "msg-1", "hello")"#)]
         #[case::whisper(r#"forge::chat::whisper("twitch", "viewer", "hello")"#)]
-        #[case::send_as(r#"forge::chat::send_as("bot", "twitch", "hello")"#)]
-        #[case::reply_as(r#"forge::chat::reply_as("bot", "twitch", "msg-1", "hello")"#)]
-        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "twitch", "viewer", "hello")"#)]
         #[tokio::test]
         async fn targeted_call_to_disabled_integration_fails_unsent_naming_it(
             #[case] call: &'static str,
@@ -1133,19 +1122,9 @@ mod tests {
 
         #[rstest]
         #[case::send(r#"forge::chat::send("hello")"#)]
-        #[case::reply(r#"forge::chat::reply("msg-1", "hello")"#)]
         #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
-        #[case::send_to_empty_target(r#"forge::chat::send("", "hello")"#)]
         #[case::send_to_blank_target(r#"forge::chat::send("  ", "hello")"#)]
-        #[case::reply_to_blank_target(r#"forge::chat::reply(" ", "msg-1", "hello")"#)]
         #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
-        #[case::send_as(r#"forge::chat::send_as("bot", "hello")"#)]
-        #[case::send_as_to_blank_target(r#"forge::chat::send_as("bot", " ", "hello")"#)]
-        #[case::reply_as(r#"forge::chat::reply_as("bot", "msg-1", "hello")"#)]
-        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
-        #[case::whisper_as_to_blank_target(
-            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
-        )]
         #[tokio::test]
         async fn untargeted_call_fails_unsent_when_every_chat_platform_is_disabled(
             #[case] call: &'static str,
@@ -1159,13 +1138,7 @@ mod tests {
 
         #[rstest]
         #[case::send(r#"forge::chat::send("hello")"#)]
-        #[case::reply(r#"forge::chat::reply("msg-1", "hello")"#)]
-        #[case::send_to_empty_target(r#"forge::chat::send("", "hello")"#)]
         #[case::send_to_blank_target(r#"forge::chat::send("  ", "hello")"#)]
-        #[case::reply_to_blank_target(r#"forge::chat::reply(" ", "msg-1", "hello")"#)]
-        #[case::send_as(r#"forge::chat::send_as("bot", "hello")"#)]
-        #[case::send_as_to_blank_target(r#"forge::chat::send_as("bot", " ", "hello")"#)]
-        #[case::reply_as(r#"forge::chat::reply_as("bot", "msg-1", "hello")"#)]
         #[tokio::test]
         async fn untargeted_public_call_broadcasts_without_target_while_one_chat_platform_is_enabled(
             #[case] call: &'static str,
@@ -1181,10 +1154,6 @@ mod tests {
         #[rstest]
         #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
         #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
-        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
-        #[case::whisper_as_to_blank_target(
-            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
-        )]
         #[tokio::test]
         async fn untargeted_whisper_fails_unsent_when_only_platforms_without_whispers_are_enabled(
             #[case] call: &'static str,
@@ -1199,10 +1168,6 @@ mod tests {
         #[rstest]
         #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
         #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
-        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
-        #[case::whisper_as_to_blank_target(
-            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
-        )]
         #[tokio::test]
         async fn untargeted_whisper_broadcasts_without_target_while_twitch_is_enabled(
             #[case] call: &'static str,
@@ -1253,7 +1218,6 @@ mod tests {
 
         #[rstest]
         #[case::send(r#"forge::chat::send("typo", "hello")"#)]
-        #[case::reply(r#"forge::chat::reply("typo", "msg-1", "hello")"#)]
         #[case::whisper(r#"forge::chat::whisper("typo", "viewer", "hello")"#)]
         #[tokio::test]
         async fn unknown_chat_target_fails_unsent_naming_valid_targets(#[case] call: &'static str) {

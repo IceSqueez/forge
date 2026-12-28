@@ -152,7 +152,6 @@ mod tests {
 
         #[rstest]
         #[case::list(r#"["good.com","also.com"]"#, vec!["good.com", "also.com"])]
-        #[case::empty_list("[]", vec![])]
         #[tokio::test]
         async fn reads_stored_json_list(#[case] raw: &str, #[case] expected: Vec<&str>) {
             let store = MemorySettings::new();

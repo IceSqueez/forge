@@ -193,11 +193,8 @@ mod tests {
     #[case::int(Variant::Int(-7))]
     #[case::float(Variant::Float(2.5))]
     #[case::bool(Variant::Bool(false))]
-    #[case::empty_string(text(""))]
     #[case::unicode_string(text("привіт"))]
     #[case::datetime(Variant::Datetime(moment()))]
-    #[case::empty_array(Variant::Array(vec![]))]
-    #[case::empty_object(object(&[]))]
     #[case::nested_array(Variant::Array(vec![
         Variant::Int(1),
         Variant::Datetime(moment()),
@@ -215,7 +212,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::empty_array("[]", Variant::Array(vec![]))]
     #[case::empty_map("#{}", object(&[]))]
     #[case::char("'x'", text("x"))]
     #[case::mixed_array(

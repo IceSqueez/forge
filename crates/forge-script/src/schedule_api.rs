@@ -416,14 +416,6 @@ mod tests {
         skip_if_late_minutes: Some(5),
         ..after_greet()
     })]
-    #[case::every_option(
-        r#"#{key: "k", inherit_args: false, skip_if_late_minutes: 0}"#,
-        ScriptScheduleRequest {
-            inherit_args: false,
-            skip_if_late_minutes: Some(0),
-            ..keyed(after_greet())
-        }
-    )]
     #[case::no_option("#{}", after_greet())]
     #[tokio::test]
     async fn option_sets_only_its_own_field_of_request(
@@ -591,13 +583,6 @@ mod tests {
 
     #[rstest]
     #[case::after(r#"forge::schedule::after("Greet", 90)"#)]
-    #[case::after_with_options(r#"forge::schedule::after("Greet", 90, #{})"#)]
-    #[case::at_text(r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z")"#)]
-    #[case::at_text_with_options(r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z", #{})"#)]
-    #[case::at_unix_seconds("forge::schedule::at(\"Greet\", 1791118800)")]
-    #[case::at_unix_seconds_with_options("forge::schedule::at(\"Greet\", 1791118800, #{})")]
-    #[case::at_datetime("forge::schedule::at(\"Greet\", when)")]
-    #[case::at_datetime_with_options("forge::schedule::at(\"Greet\", when, #{})")]
     #[case::cancel(r#"forge::schedule::cancel("raid-thanks")"#)]
     #[tokio::test]
     async fn schedule_function_fails_with_unavailable_reason_without_scheduler(

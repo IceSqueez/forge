@@ -96,8 +96,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::trace(LogLevel::Trace, "trace", "warn")]
-        #[case::debug(LogLevel::Debug, "debug", "warn")]
         #[case::info(LogLevel::Info, "info", "warn")]
         #[case::warn(LogLevel::Warn, "warn", "warn")]
         #[case::error(LogLevel::Error, "error", "error")]

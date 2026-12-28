@@ -320,49 +320,52 @@ mod tests {
     mod scrub {
         use super::*;
 
-        #[rstest]
-        #[case::bridge_fields(0)]
-        #[case::dependency_path(1)]
-        #[case::jwt(2)]
-        #[case::bearer(3)]
-        #[case::irc_oauth(4)]
-        #[case::github_token(5)]
-        #[case::url_query(6)]
-        #[case::client_secret(7)]
-        #[case::unix_home(8)]
-        #[case::windows_home(9)]
-        #[case::email(10)]
-        fn redacts_rule(#[case] rule: usize) {
-            let (raw, expected) = ONE_SAMPLE_PER_RULE[rule];
-
-            assert_eq!(scrub(raw), expected);
+        fn misscrubbed<'a>(
+            cases: impl IntoIterator<Item = (&'a str, &'a str)>,
+        ) -> Vec<(&'a str, String)> {
+            cases
+                .into_iter()
+                .map(|(raw, expected)| (raw, expected, scrub(raw).into_owned()))
+                .filter(|(_, expected, scrubbed)| scrubbed != expected)
+                .map(|(raw, _, scrubbed)| (raw, scrubbed))
+                .collect()
         }
 
-        #[rstest]
-        #[case::macos_git_checkout(
-            "panicked at /Users/amy/.cargo/git/checkouts/gpui-abc/src/app.rs:10:5: boom",
-            "panicked at <dependency> boom"
-        )]
-        #[case::windows_rustup(
-            "C:\\Users\\amy\\.rustup\\toolchains\\stable\\lib\\rustlib\\src\\panic.rs:1",
-            "<dependency>"
-        )]
-        #[case::windows_home_with_space(
-            "C:\\Users\\Jane Doe\\.cargo\\registry\\src\\a.rs:3",
-            "~ <dependency>"
-        )]
-        #[case::rustc_hash(
-            "/rustc/05f9846f893b09a1be1fc8560e33fc3c815cfecb/library/core/src/panic.rs:70",
-            "<dependency>"
-        )]
-        #[case::quoted_field(
-            "file=\"/home/bob/.cargo/registry/src/a/b.rs\" line=3",
-            "file=\"<dependency>\" line=3"
-        )]
-        #[case::equals_field("src=/home/bob/.cargo/a.rs", "src=<dependency>")]
-        #[case::parenthesised("(/home/bob/.cargo/a.rs)", "(<dependency>)")]
-        fn collapses_dependency_path(#[case] raw: &str, #[case] expected: &str) {
-            assert_eq!(scrub(raw), expected);
+        #[test]
+        fn redacts_every_rule_sample() {
+            let wrong = misscrubbed(ONE_SAMPLE_PER_RULE);
+
+            assert!(wrong.is_empty(), "{wrong:?}");
+        }
+
+        #[test]
+        fn collapses_every_dependency_path() {
+            let wrong = misscrubbed([
+                (
+                    "panicked at /Users/amy/.cargo/git/checkouts/gpui-abc/src/app.rs:10:5: boom",
+                    "panicked at <dependency> boom",
+                ),
+                (
+                    "C:\\Users\\amy\\.rustup\\toolchains\\stable\\lib\\rustlib\\src\\panic.rs:1",
+                    "<dependency>",
+                ),
+                (
+                    "C:\\Users\\Jane Doe\\.cargo\\registry\\src\\a.rs:3",
+                    "~ <dependency>",
+                ),
+                (
+                    "/rustc/05f9846f893b09a1be1fc8560e33fc3c815cfecb/library/core/src/panic.rs:70",
+                    "<dependency>",
+                ),
+                (
+                    "file=\"/home/bob/.cargo/registry/src/a/b.rs\" line=3",
+                    "file=\"<dependency>\" line=3",
+                ),
+                ("src=/home/bob/.cargo/a.rs", "src=<dependency>"),
+                ("(/home/bob/.cargo/a.rs)", "(<dependency>)"),
+            ]);
+
+            assert!(wrong.is_empty(), "{wrong:?}");
         }
 
         #[test]
@@ -381,57 +384,42 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::quoted_file("a log.file=\"C:\\a b\\c.rs\" b", "a b")]
-        #[case::file("a log.file=src/lib.rs b", "a b")]
-        #[case::line("a log.line=12 b", "a b")]
-        #[case::module_path("a log.module_path=hyper::client b", "a b")]
-        #[case::target("a log.target=hyper b", "a b")]
-        #[case::tab_separated("a\tlog.target=hyper", "a")]
-        #[case::multi_line("a log.target=hyper\nb log.line=1\n", "a\nb\n")]
-        fn removes_bridge_field(#[case] raw: &str, #[case] expected: &str) {
-            assert_eq!(scrub(raw), expected);
+        #[test]
+        fn removes_every_bridge_field() {
+            let wrong = misscrubbed([
+                ("a log.file=\"C:\\a b\\c.rs\" b", "a b"),
+                ("a log.file=src/lib.rs b", "a b"),
+                ("a log.line=12 b", "a b"),
+                ("a log.module_path=hyper::client b", "a b"),
+                ("a log.target=hyper b", "a b"),
+                ("a\tlog.target=hyper", "a"),
+                ("a log.target=hyper\nb log.line=1\n", "a\nb\n"),
+            ]);
+
+            assert!(wrong.is_empty(), "{wrong:?}");
         }
 
-        #[rstest]
-        #[case::openai(0)]
-        #[case::stripe(1)]
-        #[case::slack(2)]
-        #[case::google(3)]
-        #[case::github_oauth(4)]
-        #[case::github_pat(5)]
-        #[case::aws(6)]
-        fn redacts_vendor_key(#[case] shape: usize) {
-            let key = VENDOR_KEY_SHAPES[shape];
+        #[test]
+        fn redacts_every_vendor_key_shape() {
+            let lines: Vec<String> = VENDOR_KEY_SHAPES
+                .iter()
+                .map(|key| format!("loaded {key} from env"))
+                .collect();
 
-            assert_eq!(
-                scrub(&format!("loaded {key} from env")),
-                "loaded <redacted:token> from env"
+            let wrong = misscrubbed(
+                lines
+                    .iter()
+                    .map(|line| (line.as_str(), "loaded <redacted:token> from env")),
             );
+
+            assert!(wrong.is_empty(), "{wrong:?}");
         }
 
-        #[rstest]
-        #[case::sha256_digest(0)]
-        #[case::sha256_field(1)]
-        #[case::ulid(2)]
-        #[case::token_count_field(3)]
-        #[case::level_field(4)]
-        #[case::loopback_ws_url(5)]
-        #[case::log_file_name(6)]
-        #[case::tmp_path(7)]
-        #[case::chat_mention(8)]
-        #[case::numeric_fields(9)]
-        #[case::own_panic_location(10)]
-        #[case::tmp_dot_cargo_file(11)]
-        #[case::dotted_field_name(12)]
-        #[case::logger_field(13)]
-        #[case::log_level_field(14)]
-        #[case::rustc_short_hash(15)]
-        #[case::rustc_non_hex_segment(16)]
-        fn keeps_diagnostic(#[case] diagnostic: usize) {
-            let line = DIAGNOSTICS_THAT_MUST_SURVIVE[diagnostic];
+        #[test]
+        fn keeps_every_diagnostic() {
+            let wrong = misscrubbed(DIAGNOSTICS_THAT_MUST_SURVIVE.map(|line| (line, line)));
 
-            assert_eq!(scrub(line), line);
+            assert!(wrong.is_empty(), "{wrong:?}");
         }
 
         #[test]

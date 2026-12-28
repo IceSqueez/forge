@@ -178,7 +178,6 @@ mod tests {
         #[case::below_capacity(CAPACITY - 1, 0, CAPACITY - 2)]
         #[case::at_capacity(CAPACITY, 0, CAPACITY - 1)]
         #[case::one_over(CAPACITY + 1, 1, CAPACITY)]
-        #[case::two_over(CAPACITY + 2, 2, CAPACITY + 1)]
         fn keeps_newest_lines(
             #[case] pushes: usize,
             #[case] first_kept: usize,

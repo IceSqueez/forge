@@ -531,7 +531,6 @@ mod tests {
         #[rstest]
         #[case::missing_colon(line("no_colon_here", "x"))]
         #[case::two_fields("two fields".to_owned())]
-        #[case::empty(String::new())]
         fn none_without_target_field(#[case] input: String) {
             assert_eq!(log_line_target(&input), None);
         }

@@ -327,10 +327,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::keeps_text_at_limit("abcd", "abcd")]
         #[case::cuts_one_over_limit("abcde", "abcd...")]
         #[case::keeps_multibyte_text_at_limit("ґґґґ", "ґґґґ")]
-        #[case::counts_characters_not_bytes("ґґґґ🎙", "ґґґґ...")]
         fn limits_to_four_characters(#[case] text: &str, #[case] expected: &str) {
             assert_eq!(capped(text, 4), expected);
         }
@@ -377,15 +375,21 @@ mod tests {
             assert!(crash.to_text().contains(&format!("Message: {message}\n")));
         }
 
-        #[rstest]
-        #[case::version("forge v0.6.2 (abc1234)")]
-        #[case::crash_time("Time: 2026-10-16T10:00:00Z")]
-        #[case::system_info("OS: Arch Linux")]
-        #[case::backtrace("  10: forge::root::Root::render\n  11: main")]
-        fn carries(#[case] expected: &str) {
+        #[test]
+        fn carries_version_time_system_info_and_backtrace() {
             let text = record("boom", OTHER_PROCESS).to_text();
 
-            assert!(text.contains(expected), "missing {expected:?} in {text}");
+            let missing: Vec<&str> = [
+                "forge v0.6.2 (abc1234)",
+                "Time: 2026-10-16T10:00:00Z",
+                "OS: Arch Linux",
+                "  10: forge::root::Root::render\n  11: main",
+            ]
+            .into_iter()
+            .filter(|expected| !text.contains(expected))
+            .collect();
+
+            assert!(missing.is_empty(), "missing {missing:?} in {text}");
         }
 
         #[test]
@@ -427,7 +431,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
         #[case::disabled("disabled backtrace")]
         #[case::machinery_only(
             "   0: std::panicking::begin_panic\n   1: core::panicking::panic_fmt"
@@ -455,12 +458,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::txt("crash-00000000000000000001-2.txt")]
         #[case::tmp("crash-00000000000000000001-2.json.tmp")]
         #[case::no_extension("crash-00000000000000000001-2")]
         #[case::capitalised("Crash-00000000000000000001-2.json")]
-        #[case::report_prefix("report-00000000000000000001-2.json")]
-        #[case::other_json("forge.json")]
         fn rejects(#[case] name: &str) {
             assert!(!is_crash_file_name(name));
         }

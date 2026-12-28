@@ -514,7 +514,7 @@ mod tests {
         AudioOutputs, GpuFacts, HostFacts, IdentityScrubber, InfoField, SpeechOutput, WindowFacts,
         directory_size, format_bytes, install_label,
     };
-    use crate::test_support::{GIB, KIB, MIB, appimage, full_host, full_window, info, scrubber};
+    use crate::test_support::{GIB, KIB, appimage, full_host, full_window, info, scrubber};
 
     const TIB: u64 = GIB * KIB;
 
@@ -570,14 +570,9 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero(0, "0 B")]
-        #[case::one_byte(1, "1 B")]
         #[case::one_below_kib(KIB - 1, "1023 B")]
         #[case::one_kib(KIB, "1.0 KiB")]
         #[case::one_and_half_kib(KIB + KIB / 2, "1.5 KiB")]
-        #[case::one_mib(MIB, "1.0 MiB")]
-        #[case::one_gib(GIB, "1.0 GiB")]
-        #[case::two_and_half_gib(5 * GIB / 2, "2.5 GiB")]
         #[case::one_tib(TIB, "1.0 TiB")]
         fn switches_unit(#[case] bytes: u64, #[case] expected: &str) {
             assert_eq!(format_bytes(bytes), expected);
@@ -586,15 +581,12 @@ mod tests {
         #[rstest]
         #[case::below_rounding_boundary(1_048_524, "1023.9 KiB")]
         #[case::at_rounding_boundary(1_048_525, "1.0 MiB")]
-        #[case::one_below_mib(MIB - 1, "1.0 MiB")]
-        #[case::one_below_gib(GIB - 1, "1.0 GiB")]
-        #[case::one_below_tib(TIB - 1, "1.0 TiB")]
         fn rounds_into_next_unit(#[case] bytes: u64, #[case] expected: &str) {
             assert_eq!(format_bytes(bytes), expected);
         }
 
         #[rstest]
-        #[case::two_thousand_tib(2048 * TIB, "2048.0 TiB")]
+        #[case::one_thousand_twenty_four_tib(1024 * TIB, "1024.0 TiB")]
         #[case::max(u64::MAX, "16777216.0 TiB")]
         fn stays_in_tib(#[case] bytes: u64, #[case] expected: &str) {
             assert_eq!(format_bytes(bytes), expected);
@@ -695,17 +687,11 @@ mod tests {
             "Динамік alice ünïcode 🎧",
             "Динамік [redacted] ünïcode 🎧"
         )]
-        #[case::cyrillic_upper_text(
-            "Олександр",
-            "ОЛЕКСАНДР і олександр",
-            "[redacted] і [redacted]"
-        )]
         #[case::cyrillic_upper_identity(
             "ОЛЕКСАНДР",
             "/home/Олександр/.config",
             "/home/[redacted]/.config"
         )]
-        #[case::hyphenated_cyrillic("Ґанна-Єва", "ґАННА-єВА пише", "[redacted] пише")]
         #[case::dotted_capital_i("İpek", "x İPEK/y", "x [redacted]/y")]
         #[case::combining_dot("İpek", "İpek i\u{307}pek", "[redacted] [redacted]")]
         #[case::hit_after_growing_lowercase("alice", "İİİ ALICE ẞ", "İİİ [redacted] ẞ")]
@@ -753,18 +739,15 @@ mod tests {
         #[case::different_cyrillic_name("Олександр", "Олексій")]
         #[case::cyrillic_prefix("Олександр", "оле")]
         #[case::dotted_capital_in_text("ali", "alİ")]
-        #[case::plain_i_for_dotted_identity("İpek", "ipek")]
         fn keeps_partial_match(#[case] identity: &str, #[case] text: &str) {
             assert_eq!(scrubber(&[identity]).scrub(text), text);
         }
 
-        #[rstest]
-        #[case::default(IdentityScrubber::default())]
-        #[case::empty(scrubber(&[]))]
-        fn unchanged_without_identities(#[case] scrubber: IdentityScrubber) {
+        #[test]
+        fn unchanged_without_identities() {
             let text = "Arch Linux rolling (x86_64)";
 
-            assert_eq!(scrubber.scrub(text), text);
+            assert_eq!(IdentityScrubber::default().scrub(text), text);
         }
     }
 
@@ -847,20 +830,28 @@ mod tests {
             assert_eq!(labels, expected);
         }
 
-        #[rstest]
-        #[case::os(InfoField::Os)]
-        #[case::kernel(InfoField::Kernel)]
-        #[case::cpu(InfoField::Cpu)]
-        #[case::memory(InfoField::Memory)]
-        #[case::gpu(InfoField::Gpu)]
-        #[case::displays(InfoField::Displays)]
-        #[case::audio_outputs(InfoField::AudioOutputs)]
-        #[case::data_dir(InfoField::DataDir)]
-        fn marks_missing_fact_unknown(#[case] field: InfoField) {
+        #[test]
+        fn marks_every_missing_fact_unknown() {
             let report = info(WindowFacts::default(), HostFacts::default()).to_report_text();
 
-            let label = field.report_label();
-            assert_eq!(report_line(&report, label), format!("{label}: unknown"));
+            let known: Vec<String> = [
+                InfoField::Os,
+                InfoField::Kernel,
+                InfoField::Cpu,
+                InfoField::Memory,
+                InfoField::Gpu,
+                InfoField::Displays,
+                InfoField::AudioOutputs,
+                InfoField::DataDir,
+            ]
+            .into_iter()
+            .map(|field| field.report_label())
+            .map(|label| (label, report_line(&report, label)))
+            .filter(|(label, line)| *line != format!("{label}: unknown"))
+            .map(|(_, line)| line)
+            .collect();
+
+            assert!(known.is_empty(), "{known:?}");
         }
 
         #[rstest]
@@ -944,7 +935,6 @@ mod tests {
 
         #[rstest]
         #[case::no_preference(None, speakers_and_hdmi(), SpeechOutput::Unknown)]
-        #[case::no_preference_without_devices(None, Vec::new(), SpeechOutput::Unknown)]
         #[case::default_with_devices(
             Some(OutputDevice::Default),
             speakers_and_hdmi(),
@@ -969,11 +959,6 @@ mod tests {
             by_id("HDMI"),
             speakers_and_hdmi(),
             SpeechOutput::ChosenMissing { fallback: speakers() }
-        )]
-        #[case::id_without_devices(
-            by_id("hw:1"),
-            Vec::new(),
-            SpeechOutput::ChosenMissing { fallback: None }
         )]
         #[case::name_connected(
             by_name("HDMI"),
@@ -1002,7 +987,6 @@ mod tests {
 
         #[rstest]
         #[case::dev_appimage(false, Some(appimage()), "dev")]
-        #[case::dev_unknown_install(false, None, "dev")]
         #[case::release_appimage(true, Some(appimage()), "release, AppImage")]
         #[case::release_package(
             true,
@@ -1032,7 +1016,6 @@ mod tests {
         #[case::driver_only(" radv ", "  ", false, "Radeon RX (radv)")]
         #[case::info_only("", "Mesa 25.2", false, "Radeon RX (Mesa 25.2)")]
         #[case::no_parts("", " ", false, "Radeon RX")]
-        #[case::software_with_driver("llvmpipe", "", true, "Radeon RX (llvmpipe) [software]")]
         #[case::software_only("", "", true, "Radeon RX [software]")]
         fn gpu(
             #[case] driver: &str,

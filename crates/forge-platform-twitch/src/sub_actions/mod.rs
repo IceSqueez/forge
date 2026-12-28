@@ -216,11 +216,13 @@ mod tests {
     use crate::chat::MAX_MESSAGE_LEN;
     use crate::error::TwitchError;
     use crate::test_support::{
-        MockTransport, TOKEN_SENTINEL, assert_failed_with_detail, assert_request_refused, make_ctx,
-        self_broadcaster, users_fixture,
+        MockTransport, TOKEN_SENTINEL, assert_failed_with_detail, make_ctx, self_broadcaster,
+        users_fixture,
     };
     use forge_platform_core::SENDER_FIELD;
-    use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
+    use forge_types::{
+        ArgStack, MessageArg, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant,
+    };
     use rstest::rstest;
 
     pub(super) struct Harness {
@@ -320,68 +322,265 @@ mod tests {
             .map(|json| serde_json::from_str(json).unwrap())
     }
 
+    #[derive(Debug, PartialEq)]
+    struct Refusal {
+        code: String,
+        status: Option<MessageArg>,
+        has_detail: bool,
+        leaks_secret: bool,
+    }
+
+    fn refusal_of(outcome: &SubActionOutcome) -> Option<Refusal> {
+        let SubActionOutcome::Failed(forge_types::UserText::Message(message)) = outcome else {
+            return None;
+        };
+        let wire = serde_json::to_string(message).unwrap();
+        Some(Refusal {
+            code: message.code().to_string(),
+            status: message.arg("status").cloned(),
+            has_detail: message.detail().is_some(),
+            leaks_secret: wire.contains(TOKEN_SENTINEL) || wire.contains("api.twitch.tv"),
+        })
+    }
+
     mod helix_refusal {
         use super::*;
 
-        #[rstest]
-        #[case::add_blocked_term("twitch.automod.add_blocked_term", config(&[("text", "badword")]), false, 400)]
-        #[case::approve_message("twitch.automod.approve_message", config(&[("message_id", "msg77")]), false, 403)]
-        #[case::update_automod_settings("twitch.automod.update_settings", config(&[("overall_level", "1")]), false, 500)]
-        #[case::remove_blocked_term("twitch.automod.remove_blocked_term", config(&[("term_id", "bt99")]), false, 404)]
-        #[case::cancel_raid("twitch.channel.cancel_raid", config(&[]), false, 404)]
-        #[case::create_marker("twitch.channel.create_marker", config(&[("description", "x")]), false, 404)]
-        #[case::run_ad("twitch.channel.run_ad", config(&[("duration_seconds", "60")]), false, 401)]
-        #[case::snooze_ad("twitch.channel.snooze_ad", config(&[]), false, 429)]
-        #[case::start_raid("twitch.channel.start_raid", config(&[("to_broadcaster_login", "target")]), true, 409)]
-        #[case::update_category("twitch.channel.update_category", config(&[("category_id", "509658")]), false, 400)]
-        #[case::update_tags("twitch.channel.update_tags", config(&[("tags", "Chill")]), false, 403)]
-        #[case::update_title("twitch.channel.update_title", config(&[("title", "Live now")]), false, 401)]
-        #[case::create_reward("twitch.channel_points.create_reward", config(&[("title", "My Reward"), ("cost", "500")]), false, 400)]
-        #[case::delete_reward("twitch.channel_points.delete_reward", config(&[("reward_id", "rw7")]), false, 404)]
-        #[case::enable_reward("twitch.channel_points.enable_reward", config(&[("reward_id", "rw9")]), false, 403)]
-        #[case::fulfill_redemption("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]), false, 401)]
-        #[case::update_reward("twitch.channel_points.update_reward", config(&[("reward_id", "abc"), ("title", "Hi")]), false, 400)]
-        #[case::clear_chat("twitch.chat.clear", config(&[]), false, 403)]
-        #[case::delete_message("twitch.chat.delete_message", config(&[("message_id", "abc-123")]), false, 403)]
-        #[case::send_whisper("twitch.chat.send_whisper", config(&[("to_user_login", "target"), ("message", "hello")]), true, 403)]
-        #[case::set_mode("twitch.chat.set_mode", config(&[("emote_only", "on")]), false, 403)]
-        #[case::get_current_goal("twitch.goal.get_current", config(&[]), false, 401)]
-        #[case::end_session("twitch.guest_star.end_session", config(&[("session_id", "SESSION-END")]), false, 404)]
-        #[case::invite("twitch.guest_star.invite", config(&[("session_id", "S"), ("target_user_login", "ghost")]), true, 429)]
-        #[case::update_slot("twitch.guest_star.update_slot", config(&[("session_id", "SESSION-7"), ("slot_id", "2"), ("audio_enabled", "on")]), false, 400)]
-        #[case::add_moderator("twitch.moderation.add_moderator", config(&[("target_user_login", "target")]), true, 422)]
-        #[case::ban_user("twitch.moderation.ban_user", config(&[("target_user_login", "target"), ("reason", "spam")]), true, 403)]
-        #[case::timeout_user("twitch.moderation.timeout_user", config(&[("target_user_login", "target")]), true, 403)]
-        #[case::unban_user("twitch.moderation.unban_user", config(&[("target_user_login", "target")]), true, 404)]
-        #[case::warn_user("twitch.moderation.warn_user", config(&[("target_user_login", "target"), ("reason", "first strike")]), true, 403)]
-        #[case::end_poll("twitch.poll.end", config(&[("poll_id", "poll-1"), ("status", "terminated")]), false, 404)]
-        #[case::start_poll("twitch.poll.start", config(&[("title", "Best?"), ("choices", "A\nB")]), false, 400)]
-        #[case::cancel_prediction("twitch.prediction.cancel", config(&[("prediction_id", "pr42")]), false, 401)]
-        #[case::deny_message("twitch.automod.deny_message", config(&[("message_id", "msg77")]), false, 403)]
-        #[case::cancel_redemption("twitch.channel_points.cancel_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]), false, 401)]
-        #[case::lock_prediction("twitch.prediction.lock", config(&[("prediction_id", "pr42")]), false, 401)]
-        #[case::start_prediction("twitch.prediction.start", config(&[("title", "Win?"), ("outcomes", "Yes\nNo")]), false, 400)]
         #[tokio::test]
-        async fn reports_status_without_secret(
-            #[case] id: &str,
-            #[case] stored: SubActionConfig,
-            #[case] resolves_login: bool,
-            #[case] status: u16,
-        ) {
-            let mut responses = Vec::new();
-            if resolves_login {
-                responses.push(users_fixture("555"));
+        async fn reports_status_without_secret() {
+            let cases: Vec<(&str, SubActionConfig, bool, u16)> = vec![
+                (
+                    "twitch.automod.add_blocked_term",
+                    config(&[("text", "badword")]),
+                    false,
+                    400,
+                ),
+                (
+                    "twitch.automod.approve_message",
+                    config(&[("message_id", "msg77")]),
+                    false,
+                    403,
+                ),
+                (
+                    "twitch.automod.update_settings",
+                    config(&[("overall_level", "1")]),
+                    false,
+                    500,
+                ),
+                (
+                    "twitch.automod.remove_blocked_term",
+                    config(&[("term_id", "bt99")]),
+                    false,
+                    404,
+                ),
+                ("twitch.channel.cancel_raid", config(&[]), false, 404),
+                (
+                    "twitch.channel.create_marker",
+                    config(&[("description", "x")]),
+                    false,
+                    404,
+                ),
+                (
+                    "twitch.channel.run_ad",
+                    config(&[("duration_seconds", "60")]),
+                    false,
+                    401,
+                ),
+                ("twitch.channel.snooze_ad", config(&[]), false, 429),
+                (
+                    "twitch.channel.start_raid",
+                    config(&[("to_broadcaster_login", "target")]),
+                    true,
+                    409,
+                ),
+                (
+                    "twitch.channel.update_category",
+                    config(&[("category_id", "509658")]),
+                    false,
+                    400,
+                ),
+                (
+                    "twitch.channel.update_tags",
+                    config(&[("tags", "Chill")]),
+                    false,
+                    403,
+                ),
+                (
+                    "twitch.channel.update_title",
+                    config(&[("title", "Live now")]),
+                    false,
+                    401,
+                ),
+                (
+                    "twitch.channel_points.create_reward",
+                    config(&[("title", "My Reward"), ("cost", "500")]),
+                    false,
+                    400,
+                ),
+                (
+                    "twitch.channel_points.delete_reward",
+                    config(&[("reward_id", "rw7")]),
+                    false,
+                    404,
+                ),
+                (
+                    "twitch.channel_points.enable_reward",
+                    config(&[("reward_id", "rw9")]),
+                    false,
+                    403,
+                ),
+                (
+                    "twitch.channel_points.fulfill_redemption",
+                    config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]),
+                    false,
+                    401,
+                ),
+                (
+                    "twitch.channel_points.update_reward",
+                    config(&[("reward_id", "abc"), ("title", "Hi")]),
+                    false,
+                    400,
+                ),
+                ("twitch.chat.clear", config(&[]), false, 403),
+                (
+                    "twitch.chat.delete_message",
+                    config(&[("message_id", "abc-123")]),
+                    false,
+                    403,
+                ),
+                (
+                    "twitch.chat.send_whisper",
+                    config(&[("to_user_login", "target"), ("message", "hello")]),
+                    true,
+                    403,
+                ),
+                (
+                    "twitch.chat.set_mode",
+                    config(&[("emote_only", "on")]),
+                    false,
+                    403,
+                ),
+                ("twitch.goal.get_current", config(&[]), false, 401),
+                (
+                    "twitch.guest_star.end_session",
+                    config(&[("session_id", "SESSION-END")]),
+                    false,
+                    404,
+                ),
+                (
+                    "twitch.guest_star.invite",
+                    config(&[("session_id", "S"), ("target_user_login", "ghost")]),
+                    true,
+                    429,
+                ),
+                (
+                    "twitch.guest_star.update_slot",
+                    config(&[
+                        ("session_id", "SESSION-7"),
+                        ("slot_id", "2"),
+                        ("audio_enabled", "on"),
+                    ]),
+                    false,
+                    400,
+                ),
+                (
+                    "twitch.moderation.add_moderator",
+                    config(&[("target_user_login", "target")]),
+                    true,
+                    422,
+                ),
+                (
+                    "twitch.moderation.ban_user",
+                    config(&[("target_user_login", "target"), ("reason", "spam")]),
+                    true,
+                    403,
+                ),
+                (
+                    "twitch.moderation.timeout_user",
+                    config(&[("target_user_login", "target")]),
+                    true,
+                    403,
+                ),
+                (
+                    "twitch.moderation.unban_user",
+                    config(&[("target_user_login", "target")]),
+                    true,
+                    404,
+                ),
+                (
+                    "twitch.moderation.warn_user",
+                    config(&[("target_user_login", "target"), ("reason", "first strike")]),
+                    true,
+                    403,
+                ),
+                (
+                    "twitch.poll.end",
+                    config(&[("poll_id", "poll-1"), ("status", "terminated")]),
+                    false,
+                    404,
+                ),
+                (
+                    "twitch.poll.start",
+                    config(&[("title", "Best?"), ("choices", "A\nB")]),
+                    false,
+                    400,
+                ),
+                (
+                    "twitch.prediction.cancel",
+                    config(&[("prediction_id", "pr42")]),
+                    false,
+                    401,
+                ),
+                (
+                    "twitch.automod.deny_message",
+                    config(&[("message_id", "msg77")]),
+                    false,
+                    403,
+                ),
+                (
+                    "twitch.channel_points.cancel_redemption",
+                    config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]),
+                    false,
+                    401,
+                ),
+                (
+                    "twitch.prediction.lock",
+                    config(&[("prediction_id", "pr42")]),
+                    false,
+                    401,
+                ),
+                (
+                    "twitch.prediction.start",
+                    config(&[("title", "Win?"), ("outcomes", "Yes\nNo")]),
+                    false,
+                    400,
+                ),
+            ];
+            let mut observed = Vec::new();
+            let mut expected = Vec::new();
+            for (id, stored, resolves_login, status) in cases {
+                let mut responses = Vec::new();
+                if resolves_login {
+                    responses.push(users_fixture("555"));
+                }
+                responses.push(Err(http_error(status)));
+                let harness = Harness::signed_in(responses);
+
+                let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+                observed.push((id, refusal_of(&outcome), harness.transport.call_count()));
+                expected.push((
+                    id,
+                    Some(Refusal {
+                        code: "twitch.request_refused".to_owned(),
+                        status: Some(MessageArg::Int(i64::from(status))),
+                        has_detail: false,
+                        leaks_secret: false,
+                    }),
+                    usize::from(resolves_login) + 1,
+                ));
             }
-            responses.push(Err(http_error(status)));
-            let harness = Harness::signed_in(responses);
-
-            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
-
-            assert_request_refused(&outcome, i64::from(status));
-            assert_eq!(
-                harness.transport.call_count(),
-                usize::from(resolves_login) + 1
-            );
+            assert_eq!(observed, expected);
         }
     }
 
@@ -416,51 +615,184 @@ mod tests {
     mod blank_required_field {
         use super::*;
 
-        #[rstest]
-        #[case::add_blocked_term("twitch.automod.add_blocked_term", config(&[("text", "")]))]
-        #[case::approve_message("twitch.automod.approve_message", config(&[("message_id", "")]))]
-        #[case::remove_blocked_term("twitch.automod.remove_blocked_term", config(&[("term_id", "")]))]
-        #[case::start_raid("twitch.channel.start_raid", config(&[("to_broadcaster_login", "")]))]
-        #[case::update_title("twitch.channel.update_title", config(&[("title", "")]))]
-        #[case::delete_reward("twitch.channel_points.delete_reward", config(&[("reward_id", "")]))]
-        #[case::enable_reward("twitch.channel_points.enable_reward", config(&[("reward_id", "")]))]
-        #[case::fulfill_redemption_without_redemption("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", ""), ("reward_id", "rw7")]))]
-        #[case::fulfill_redemption_without_reward("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "")]))]
-        #[case::update_reward("twitch.channel_points.update_reward", config(&[("reward_id", ""), ("title", "Hi")]))]
-        #[case::delete_message("twitch.chat.delete_message", config(&[("message_id", "")]))]
-        #[case::reply_without_message("twitch.chat.reply", config(&[("message", ""), ("parent_message_id", "p")]))]
-        #[case::reply_without_parent("twitch.chat.reply", config(&[("message", "hi"), ("parent_message_id", "")]))]
-        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "")]))]
-        #[case::send_whisper("twitch.chat.send_whisper", config(&[("to_user_login", "target"), ("message", "")]))]
-        #[case::assign_slot("twitch.guest_star.assign_slot", config(&[("session_id", "S"), ("target_user_login", "ghost"), ("slot_id", "")]))]
-        #[case::end_session("twitch.guest_star.end_session", config(&[("session_id", "")]))]
-        #[case::invite_without_session("twitch.guest_star.invite", config(&[("session_id", ""), ("target_user_login", "ghost")]))]
-        #[case::invite_without_login("twitch.guest_star.invite", config(&[("session_id", "S"), ("target_user_login", "")]))]
-        #[case::remove_guest("twitch.guest_star.remove_guest", config(&[("session_id", "S"), ("target_user_login", "ghost"), ("slot_id", "")]))]
-        #[case::update_slot_without_session("twitch.guest_star.update_slot", config(&[("session_id", ""), ("slot_id", "2"), ("audio_enabled", "on")]))]
-        #[case::update_slot_without_slot("twitch.guest_star.update_slot", config(&[("session_id", "SESSION-7"), ("slot_id", ""), ("audio_enabled", "on")]))]
-        #[case::add_moderator("twitch.moderation.add_moderator", config(&[("target_user_login", "")]))]
-        #[case::warn_user("twitch.moderation.warn_user", config(&[("target_user_login", "target"), ("reason", "")]))]
-        #[case::end_poll("twitch.poll.end", config(&[("poll_id", ""), ("status", "terminated")]))]
-        #[case::lock_prediction("twitch.prediction.lock", config(&[("prediction_id", "")]))]
-        #[case::resolve_without_prediction("twitch.prediction.resolve", config(&[("prediction_id", ""), ("winning_outcome_id", "outcome-a")]))]
-        #[case::resolve_without_outcome("twitch.prediction.resolve", config(&[("prediction_id", "pr42"), ("winning_outcome_id", "")]))]
         #[tokio::test]
-        async fn refused_without_request(#[case] id: &str, #[case] stored: SubActionConfig) {
-            let harness =
-                Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-
-            let saved = harness.runner(id).validate_config(&stored);
-            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
-
-            assert_eq!(
+        async fn refused_without_request() {
+            let cases: Vec<(&str, &str, SubActionConfig)> = vec![
                 (
+                    "add_blocked_term",
+                    "twitch.automod.add_blocked_term",
+                    config(&[("text", "")]),
+                ),
+                (
+                    "approve_message",
+                    "twitch.automod.approve_message",
+                    config(&[("message_id", "")]),
+                ),
+                (
+                    "remove_blocked_term",
+                    "twitch.automod.remove_blocked_term",
+                    config(&[("term_id", "")]),
+                ),
+                (
+                    "start_raid",
+                    "twitch.channel.start_raid",
+                    config(&[("to_broadcaster_login", "")]),
+                ),
+                (
+                    "update_title",
+                    "twitch.channel.update_title",
+                    config(&[("title", "")]),
+                ),
+                (
+                    "delete_reward",
+                    "twitch.channel_points.delete_reward",
+                    config(&[("reward_id", "")]),
+                ),
+                (
+                    "enable_reward",
+                    "twitch.channel_points.enable_reward",
+                    config(&[("reward_id", "")]),
+                ),
+                (
+                    "fulfill_redemption_without_redemption",
+                    "twitch.channel_points.fulfill_redemption",
+                    config(&[("redemption_id", ""), ("reward_id", "rw7")]),
+                ),
+                (
+                    "fulfill_redemption_without_reward",
+                    "twitch.channel_points.fulfill_redemption",
+                    config(&[("redemption_id", "rd5"), ("reward_id", "")]),
+                ),
+                (
+                    "update_reward",
+                    "twitch.channel_points.update_reward",
+                    config(&[("reward_id", ""), ("title", "Hi")]),
+                ),
+                (
+                    "delete_message",
+                    "twitch.chat.delete_message",
+                    config(&[("message_id", "")]),
+                ),
+                (
+                    "reply_without_message",
+                    "twitch.chat.reply",
+                    config(&[("message", ""), ("parent_message_id", "p")]),
+                ),
+                (
+                    "reply_without_parent",
+                    "twitch.chat.reply",
+                    config(&[("message", "hi"), ("parent_message_id", "")]),
+                ),
+                (
+                    "send_announcement",
+                    "twitch.chat.send_announcement",
+                    config(&[("message", "")]),
+                ),
+                (
+                    "send_whisper",
+                    "twitch.chat.send_whisper",
+                    config(&[("to_user_login", "target"), ("message", "")]),
+                ),
+                (
+                    "assign_slot",
+                    "twitch.guest_star.assign_slot",
+                    config(&[
+                        ("session_id", "S"),
+                        ("target_user_login", "ghost"),
+                        ("slot_id", ""),
+                    ]),
+                ),
+                (
+                    "end_session",
+                    "twitch.guest_star.end_session",
+                    config(&[("session_id", "")]),
+                ),
+                (
+                    "invite_without_session",
+                    "twitch.guest_star.invite",
+                    config(&[("session_id", ""), ("target_user_login", "ghost")]),
+                ),
+                (
+                    "invite_without_login",
+                    "twitch.guest_star.invite",
+                    config(&[("session_id", "S"), ("target_user_login", "")]),
+                ),
+                (
+                    "remove_guest",
+                    "twitch.guest_star.remove_guest",
+                    config(&[
+                        ("session_id", "S"),
+                        ("target_user_login", "ghost"),
+                        ("slot_id", ""),
+                    ]),
+                ),
+                (
+                    "update_slot_without_session",
+                    "twitch.guest_star.update_slot",
+                    config(&[
+                        ("session_id", ""),
+                        ("slot_id", "2"),
+                        ("audio_enabled", "on"),
+                    ]),
+                ),
+                (
+                    "update_slot_without_slot",
+                    "twitch.guest_star.update_slot",
+                    config(&[
+                        ("session_id", "SESSION-7"),
+                        ("slot_id", ""),
+                        ("audio_enabled", "on"),
+                    ]),
+                ),
+                (
+                    "add_moderator",
+                    "twitch.moderation.add_moderator",
+                    config(&[("target_user_login", "")]),
+                ),
+                (
+                    "warn_user",
+                    "twitch.moderation.warn_user",
+                    config(&[("target_user_login", "target"), ("reason", "")]),
+                ),
+                (
+                    "end_poll",
+                    "twitch.poll.end",
+                    config(&[("poll_id", ""), ("status", "terminated")]),
+                ),
+                (
+                    "lock_prediction",
+                    "twitch.prediction.lock",
+                    config(&[("prediction_id", "")]),
+                ),
+                (
+                    "resolve_without_prediction",
+                    "twitch.prediction.resolve",
+                    config(&[("prediction_id", ""), ("winning_outcome_id", "outcome-a")]),
+                ),
+                (
+                    "resolve_without_outcome",
+                    "twitch.prediction.resolve",
+                    config(&[("prediction_id", "pr42"), ("winning_outcome_id", "")]),
+                ),
+            ];
+            let mut observed = Vec::new();
+            let mut expected = Vec::new();
+            for (label, id, stored) in cases {
+                let harness =
+                    Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+                let saved = harness.runner(id).validate_config(&stored);
+                let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+                observed.push((
+                    label,
                     saved.is_err(),
                     matches!(outcome, SubActionOutcome::Failed(_)),
-                    harness.transport.call_count()
-                ),
-                (true, true, 0)
-            );
+                    harness.transport.call_count(),
+                ));
+                expected.push((label, true, true, 0));
+            }
+            assert_eq!(observed, expected);
         }
     }
 

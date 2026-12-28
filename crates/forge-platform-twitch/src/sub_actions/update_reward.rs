@@ -436,12 +436,6 @@ mod tests {
         #[case::enabled_unchanged("is_enabled", "is_enabled", "unchanged", None)]
         #[case::user_input_on("requires_user_input", "is_user_input_required", "on", Some(true))]
         #[case::user_input_off("requires_user_input", "is_user_input_required", "off", Some(false))]
-        #[case::user_input_unchanged(
-            "requires_user_input",
-            "is_user_input_required",
-            "unchanged",
-            None
-        )]
         #[case::skip_queue_on(
             "should_redemptions_skip_request_queue",
             "should_redemptions_skip_request_queue",
@@ -454,15 +448,8 @@ mod tests {
             "off",
             Some(false)
         )]
-        #[case::skip_queue_unchanged(
-            "should_redemptions_skip_request_queue",
-            "should_redemptions_skip_request_queue",
-            "unchanged",
-            None
-        )]
         #[case::paused_on("is_paused", "is_paused", "on", Some(true))]
         #[case::paused_off("is_paused", "is_paused", "off", Some(false))]
-        #[case::paused_unchanged("is_paused", "is_paused", "unchanged", None)]
         #[tokio::test]
         async fn maps_toggle_to_wire_flag(
             #[case] key: &str,

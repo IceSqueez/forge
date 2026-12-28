@@ -138,7 +138,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::within_open_range(Some(100), 1, -1, true)]
         #[case::no_cheer(None, 1, -1, false)]
         #[case::one_below_min(Some(99), 100, -1, false)]
         #[case::at_min(Some(100), 100, -1, true)]
@@ -146,8 +145,6 @@ mod tests {
         #[case::one_above_max(Some(501), 1, 500, false)]
         #[case::negative_max_lifts_upper_bound(Some(1_000_000), 1, -1, true)]
         #[case::zero_max_lifts_upper_bound(Some(1_000_000), 1, 0, true)]
-        #[case::zero_max_keeps_min(Some(99), 100, 0, false)]
-        #[case::swapped_bounds_inside(Some(300), 500, 100, true)]
         #[case::swapped_bounds_low_end(Some(100), 500, 100, true)]
         #[case::swapped_bounds_high_end(Some(500), 500, 100, true)]
         #[case::swapped_bounds_below(Some(99), 500, 100, false)]

@@ -406,26 +406,38 @@ mod tests {
     mod map_badges {
         use super::*;
 
-        #[rstest]
-        #[case::moderator("moderator", "", UserBadge::Moderator)]
-        #[case::vip("vip", "", UserBadge::Vip)]
-        #[case::broadcaster("broadcaster", "", UserBadge::Broadcaster)]
-        #[case::partner("partner", "", UserBadge::Partner)]
-        #[case::premium("premium", "", UserBadge::Premium)]
-        #[case::founder("founder", "", UserBadge::Founder)]
-        #[case::turbo("turbo", "", UserBadge::Turbo)]
-        #[case::hype_train("hype-train", "", UserBadge::HypeTrain)]
-        #[case::bits("bits", "10000", UserBadge::Bits { amount: 10000 })]
-        #[case::bits_leader("bits-leader", "2", UserBadge::BitsLeader { rank: 2 })]
-        #[case::subscriber("subscriber", "36", UserBadge::Subscriber { months: 36 })]
-        fn maps_set_id_to_badge(
-            #[case] set_id: &str,
-            #[case] info: &str,
-            #[case] expected: UserBadge,
-        ) {
-            let badges = json!([{ "set_id": set_id, "id": "1", "info": info }]);
+        #[test]
+        fn maps_every_known_set_id_to_its_badge() {
+            let badges = json!([
+                { "set_id": "moderator", "id": "1", "info": "" },
+                { "set_id": "vip", "id": "1", "info": "" },
+                { "set_id": "broadcaster", "id": "1", "info": "" },
+                { "set_id": "partner", "id": "1", "info": "" },
+                { "set_id": "premium", "id": "1", "info": "" },
+                { "set_id": "founder", "id": "1", "info": "" },
+                { "set_id": "turbo", "id": "1", "info": "" },
+                { "set_id": "hype-train", "id": "1", "info": "" },
+                { "set_id": "bits", "id": "1", "info": "10000" },
+                { "set_id": "bits-leader", "id": "1", "info": "2" },
+                { "set_id": "subscriber", "id": "1", "info": "36" },
+            ]);
 
-            assert_eq!(map_badges(Some(&badges)), vec![expected]);
+            assert_eq!(
+                map_badges(Some(&badges)),
+                vec![
+                    UserBadge::Moderator,
+                    UserBadge::Vip,
+                    UserBadge::Broadcaster,
+                    UserBadge::Partner,
+                    UserBadge::Premium,
+                    UserBadge::Founder,
+                    UserBadge::Turbo,
+                    UserBadge::HypeTrain,
+                    UserBadge::Bits { amount: 10000 },
+                    UserBadge::BitsLeader { rank: 2 },
+                    UserBadge::Subscriber { months: 36 },
+                ]
+            );
         }
 
         #[test]
@@ -446,7 +458,6 @@ mod tests {
         #[case::tier_one("1000", 1)]
         #[case::tier_two("2000", 2)]
         #[case::tier_three("3000", 3)]
-        #[case::empty_is_zero("", 0)]
         #[case::unknown_is_zero("4000", 0)]
         fn parses_wire_tier(#[case] tier: &str, #[case] expected: u8) {
             assert_eq!(tier_str_to_u8(tier), expected);

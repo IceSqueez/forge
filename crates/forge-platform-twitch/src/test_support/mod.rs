@@ -86,17 +86,6 @@ pub(crate) fn assert_no_secret_in(message: &forge_types::MessageRef) {
     assert!(!wire.contains("api.twitch.tv"), "URL leaked: {wire}");
 }
 
-pub(crate) fn assert_request_refused(outcome: &forge_types::SubActionOutcome, status: i64) {
-    let message = failed_message(outcome);
-    assert_eq!(message.code().to_string(), "twitch.request_refused");
-    assert_eq!(
-        message.arg("status"),
-        Some(&forge_types::MessageArg::Int(status))
-    );
-    assert!(message.detail().is_none());
-    assert_no_secret_in(message);
-}
-
 pub(crate) struct MockTransport {
     calls: Mutex<Vec<HelixRequest>>,
     responses: Mutex<VecDeque<Result<serde_json::Value, TwitchError>>>,

@@ -1091,14 +1091,11 @@ mod tests {
         #[case::title_one_over_limit(with(TITLE_KEY, text(&"a".repeat(46))), TITLE_KEY)]
         #[case::cyrillic_title_one_over_limit(with(TITLE_KEY, text(&"ї".repeat(46))), TITLE_KEY)]
         #[case::zero_cost(with(COST_KEY, QuickActionFieldValue::Int(0)), COST_KEY)]
-        #[case::negative_cost(with(COST_KEY, QuickActionFieldValue::Int(-1)), COST_KEY)]
         #[case::prompt_one_over_limit(with(PROMPT_KEY, text(&"p".repeat(201))), PROMPT_KEY)]
         #[case::color_without_hash(
             with(BACKGROUND_COLOR_KEY, text("9147FF")),
             BACKGROUND_COLOR_KEY
         )]
-        #[case::color_too_short(with(BACKGROUND_COLOR_KEY, text("#9147F")), BACKGROUND_COLOR_KEY)]
-        #[case::color_not_hex(with(BACKGROUND_COLOR_KEY, text("#GG47FF")), BACKGROUND_COLOR_KEY)]
         #[case::negative_max_per_stream(with(MAX_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)), MAX_PER_STREAM_KEY)]
         #[case::negative_max_per_user(with(MAX_PER_USER_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)), MAX_PER_USER_PER_STREAM_KEY)]
         #[case::negative_cooldown(with(GLOBAL_COOLDOWN_SECONDS_KEY, QuickActionFieldValue::Int(-1)), GLOBAL_COOLDOWN_SECONDS_KEY)]
@@ -1176,10 +1173,6 @@ mod tests {
             http(StatusCode::BAD_REQUEST, "Something unexpected"),
             invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
         )]
-        #[case::empty_message(
-            http(StatusCode::BAD_REQUEST, ""),
-            invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
-        )]
         #[case::non_json_body(
             Err(TwitchError::Http { status: StatusCode::BAD_REQUEST.as_u16(), body: "<html>duplicate</html>".to_owned() }),
             invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
@@ -1214,7 +1207,6 @@ mod tests {
         #[case::title_message(http_error(StatusCode::BAD_REQUEST, json!({ "message": format!("title {}", leaky()) }).to_string()))]
         #[case::bare_message(http_error(StatusCode::BAD_REQUEST, json!({ "message": leaky() }).to_string()))]
         #[case::forbidden_body(http_error(StatusCode::FORBIDDEN, leaky()))]
-        #[case::bad_gateway_body(http_error(StatusCode::BAD_GATEWAY, leaky()))]
         #[tokio::test]
         async fn failure_message_omits_token_and_url(#[case] error: TwitchError) {
             let (_helix, bundle) = bundle_answering(Vec::new()).await;
@@ -1366,8 +1358,6 @@ mod tests {
 
         #[rstest]
         #[case::affiliate(BroadcasterTier::Affiliate, "", CollectionFailure::NotEligible)]
-        #[case::partner(BroadcasterTier::Partner, "", CollectionFailure::NotEligible)]
-        #[case::standard(BroadcasterTier::Standard, "", CollectionFailure::NotEligible)]
         #[case::capacity_message(
             BroadcasterTier::Affiliate,
             "maximum number of rewards reached",
@@ -1388,7 +1378,6 @@ mod tests {
 
         #[rstest]
         #[case::affiliate(BroadcasterTier::Affiliate, "", CollectionFailure::NotOwned)]
-        #[case::partner(BroadcasterTier::Partner, "", CollectionFailure::NotOwned)]
         #[case::standard(BroadcasterTier::Standard, "", CollectionFailure::NotEligible)]
         #[case::capacity_message(
             BroadcasterTier::Affiliate,

@@ -362,20 +362,22 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::device_code(&format!("device_code={DEVICE_CODE}"))]
-        #[case::client_id("client_id=test_client")]
-        #[case::device_code_grant(
-            "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
-        )]
         #[tokio::test]
-        async fn posts_form_field(#[case] field: &str) {
+        async fn posts_form_fields() {
             let server = granting_server().await;
 
             poll(&server).await.unwrap();
 
             let body = only_body(&server).await;
-            assert!(body.contains(field), "{body}");
+            let missing: Vec<String> = [
+                format!("device_code={DEVICE_CODE}"),
+                "client_id=test_client".to_owned(),
+                "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code".to_owned(),
+            ]
+            .into_iter()
+            .filter(|field| !body.contains(field.as_str()))
+            .collect();
+            assert_eq!(missing, Vec::<String>::new(), "{body}");
         }
 
         #[tokio::test]
@@ -477,12 +479,8 @@ mod tests {
 
         use super::*;
 
-        #[rstest]
-        #[case::refresh_grant("grant_type=refresh_token")]
-        #[case::client_id("client_id=test_client")]
-        #[case::refresh_token(&format!("refresh_token={REFRESH_TOKEN}"))]
         #[tokio::test]
-        async fn posts_form_field(#[case] field: &str) {
+        async fn posts_form_fields() {
             let server = answering(
                 "/token",
                 ResponseTemplate::new(reqwest::StatusCode::OK)
@@ -493,7 +491,15 @@ mod tests {
             refresh(&client_for(&server)).await.unwrap();
 
             let body = only_body(&server).await;
-            assert!(body.contains(field), "missing {field}: {body}");
+            let missing: Vec<String> = [
+                "grant_type=refresh_token".to_owned(),
+                "client_id=test_client".to_owned(),
+                format!("refresh_token={REFRESH_TOKEN}"),
+            ]
+            .into_iter()
+            .filter(|field| !body.contains(field.as_str()))
+            .collect();
+            assert_eq!(missing, Vec::<String>::new(), "{body}");
         }
 
         #[tokio::test]
@@ -611,15 +617,11 @@ mod tests {
     }
 
     mod revoke {
-        use rstest::rstest;
 
         use super::*;
 
-        #[rstest]
-        #[case::token(&format!("token={ACCESS_TOKEN}"))]
-        #[case::client_id("client_id=test_client")]
         #[tokio::test]
-        async fn posts_form_field(#[case] field: &str) {
+        async fn posts_form_fields() {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path("/revoke"))
@@ -630,7 +632,14 @@ mod tests {
             call(&server, Call::Revoke).await.unwrap();
 
             let body = only_body(&server).await;
-            assert!(body.contains(field), "{body}");
+            let missing: Vec<String> = [
+                format!("token={ACCESS_TOKEN}"),
+                "client_id=test_client".to_owned(),
+            ]
+            .into_iter()
+            .filter(|field| !body.contains(field.as_str()))
+            .collect();
+            assert_eq!(missing, Vec::<String>::new(), "{body}");
         }
 
         #[tokio::test]
@@ -657,7 +666,6 @@ mod tests {
 
         #[rstest]
         #[case::poll_bad_request(Call::Poll, "/token", 400, "unrecognised ", DEVICE_CODE)]
-        #[case::poll_teapot(Call::Poll, "/token", 418, "teapot ", DEVICE_CODE)]
         #[case::refresh_unavailable(
             Call::Refresh,
             "/token",

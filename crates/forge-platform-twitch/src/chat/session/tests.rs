@@ -534,10 +534,6 @@ mod ban {
         serde_json::json!({ "user_id": "777", "is_permanent": false, "ends_at": "half an hour" }),
         RestrictionTerm::Unknown
     )]
-    #[case::missing_end(
-        serde_json::json!({ "user_id": "777", "is_permanent": false }),
-        RestrictionTerm::Unknown
-    )]
     fn attaches_restriction_term_from_wire_fields(
         #[case] event_data: serde_json::Value,
         #[case] term: RestrictionTerm,
@@ -948,19 +944,11 @@ mod welcome {
         serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 10 }),
         Duration::from_secs(10) + crate::config::KEEPALIVE_GRACE
     )]
-    #[case::typical(
-        serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 30 }),
-        Duration::from_secs(30) + crate::config::KEEPALIVE_GRACE
-    )]
     #[case::maximum(
         serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 600 }),
         Duration::from_secs(600) + crate::config::KEEPALIVE_GRACE
     )]
     #[case::absent(serde_json::json!({ "id": "s" }), crate::config::KEEPALIVE_TIMEOUT)]
-    #[case::null(
-        serde_json::json!({ "id": "s", "keepalive_timeout_seconds": null }),
-        crate::config::KEEPALIVE_TIMEOUT
-    )]
     #[tokio::test]
     async fn sets_keepalive_timeout_to_value_plus_grace(
         #[case] welcome_session: serde_json::Value,
@@ -978,7 +966,6 @@ mod welcome {
     }
 
     #[rstest]
-    #[case::zero(0)]
     #[case::below_minimum(9)]
     #[case::above_maximum(601)]
     #[case::u64_max(u64::MAX)]

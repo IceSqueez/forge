@@ -214,18 +214,15 @@ mod tests {
     mod validate_config {
         use super::*;
 
-        #[rstest]
-        #[case::thirty("30", true)]
-        #[case::sixty("60", true)]
-        #[case::ninety("90", true)]
-        #[case::two_minutes("120", true)]
-        #[case::two_and_half_minutes("150", true)]
-        #[case::three_minutes("180", true)]
-        #[case::unlisted("45", false)]
-        fn accepts_length(#[case] duration: &str, #[case] accepted: bool) {
+        #[test]
+        fn accepts_only_listed_lengths() {
             let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-            assert_eq!(runner.validate_config(&cfg(duration)).is_ok(), accepted);
+            let accepted: Vec<&str> = ["30", "45", "60", "90", "120", "150", "180"]
+                .into_iter()
+                .filter(|duration| runner.validate_config(&cfg(duration)).is_ok())
+                .collect();
+            assert_eq!(accepted, ["30", "60", "90", "120", "150", "180"]);
         }
     }
 }

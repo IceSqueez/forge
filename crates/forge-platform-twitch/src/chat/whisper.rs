@@ -209,22 +209,11 @@ mod tests {
                 .unwrap_err()
                 .error;
 
-            assert!(is_expected(&err), "got {err:?}");
-        }
-
-        #[rstest]
-        #[case::empty_recipient("", "hello".to_owned())]
-        #[case::empty_message("viewer", String::new())]
-        #[case::one_over_limit("viewer", "я".repeat(MAX_WHISPER_CHARS + 1))]
-        #[tokio::test]
-        async fn invalid_whisper_makes_no_helix_call(#[case] login: &str, #[case] message: String) {
-            let transport = MockTransport::returning(users_fixture("555"));
-
-            send_whisper(&transport, "100", login, &message)
-                .await
-                .unwrap_err();
-
-            assert_eq!(transport.call_count(), 0);
+            assert_eq!(
+                (is_expected(&err), transport.call_count()),
+                (true, 0),
+                "got {err:?}"
+            );
         }
 
         #[tokio::test]

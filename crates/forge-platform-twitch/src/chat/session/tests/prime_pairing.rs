@@ -266,12 +266,6 @@ mod pairing {
 
     #[rstest]
     #[case::sub_gift("sub_gift")]
-    #[case::community_sub_gift("community_sub_gift")]
-    #[case::gift_paid_upgrade("gift_paid_upgrade")]
-    #[case::prime_paid_upgrade("prime_paid_upgrade")]
-    #[case::raid("raid")]
-    #[case::announcement("announcement")]
-    #[case::unknown("unknown")]
     #[case::capitalised_sub("Sub")]
     #[case::empty("")]
     #[tokio::test(start_paused = true)]

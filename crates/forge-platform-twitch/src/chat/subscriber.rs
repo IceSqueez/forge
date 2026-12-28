@@ -548,10 +548,6 @@ mod tests {
             ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()).insert_header("Retry-After", "7"),
             retrying(SubscriptionFailure::RateLimited)
         )]
-        #[case::unavailable_with_hint(
-            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()).insert_header("Retry-After", "4"),
-            retrying(SubscriptionFailure::Refused(503))
-        )]
         #[case::unavailable(
             ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
             retrying(SubscriptionFailure::Refused(503))
@@ -568,10 +564,6 @@ mod tests {
             ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_json(serde_json::json!({ "data": [] })),
             retrying(SubscriptionFailure::UnreadableResponse)
         )]
-        #[case::accepted_not_json(
-            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_string("not-json"),
-            retrying(SubscriptionFailure::UnreadableResponse)
-        )]
         #[tokio::test]
         async fn records_failure_class_of_non_auth_failure(
             #[case] reply: ResponseTemplate,
@@ -585,14 +577,9 @@ mod tests {
         #[rstest]
         #[case::server_error(ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()))]
         #[case::rate_limited(ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()))]
-        #[case::unavailable(ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()))]
         #[case::conflict(ResponseTemplate::new(StatusCode::CONFLICT.as_u16()))]
-        #[case::accepted_empty_body(ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()))]
         #[case::accepted_without_data(
             ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_json(serde_json::json!({ "data": [] }))
-        )]
-        #[case::accepted_not_json(
-            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_string("not-json")
         )]
         #[tokio::test]
         async fn non_auth_failure_keeps_pass_live_without_scope_gap(

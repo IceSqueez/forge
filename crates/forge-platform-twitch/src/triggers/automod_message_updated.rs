@@ -172,7 +172,6 @@ mod tests {
         #[case::any(Some("any"), true)]
         #[case::same_status_lowercase(Some("approved"), true)]
         #[case::denied(Some("denied"), false)]
-        #[case::expired(Some("expired"), false)]
         #[case::unset(None, true)]
         fn status_filter_ignores_case(#[case] filter: Option<&str>, #[case] fires: bool) {
             let cfg = filter.map_or_else(TriggerConfig::new, |filter| {

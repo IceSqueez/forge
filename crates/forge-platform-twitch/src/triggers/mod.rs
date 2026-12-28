@@ -200,144 +200,220 @@ mod tests {
         );
     }
 
-    #[rstest]
-    #[case::ad_break_started(&ad_break_started::SPEC, "twitch.channel.ad_break.begin")]
-    #[case::automatic_reward_redeemed(&automatic_reward_redeemed::SPEC, "twitch.channel.channel_points_automatic_reward_redemption.add")]
-    #[case::automod_message_held(&automod_message_held::SPEC, "twitch.automod.message.hold")]
-    #[case::automod_message_updated(&automod_message_updated::SPEC, "twitch.automod.message.update")]
-    #[case::automod_settings_updated(&automod_settings_updated::SPEC, "twitch.automod.settings.update")]
-    #[case::automod_terms_updated(&automod_terms_updated::SPEC, "twitch.automod.terms.update")]
-    #[case::channel_ban(&channel_ban::SPEC, "twitch.channel.ban")]
-    #[case::channel_follow(&channel_follow::SPEC, "twitch.channel.follow")]
-    #[case::channel_points_redemption(&channel_points_redemption::SPEC, "twitch.channel.channel_points_custom_reward_redemption.add")]
-    #[case::channel_timeout(&channel_timeout::SPEC, "twitch.channel.ban")]
-    #[case::channel_unban(&channel_unban::SPEC, "twitch.channel.unban")]
-    #[case::channel_updated(&channel_updated::SPEC, "twitch.channel.update")]
-    #[case::charity_progress(&charity_progress::SPEC, "twitch.channel.charity_campaign.progress")]
-    #[case::charity_stopped(&charity_stopped::SPEC, "twitch.channel.charity_campaign.stop")]
-    #[case::chat_cleared(&chat_cleared::SPEC, "twitch.channel.chat.clear")]
-    #[case::chat_settings_updated(&chat_settings_updated::SPEC, "twitch.channel.chat_settings.update")]
-    #[case::goal_ended(&goal_ended::SPEC, "twitch.channel.goal.end")]
-    #[case::goal_started(&goal_started::SPEC, "twitch.channel.goal.begin")]
-    #[case::guest_star_guest_updated(&guest_star_guest_updated::SPEC, "twitch.channel.guest_star_guest.update")]
-    #[case::guest_star_session_began(&guest_star_session_began::SPEC, "twitch.channel.guest_star_session.begin")]
-    #[case::guest_star_session_ended(&guest_star_session_ended::SPEC, "twitch.channel.guest_star_session.end")]
-    #[case::guest_star_settings_updated(&guest_star_settings_updated::SPEC, "twitch.channel.guest_star_settings.update")]
-    #[case::hype_train_ended(&hype_train_ended::SPEC, "twitch.channel.hype_train.end")]
-    #[case::hype_train_progress(&hype_train_progress::SPEC, "twitch.channel.hype_train.progress")]
-    #[case::hype_train_started(&hype_train_started::SPEC, "twitch.channel.hype_train.begin")]
-    #[case::moderator_added(&moderator_added::SPEC, "twitch.channel.moderator.add")]
-    #[case::moderator_removed(&moderator_removed::SPEC, "twitch.channel.moderator.remove")]
-    #[case::poll_ended(&poll_ended::SPEC, "twitch.channel.poll.end")]
-    #[case::poll_progress(&poll_progress::SPEC, "twitch.channel.poll.progress")]
-    #[case::poll_started(&poll_started::SPEC, "twitch.channel.poll.begin")]
-    #[case::prediction_ended(&prediction_ended::SPEC, "twitch.channel.prediction.end")]
-    #[case::prediction_locked(&prediction_locked::SPEC, "twitch.channel.prediction.lock")]
-    #[case::prediction_progress(&prediction_progress::SPEC, "twitch.channel.prediction.progress")]
-    #[case::prediction_started(&prediction_started::SPEC, "twitch.channel.prediction.begin")]
-    #[case::raid_sent(&raid_sent::SPEC, "twitch.channel.raid")]
-    #[case::redemption_updated(&redemption_updated::SPEC, "twitch.channel.channel_points_custom_reward_redemption.update")]
-    #[case::reward_added(&reward_added::SPEC, "twitch.channel.channel_points_custom_reward.add")]
-    #[case::reward_removed(&reward_removed::SPEC, "twitch.channel.channel_points_custom_reward.remove")]
-    #[case::reward_updated(&reward_updated::SPEC, "twitch.channel.channel_points_custom_reward.update")]
-    #[case::shield_mode_ended(&shield_mode_ended::SPEC, "twitch.channel.shield_mode.end")]
-    #[case::shield_mode_started(&shield_mode_started::SPEC, "twitch.channel.shield_mode.begin")]
-    #[case::shoutout_received(&shoutout_received::SPEC, "twitch.channel.shoutout.receive")]
-    #[case::shoutout_sent(&shoutout_sent::SPEC, "twitch.channel.shoutout.create")]
-    #[case::stream_offline(&stream_offline::SPEC, "twitch.stream.offline")]
-    #[case::stream_online(&stream_online::SPEC, "twitch.stream.online")]
-    #[case::suspicious_user_message(&suspicious_user_message::SPEC, "twitch.channel.suspicious_user.message")]
-    #[case::unban_request_created(&unban_request_created::SPEC, "twitch.channel.unban_request.create")]
-    #[case::unban_request_resolved(&unban_request_resolved::SPEC, "twitch.channel.unban_request.resolve")]
-    #[case::user_update(&user_update::SPEC, "twitch.user.update")]
-    #[case::vip_added(&vip_added::SPEC, "twitch.channel.vip.add")]
-    #[case::vip_removed(&vip_removed::SPEC, "twitch.channel.vip.remove")]
-    #[case::warning_acknowledged(&warning_acknowledged::SPEC, "twitch.channel.warning.acknowledge")]
-    #[case::warning_sent(&warning_sent::SPEC, "twitch.channel.warning.send")]
-    fn filters_twitch_events_on_own_kind(
-        #[case] descriptor: &dyn TriggerKindDescriptor,
-        #[case] kind: &str,
-    ) {
-        let filter = descriptor.event_filter();
-        assert_eq!(
-            (filter.source, filter.kind_prefix.as_deref()),
-            (Some(EventSource::Twitch), Some(kind))
-        );
+    #[test]
+    fn filters_twitch_events_on_own_kind() {
+        let expected: &[(&dyn TriggerKindDescriptor, &str)] = &[
+            (&ad_break_started::SPEC, "twitch.channel.ad_break.begin"),
+            (
+                &automatic_reward_redeemed::SPEC,
+                "twitch.channel.channel_points_automatic_reward_redemption.add",
+            ),
+            (&automod_message_held::SPEC, "twitch.automod.message.hold"),
+            (
+                &automod_message_updated::SPEC,
+                "twitch.automod.message.update",
+            ),
+            (
+                &automod_settings_updated::SPEC,
+                "twitch.automod.settings.update",
+            ),
+            (&automod_terms_updated::SPEC, "twitch.automod.terms.update"),
+            (&channel_ban::SPEC, "twitch.channel.ban"),
+            (&channel_follow::SPEC, "twitch.channel.follow"),
+            (
+                &channel_points_redemption::SPEC,
+                "twitch.channel.channel_points_custom_reward_redemption.add",
+            ),
+            (&channel_timeout::SPEC, "twitch.channel.ban"),
+            (&channel_unban::SPEC, "twitch.channel.unban"),
+            (&channel_updated::SPEC, "twitch.channel.update"),
+            (
+                &charity_progress::SPEC,
+                "twitch.channel.charity_campaign.progress",
+            ),
+            (
+                &charity_stopped::SPEC,
+                "twitch.channel.charity_campaign.stop",
+            ),
+            (&chat_cleared::SPEC, "twitch.channel.chat.clear"),
+            (
+                &chat_settings_updated::SPEC,
+                "twitch.channel.chat_settings.update",
+            ),
+            (&goal_ended::SPEC, "twitch.channel.goal.end"),
+            (&goal_started::SPEC, "twitch.channel.goal.begin"),
+            (
+                &guest_star_guest_updated::SPEC,
+                "twitch.channel.guest_star_guest.update",
+            ),
+            (
+                &guest_star_session_began::SPEC,
+                "twitch.channel.guest_star_session.begin",
+            ),
+            (
+                &guest_star_session_ended::SPEC,
+                "twitch.channel.guest_star_session.end",
+            ),
+            (
+                &guest_star_settings_updated::SPEC,
+                "twitch.channel.guest_star_settings.update",
+            ),
+            (&hype_train_ended::SPEC, "twitch.channel.hype_train.end"),
+            (
+                &hype_train_progress::SPEC,
+                "twitch.channel.hype_train.progress",
+            ),
+            (&hype_train_started::SPEC, "twitch.channel.hype_train.begin"),
+            (&moderator_added::SPEC, "twitch.channel.moderator.add"),
+            (&moderator_removed::SPEC, "twitch.channel.moderator.remove"),
+            (&poll_ended::SPEC, "twitch.channel.poll.end"),
+            (&poll_progress::SPEC, "twitch.channel.poll.progress"),
+            (&poll_started::SPEC, "twitch.channel.poll.begin"),
+            (&prediction_ended::SPEC, "twitch.channel.prediction.end"),
+            (&prediction_locked::SPEC, "twitch.channel.prediction.lock"),
+            (
+                &prediction_progress::SPEC,
+                "twitch.channel.prediction.progress",
+            ),
+            (&prediction_started::SPEC, "twitch.channel.prediction.begin"),
+            (&raid_sent::SPEC, "twitch.channel.raid"),
+            (
+                &redemption_updated::SPEC,
+                "twitch.channel.channel_points_custom_reward_redemption.update",
+            ),
+            (
+                &reward_added::SPEC,
+                "twitch.channel.channel_points_custom_reward.add",
+            ),
+            (
+                &reward_removed::SPEC,
+                "twitch.channel.channel_points_custom_reward.remove",
+            ),
+            (
+                &reward_updated::SPEC,
+                "twitch.channel.channel_points_custom_reward.update",
+            ),
+            (&shield_mode_ended::SPEC, "twitch.channel.shield_mode.end"),
+            (
+                &shield_mode_started::SPEC,
+                "twitch.channel.shield_mode.begin",
+            ),
+            (&shoutout_received::SPEC, "twitch.channel.shoutout.receive"),
+            (&shoutout_sent::SPEC, "twitch.channel.shoutout.create"),
+            (&stream_offline::SPEC, "twitch.stream.offline"),
+            (&stream_online::SPEC, "twitch.stream.online"),
+            (
+                &suspicious_user_message::SPEC,
+                "twitch.channel.suspicious_user.message",
+            ),
+            (
+                &unban_request_created::SPEC,
+                "twitch.channel.unban_request.create",
+            ),
+            (
+                &unban_request_resolved::SPEC,
+                "twitch.channel.unban_request.resolve",
+            ),
+            (&user_update::SPEC, "twitch.user.update"),
+            (&vip_added::SPEC, "twitch.channel.vip.add"),
+            (&vip_removed::SPEC, "twitch.channel.vip.remove"),
+            (
+                &warning_acknowledged::SPEC,
+                "twitch.channel.warning.acknowledge",
+            ),
+            (&warning_sent::SPEC, "twitch.channel.warning.send"),
+        ];
+        let mismatched: Vec<_> = expected
+            .iter()
+            .filter(|(descriptor, kind)| {
+                let filter = descriptor.event_filter();
+                (filter.source, filter.kind_prefix.as_deref())
+                    != (Some(EventSource::Twitch), Some(*kind))
+            })
+            .map(|(descriptor, _)| descriptor.id())
+            .collect();
+        assert_eq!(mismatched, Vec::<&str>::new());
     }
 
-    #[rstest]
-    #[case::channel_ban("twitch.channel.ban")]
-    #[case::channel_timeout("twitch.channel.timeout")]
-    #[case::channel_unban("twitch.channel.unban")]
-    #[case::chat_command("twitch.chat.command")]
-    #[case::chat_message("twitch.chat.message")]
-    #[case::chat_cheer_message("twitch.chat.cheer_message")]
-    #[case::chat_message_deleted("twitch.chat.message_deleted")]
-    #[case::chat_cleared("twitch.chat.cleared")]
-    #[case::shared_chat_message_received("twitch.shared_chat.message_received")]
-    #[case::support_subscriber("twitch.support.subscriber")]
-    #[case::support_resubscriber("twitch.support.resubscriber")]
-    #[case::support_gift_sub("twitch.support.gift_sub")]
-    #[case::support_cheer("twitch.support.cheer")]
-    #[case::channel_raid_received("twitch.channel.raid_received")]
-    #[case::channel_raid_sent("twitch.channel.raid_sent")]
-    #[case::channel_follow("twitch.channel.follow")]
-    #[case::channel_points_redemption("twitch.channel_points.redemption")]
-    #[case::stream_online("twitch.stream.online")]
-    #[case::stream_offline("twitch.stream.offline")]
-    #[case::support_hype_train_started("twitch.support.hype_train_started")]
-    #[case::support_hype_train_progress("twitch.support.hype_train_progress")]
-    #[case::support_hype_train_ended("twitch.support.hype_train_ended")]
-    #[case::support_charity_donation("twitch.support.charity_donation")]
-    #[case::support_charity_started("twitch.support.charity_started")]
-    #[case::support_charity_progress("twitch.support.charity_progress")]
-    #[case::support_charity_stopped("twitch.support.charity_stopped")]
-    #[case::channel_moderator_added("twitch.channel.moderator_added")]
-    #[case::channel_moderator_removed("twitch.channel.moderator_removed")]
-    #[case::channel_unban_request_created("twitch.channel.unban_request_created")]
-    #[case::channel_unban_request_resolved("twitch.channel.unban_request_resolved")]
-    #[case::channel_shield_mode_started("twitch.channel.shield_mode_started")]
-    #[case::channel_shield_mode_ended("twitch.channel.shield_mode_ended")]
-    #[case::channel_shoutout_sent("twitch.channel.shoutout_sent")]
-    #[case::channel_shoutout_received("twitch.channel.shoutout_received")]
-    #[case::channel_suspicious_user_message("twitch.channel.suspicious_user_message")]
-    #[case::channel_warning_acknowledged("twitch.channel.warning_acknowledged")]
-    #[case::channel_warning_sent("twitch.channel.warning_sent")]
-    #[case::poll_started("twitch.poll.started")]
-    #[case::poll_progress("twitch.poll.progress")]
-    #[case::poll_ended("twitch.poll.ended")]
-    #[case::prediction_started("twitch.prediction.started")]
-    #[case::prediction_progress("twitch.prediction.progress")]
-    #[case::prediction_locked("twitch.prediction.locked")]
-    #[case::prediction_ended("twitch.prediction.ended")]
-    #[case::goal_started("twitch.goal.started")]
-    #[case::goal_progress("twitch.goal.progress")]
-    #[case::goal_ended("twitch.goal.ended")]
-    #[case::channel_points_reward_added("twitch.channel_points.reward_added")]
-    #[case::channel_points_reward_updated("twitch.channel_points.reward_updated")]
-    #[case::channel_points_reward_removed("twitch.channel_points.reward_removed")]
-    #[case::channel_points_redemption_updated("twitch.channel_points.redemption_updated")]
-    #[case::automod_message_held("twitch.automod.message_held")]
-    #[case::automod_settings_updated("twitch.automod.settings_updated")]
-    #[case::automod_terms_updated("twitch.automod.terms_updated")]
-    #[case::automod_message_updated("twitch.automod.message_updated")]
-    #[case::channel_chat_settings_updated("twitch.channel.chat_settings_updated")]
-    #[case::guest_star_session_began("twitch.guest_star.session_began")]
-    #[case::guest_star_session_ended("twitch.guest_star.session_ended")]
-    #[case::guest_star_settings_updated("twitch.guest_star.settings_updated")]
-    #[case::guest_star_guest_updated("twitch.guest_star.guest_updated")]
-    #[case::shared_chat_session_began("twitch.shared_chat.session_began")]
-    #[case::shared_chat_session_updated("twitch.shared_chat.session_updated")]
-    #[case::shared_chat_session_ended("twitch.shared_chat.session_ended")]
-    #[case::channel_update("twitch.channel.update")]
-    #[case::stream_ad_break_started("twitch.stream.ad_break_started")]
-    #[case::channel_points_automatic_reward_redeemed(
-        "twitch.channel_points.automatic_reward_redeemed"
-    )]
-    #[case::chat_whisper("twitch.chat.whisper")]
-    #[case::user_update("twitch.user.update")]
-    fn registers_kind_id(#[case] id: &str) {
-        assert!(twitch_registry().get(id).is_some());
+    #[test]
+    fn registers_every_kind_id() {
+        let expected = std::collections::BTreeSet::from([
+            "twitch.automod.message_held",
+            "twitch.automod.message_updated",
+            "twitch.automod.settings_updated",
+            "twitch.automod.terms_updated",
+            "twitch.channel.ban",
+            "twitch.channel.chat_settings_updated",
+            "twitch.channel.follow",
+            "twitch.channel.moderator_added",
+            "twitch.channel.moderator_removed",
+            "twitch.channel.raid_received",
+            "twitch.channel.raid_sent",
+            "twitch.channel.shield_mode_ended",
+            "twitch.channel.shield_mode_started",
+            "twitch.channel.shoutout_received",
+            "twitch.channel.shoutout_sent",
+            "twitch.channel.suspicious_user_message",
+            "twitch.channel.timeout",
+            "twitch.channel.unban",
+            "twitch.channel.unban_request_created",
+            "twitch.channel.unban_request_resolved",
+            "twitch.channel.update",
+            "twitch.channel.vip_added",
+            "twitch.channel.vip_removed",
+            "twitch.channel.warning_acknowledged",
+            "twitch.channel.warning_sent",
+            "twitch.channel_points.automatic_reward_redeemed",
+            "twitch.channel_points.redemption",
+            "twitch.channel_points.redemption_updated",
+            "twitch.channel_points.reward_added",
+            "twitch.channel_points.reward_removed",
+            "twitch.channel_points.reward_updated",
+            "twitch.chat.cheer_message",
+            "twitch.chat.cleared",
+            "twitch.chat.command",
+            "twitch.chat.message",
+            "twitch.chat.message_deleted",
+            "twitch.chat.whisper",
+            "twitch.goal.ended",
+            "twitch.goal.progress",
+            "twitch.goal.started",
+            "twitch.guest_star.guest_updated",
+            "twitch.guest_star.session_began",
+            "twitch.guest_star.session_ended",
+            "twitch.guest_star.settings_updated",
+            "twitch.poll.ended",
+            "twitch.poll.progress",
+            "twitch.poll.started",
+            "twitch.prediction.ended",
+            "twitch.prediction.locked",
+            "twitch.prediction.progress",
+            "twitch.prediction.started",
+            "twitch.shared_chat.message_received",
+            "twitch.shared_chat.session_began",
+            "twitch.shared_chat.session_ended",
+            "twitch.shared_chat.session_updated",
+            "twitch.stream.ad_break_started",
+            "twitch.stream.offline",
+            "twitch.stream.online",
+            "twitch.support.charity_donation",
+            "twitch.support.charity_progress",
+            "twitch.support.charity_started",
+            "twitch.support.charity_stopped",
+            "twitch.support.cheer",
+            "twitch.support.gift_sub",
+            "twitch.support.hype_train_ended",
+            "twitch.support.hype_train_progress",
+            "twitch.support.hype_train_started",
+            "twitch.support.resubscriber",
+            "twitch.support.subscriber",
+            "twitch.user.update",
+        ]);
+        let registry = twitch_registry();
+
+        let registered: std::collections::BTreeSet<_> =
+            registry.all().map(|descriptor| descriptor.id()).collect();
+        assert_eq!(registered, expected);
     }
 
     #[test]

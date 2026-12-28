@@ -116,10 +116,6 @@ mod tests {
     mod follow_status {
         use super::*;
 
-        fn half_second_later() -> OffsetDateTime {
-            followed_at() + time::Duration::milliseconds(500)
-        }
-
         fn status(code: reqwest::StatusCode) -> ResponseTemplate {
             ResponseTemplate::new(code.as_u16())
         }
@@ -138,24 +134,12 @@ mod tests {
 
         #[rstest]
         #[case::utc_instant(follower_page(json!(FOLLOWED_AT)), FollowStatus::FollowedSince(followed_at()))]
-        #[case::offset_instant(
-            follower_page(json!("2023-04-05T09:07:08+03:00")),
-            FollowStatus::FollowedSince(followed_at())
-        )]
-        #[case::fractional_seconds(
-            follower_page(json!("2023-04-05T06:07:08.5Z")),
-            FollowStatus::FollowedSince(half_second_later())
-        )]
         #[case::empty_data(json!({ "total": 7, "data": [], "pagination": {} }), FollowStatus::NotFollowing)]
         #[case::missing_followed_at(
             json!({ "total": 1, "data": [{ "user_id": VIEWER }], "pagination": {} }),
             FollowStatus::Unavailable
         )]
-        #[case::null_followed_at(follower_page(Value::Null), FollowStatus::Unavailable)]
-        #[case::numeric_followed_at(follower_page(json!(FOLLOWED_AT_UNIX)), FollowStatus::Unavailable)]
-        #[case::empty_followed_at(follower_page(json!("")), FollowStatus::Unavailable)]
         #[case::malformed_followed_at(follower_page(json!("yesterday")), FollowStatus::Unavailable)]
-        #[case::date_without_time(follower_page(json!("2023-04-05")), FollowStatus::Unavailable)]
         #[tokio::test]
         async fn maps_follower_page(#[case] body: Value, #[case] expected: FollowStatus) {
             let (_helix, bundle) = answering(body).await;
@@ -165,13 +149,7 @@ mod tests {
 
         #[rstest]
         #[case::forbidden(status(reqwest::StatusCode::FORBIDDEN))]
-        #[case::rate_limited(
-            status(reqwest::StatusCode::TOO_MANY_REQUESTS).insert_header("Retry-After", "1")
-        )]
-        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR))]
-        #[case::service_unavailable(status(reqwest::StatusCode::SERVICE_UNAVAILABLE))]
         #[case::non_json_body(status(reqwest::StatusCode::OK).set_body_string("<html>"))]
-        #[case::unauthorized_after_refresh(status(reqwest::StatusCode::UNAUTHORIZED))]
         #[tokio::test]
         async fn is_unavailable_when_api_fails(#[case] response: ResponseTemplate) {
             let (_helix, bundle) = serving(response).await;

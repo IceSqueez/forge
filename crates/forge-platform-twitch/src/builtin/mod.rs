@@ -1331,7 +1331,6 @@ mod tests {
     }
 
     mod subscription_rows {
-        use rstest::rstest;
 
         use super::*;
 
@@ -1358,33 +1357,40 @@ mod tests {
             subscription_list(&bundle).0
         }
 
-        #[rstest]
-        #[case::active(0, "channel.chat.message", SubscriptionStatus::Active, None)]
-        #[case::pending_degraded(1, "channel.subscribe", SubscriptionStatus::Degraded, None)]
-        #[case::retrying_error(
-            2,
-            "channel.cheer",
-            SubscriptionStatus::Error,
-            Some(UserText::from(labels::RETRY_PENDING))
-        )]
-        #[case::failed_error(
-            3,
-            "channel.follow",
-            SubscriptionStatus::Error,
-            Some(UserText::from(messages::subscription_failure(&SubscriptionFailure::MissingScope)))
-        )]
         #[tokio::test]
-        async fn map_tracker_status(
-            #[case] index: usize,
-            #[case] name: &str,
-            #[case] status: SubscriptionStatus,
-            #[case] error: Option<UserText>,
-        ) {
-            let row = mixed_tracker_rows().await[index].clone();
+        async fn map_tracker_status() {
+            let rows: Vec<_> = mixed_tracker_rows()
+                .await
+                .into_iter()
+                .map(|row| (row.name, row.status, row.error_label))
+                .collect();
 
             assert_eq!(
-                (row.name, row.status, row.error_label),
-                (UserText::from(VerbatimText::new(name)), status, error)
+                rows,
+                vec![
+                    (
+                        UserText::from(VerbatimText::new("channel.chat.message")),
+                        SubscriptionStatus::Active,
+                        None
+                    ),
+                    (
+                        UserText::from(VerbatimText::new("channel.subscribe")),
+                        SubscriptionStatus::Degraded,
+                        None
+                    ),
+                    (
+                        UserText::from(VerbatimText::new("channel.cheer")),
+                        SubscriptionStatus::Error,
+                        Some(UserText::from(labels::RETRY_PENDING))
+                    ),
+                    (
+                        UserText::from(VerbatimText::new("channel.follow")),
+                        SubscriptionStatus::Error,
+                        Some(UserText::from(messages::subscription_failure(
+                            &SubscriptionFailure::MissingScope
+                        )))
+                    ),
+                ]
             );
         }
 
@@ -1713,21 +1719,28 @@ mod tests {
             assert_eq!(targets, declared);
         }
 
-        #[rstest]
-        #[case::start_poll(labels::START_POLL, QuickActionLiveness::Absent)]
-        #[case::end_poll(labels::END_POLL_NOW, QuickActionLiveness::Live)]
-        #[case::cancel_poll(labels::CANCEL_POLL, QuickActionLiveness::Live)]
-        #[case::start_prediction(labels::START_PREDICTION, QuickActionLiveness::Absent)]
-        #[case::lock_prediction(labels::LOCK_PREDICTION, QuickActionLiveness::Absent)]
-        #[case::resolve_prediction(labels::RESOLVE_PAY_OUT, QuickActionLiveness::Live)]
-        #[case::cancel_prediction(labels::CANCEL_REFUND, QuickActionLiveness::Live)]
-        #[case::start_raid(labels::START_RAID, QuickActionLiveness::Absent)]
-        #[case::cancel_raid(labels::CANCEL_RAID, QuickActionLiveness::Live)]
         #[tokio::test]
-        async fn gated_action_carries_target_liveness(
-            #[case] code: forge_types::MessageCode,
-            #[case] expected: QuickActionLiveness,
-        ) {
+        async fn gated_action_carries_target_liveness() {
+            let expected = BTreeMap::from([
+                (labels::START_POLL.to_string(), QuickActionLiveness::Absent),
+                (labels::END_POLL_NOW.to_string(), QuickActionLiveness::Live),
+                (labels::CANCEL_POLL.to_string(), QuickActionLiveness::Live),
+                (
+                    labels::START_PREDICTION.to_string(),
+                    QuickActionLiveness::Absent,
+                ),
+                (
+                    labels::LOCK_PREDICTION.to_string(),
+                    QuickActionLiveness::Absent,
+                ),
+                (
+                    labels::RESOLVE_PAY_OUT.to_string(),
+                    QuickActionLiveness::Live,
+                ),
+                (labels::CANCEL_REFUND.to_string(), QuickActionLiveness::Live),
+                (labels::START_RAID.to_string(), QuickActionLiveness::Absent),
+                (labels::CANCEL_RAID.to_string(), QuickActionLiveness::Live),
+            ]);
             let bundle = affiliate().await;
             bundle.lifecycle.apply_notification(
                 "channel.poll.begin",
@@ -1745,9 +1758,10 @@ mod tests {
                 .actions()
                 .into_iter()
                 .map(|a| (a.label.code_or_text(), a.liveness))
+                .filter(|(label, _)| expected.contains_key(label))
                 .collect();
 
-            assert_eq!(by_label.get(&code.to_string()), Some(&expected));
+            assert_eq!(by_label, expected);
         }
 
         #[tokio::test]
@@ -1775,34 +1789,35 @@ mod tests {
             assert_eq!(destructive, expected);
         }
 
-        #[rstest]
-        #[case::add_vip(labels::ADD_VIP, crate::vocabulary::sub_action_ids::MODERATION_ADD_VIP)]
-        #[case::remove_vip(
-            labels::REMOVE_VIP,
-            crate::vocabulary::sub_action_ids::MODERATION_REMOVE_VIP
-        )]
-        #[case::add_mod(
-            labels::ADD_MOD,
-            crate::vocabulary::sub_action_ids::MODERATION_ADD_MODERATOR
-        )]
-        #[case::remove_mod(
-            labels::REMOVE_MOD,
-            crate::vocabulary::sub_action_ids::MODERATION_REMOVE_MODERATOR
-        )]
         #[tokio::test]
-        async fn role_action_runs_own_sub_action(
-            #[case] label: forge_types::MessageCode,
-            #[case] kind_id: &str,
-        ) {
+        async fn role_action_runs_own_sub_action() {
+            use crate::vocabulary::sub_action_ids;
             let actions = make_bundle(ChatSessionState::Connected).await.actions();
+            let expected = [
+                (labels::ADD_VIP, sub_action_ids::MODERATION_ADD_VIP),
+                (labels::REMOVE_VIP, sub_action_ids::MODERATION_REMOVE_VIP),
+                (labels::ADD_MOD, sub_action_ids::MODERATION_ADD_MODERATOR),
+                (
+                    labels::REMOVE_MOD,
+                    sub_action_ids::MODERATION_REMOVE_MODERATOR,
+                ),
+            ];
 
-            let action = actions
+            let runs: Vec<_> = expected
                 .iter()
-                .find(|a| a.label == UserText::from(label.clone()));
-
+                .map(|(label, _)| {
+                    actions
+                        .iter()
+                        .find(|a| a.label == UserText::from(label.clone()))
+                        .map(|a| a.subaction_template.kind_id.as_str())
+                })
+                .collect();
             assert_eq!(
-                action.map(|a| a.subaction_template.kind_id.as_str()),
-                Some(kind_id)
+                runs,
+                expected
+                    .iter()
+                    .map(|(_, kind)| Some(*kind))
+                    .collect::<Vec<_>>()
             );
         }
 

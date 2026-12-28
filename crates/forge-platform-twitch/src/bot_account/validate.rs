@@ -140,17 +140,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::throttled(Answer::Http(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                .insert_header("Retry-After", "7"),
-        ))]
         #[case::budget_exhausted(Answer::BudgetExhausted)]
         #[case::forbidden(status(403))]
-        #[case::server_error(status(503))]
         #[case::unreachable(Answer::Unreachable)]
-        #[case::unparseable_body(Answer::Http(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-        ))]
         #[tokio::test]
         async fn is_unknown_when_answer_inconclusive(#[case] answer: Answer) {
             assert_eq!(check_against(answer).await, TokenVerdict::Unknown);

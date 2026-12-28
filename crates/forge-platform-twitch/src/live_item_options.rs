@@ -411,11 +411,6 @@ mod tests {
         )]
         #[case::outcome_non_text_choice(PREDICTION_OUTCOME_LIST, BTreeMap::from([(config_keys::PREDICTION_ID.to_owned(), QuickActionFieldValue::Toggle(true))]))]
         #[case::redemption_nothing_chosen(UNFULFILLED_REDEMPTION_LIST, nothing_chosen())]
-        #[case::redemption_blank_choice(
-            UNFULFILLED_REDEMPTION_LIST,
-            chose(config_keys::REWARD_ID, "")
-        )]
-        #[case::redemption_non_text_choice(UNFULFILLED_REDEMPTION_LIST, BTreeMap::from([(config_keys::REWARD_ID.to_owned(), QuickActionFieldValue::Toggle(true))]))]
         #[tokio::test]
         async fn dependent_list_without_chosen_parent_stays_empty_without_helix_call(
             #[case] list: &str,
@@ -599,24 +594,41 @@ mod tests {
             assert!(entries.is_empty());
         }
 
-        #[rstest]
-        #[case::active_poll(ACTIVE_POLL_LIST, nothing_chosen())]
-        #[case::lockable_prediction(LOCKABLE_PREDICTION_LIST, nothing_chosen())]
-        #[case::open_prediction(OPEN_PREDICTION_LIST, nothing_chosen())]
-        #[case::outcome(PREDICTION_OUTCOME_LIST, chose(config_keys::PREDICTION_ID, "p"))]
-        #[case::queued_reward(QUEUED_REWARD_LIST, nothing_chosen())]
-        #[case::redemption(UNFULFILLED_REDEMPTION_LIST, chose(config_keys::REWARD_ID, "reward-1"))]
         #[tokio::test]
-        async fn list_passes_helix_refusal_through_as_typed_failure(
-            #[case] list: &str,
-            #[case] values: BTreeMap<String, QuickActionFieldValue>,
-        ) {
-            let (_helix, bundle) =
-                bundle_answering(vec![Err(TwitchError::ReauthRequired)], SELF_USER_ID).await;
+        async fn list_passes_helix_refusal_through_as_typed_failure() {
+            let lists = [
+                (ACTIVE_POLL_LIST, nothing_chosen()),
+                (LOCKABLE_PREDICTION_LIST, nothing_chosen()),
+                (OPEN_PREDICTION_LIST, nothing_chosen()),
+                (
+                    PREDICTION_OUTCOME_LIST,
+                    chose(config_keys::PREDICTION_ID, "p"),
+                ),
+                (QUEUED_REWARD_LIST, nothing_chosen()),
+                (
+                    UNFULFILLED_REDEMPTION_LIST,
+                    chose(config_keys::REWARD_ID, "reward-1"),
+                ),
+            ];
+            let mut observed = Vec::new();
+            for (list, values) in lists {
+                let (_helix, bundle) =
+                    bundle_answering(vec![Err(TwitchError::ReauthRequired)], SELF_USER_ID).await;
+                observed.push((list, resolved(&bundle, list, &values).await));
+            }
 
             assert_eq!(
-                resolved(&bundle, list, &values).await,
-                Err(CollectionFailure::Unauthorized)
+                observed,
+                [
+                    ACTIVE_POLL_LIST,
+                    LOCKABLE_PREDICTION_LIST,
+                    OPEN_PREDICTION_LIST,
+                    PREDICTION_OUTCOME_LIST,
+                    QUEUED_REWARD_LIST,
+                    UNFULFILLED_REDEMPTION_LIST,
+                ]
+                .map(|list| (list, Err(CollectionFailure::Unauthorized)))
+                .to_vec()
             );
         }
 

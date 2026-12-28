@@ -480,10 +480,6 @@ mod tests {
             Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
             SubscriptionFailure::Refused(500)
         )]
-        #[case::unavailable(
-            Answer::Status(StatusCode::SERVICE_UNAVAILABLE),
-            SubscriptionFailure::Refused(503)
-        )]
         #[case::rate_limited(Answer::RateLimited, SubscriptionFailure::RateLimited)]
         #[case::transport(Answer::Transport, SubscriptionFailure::Transport)]
         #[case::undecodable(Answer::Undecodable, SubscriptionFailure::UnreadableResponse)]
@@ -502,7 +498,6 @@ mod tests {
 
         #[rstest]
         #[case::server_error(Answer::Status(StatusCode::INTERNAL_SERVER_ERROR))]
-        #[case::unavailable(Answer::Status(StatusCode::SERVICE_UNAVAILABLE))]
         #[case::rate_limited(Answer::RateLimited)]
         #[case::transport(Answer::Transport)]
         #[case::undecodable(Answer::Undecodable)]

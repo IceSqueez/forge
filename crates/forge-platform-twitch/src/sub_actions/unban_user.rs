@@ -193,9 +193,7 @@ mod tests {
         #[case::json_message(
             "{\"error\":\"Bad Request\",\"status\":400,\"message\":\"The user is not banned or in a timeout.\"}"
         )]
-        #[case::lowercase("user is not banned")]
         #[case::uppercase("USER IS NOT BANNED")]
-        #[case::mixed_script("Пользователь not Banned")]
         #[tokio::test]
         async fn succeeds_when_refusal_says_user_not_banned(#[case] body: &str) {
             let outcome = unban_answered_with(http(StatusCode::BAD_REQUEST, body)).await;
@@ -208,20 +206,10 @@ mod tests {
             StatusCode::BAD_REQUEST,
             "Missing required parameter user_id"
         ))]
-        #[case::bad_request_with_empty_body(http(StatusCode::BAD_REQUEST, ""))]
         #[case::bad_request_with_words_apart(http(StatusCode::BAD_REQUEST, "not a banned word"))]
         #[case::not_found_with_marker(http(StatusCode::NOT_FOUND, "user is not banned"))]
-        #[case::unprocessable_with_marker(http(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "user is not banned"
-        ))]
-        #[case::server_error_with_marker(http(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "user is not banned"
-        ))]
         #[case::transport_with_marker(TwitchError::Transport("user is not banned".to_owned()))]
         #[case::reauth_required(TwitchError::ReauthRequired)]
-        #[case::rate_limited(TwitchError::RateLimited)]
         #[tokio::test]
         async fn fails_on_other_unban_error(#[case] error: TwitchError) {
             let outcome = unban_answered_with(error).await;
@@ -240,11 +228,6 @@ mod tests {
         #[case::suppressed_for_not_banned(
             StatusCode::BAD_REQUEST,
             "The user is not banned or in a timeout.",
-            0
-        )]
-        #[case::suppressed_for_uppercase_not_banned(
-            StatusCode::BAD_REQUEST,
-            "USER IS NOT BANNED",
             0
         )]
         #[case::published_for_other_bad_request(

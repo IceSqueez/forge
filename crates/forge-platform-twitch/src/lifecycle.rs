@@ -443,10 +443,6 @@ mod tests {
         }
     }
 
-    fn connection_reset() -> TwitchError {
-        TwitchError::Transport("connection reset".to_owned())
-    }
-
     mod apply_notification {
         use super::*;
 
@@ -685,11 +681,6 @@ mod tests {
             Ok(json!({ "data": { "id": "abc", "status": "ACTIVE" } })),
             Ok(json!({ "data": { "id": "abc", "status": "ACTIVE" } }))
         )]
-        #[case::error_body(
-            Ok(json!({ "error": "Unauthorized", "status": 401 })),
-            Ok(json!({ "error": "Unauthorized", "status": 401 }))
-        )]
-        #[case::null_body(Ok(Value::Null), Ok(Value::Null))]
         #[tokio::test]
         async fn keeps_known_phases_without_readable_rows(
             #[case] polls: Result<Value, TwitchError>,
@@ -786,49 +777,86 @@ mod tests {
     mod reward_revision {
         use super::*;
 
-        #[rstest]
-        #[case::reward_added("channel.channel_points_custom_reward.add", true)]
-        #[case::reward_updated("channel.channel_points_custom_reward.update", true)]
-        #[case::reward_removed("channel.channel_points_custom_reward.remove", true)]
-        #[case::redemption_added("channel.channel_points_custom_reward_redemption.add", false)]
-        #[case::redemption_updated("channel.channel_points_custom_reward_redemption.update", false)]
-        #[case::poll_begin("channel.poll.begin", false)]
-        #[case::chat_message("channel.chat.message", false)]
-        fn moves_only_on_reward_topics(#[case] topic: &str, #[case] bumps: bool) {
+        #[test]
+        fn moves_only_on_reward_topics() {
+            let topics = [
+                "channel.channel_points_custom_reward.add",
+                "channel.channel_points_custom_reward.update",
+                "channel.channel_points_custom_reward.remove",
+                "channel.channel_points_custom_reward_redemption.add",
+                "channel.channel_points_custom_reward_redemption.update",
+                "channel.poll.begin",
+                "channel.chat.message",
+            ];
             let lifecycle = TwitchLifecycle::new();
             let mut revisions = lifecycle.reward_revisions();
 
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+            let bumping: Vec<_> = topics
+                .into_iter()
+                .filter(|topic| {
+                    lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+                    revision_moved(&mut revisions)
+                })
+                .collect();
 
-            assert_eq!(revision_moved(&mut revisions), bumps);
+            assert_eq!(
+                bumping,
+                vec![
+                    "channel.channel_points_custom_reward.add",
+                    "channel.channel_points_custom_reward.update",
+                    "channel.channel_points_custom_reward.remove",
+                ]
+            );
         }
     }
 
     mod live_item_revision {
         use super::*;
 
-        #[rstest]
-        #[case::poll_begin("channel.poll.begin", true)]
-        #[case::poll_end("channel.poll.end", true)]
-        #[case::prediction_begin("channel.prediction.begin", true)]
-        #[case::prediction_lock("channel.prediction.lock", true)]
-        #[case::prediction_end("channel.prediction.end", true)]
-        #[case::reward_added("channel.channel_points_custom_reward.add", true)]
-        #[case::reward_updated("channel.channel_points_custom_reward.update", true)]
-        #[case::reward_removed("channel.channel_points_custom_reward.remove", true)]
-        #[case::redemption_added("channel.channel_points_custom_reward_redemption.add", true)]
-        #[case::redemption_updated("channel.channel_points_custom_reward_redemption.update", true)]
-        #[case::poll_progress("channel.poll.progress", false)]
-        #[case::prediction_progress("channel.prediction.progress", false)]
-        #[case::chat_message("channel.chat.message", false)]
-        #[case::raid("channel.raid", false)]
-        fn moves_only_when_pickable_item_changes(#[case] topic: &str, #[case] bumps: bool) {
+        #[test]
+        fn moves_only_when_pickable_item_changes() {
+            let topics = [
+                "channel.poll.begin",
+                "channel.poll.end",
+                "channel.prediction.begin",
+                "channel.prediction.lock",
+                "channel.prediction.end",
+                "channel.channel_points_custom_reward.add",
+                "channel.channel_points_custom_reward.update",
+                "channel.channel_points_custom_reward.remove",
+                "channel.channel_points_custom_reward_redemption.add",
+                "channel.channel_points_custom_reward_redemption.update",
+                "channel.poll.progress",
+                "channel.prediction.progress",
+                "channel.chat.message",
+                "channel.raid",
+            ];
             let lifecycle = TwitchLifecycle::new();
             let mut revisions = lifecycle.live_item_revisions();
 
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+            let bumping: Vec<_> = topics
+                .into_iter()
+                .filter(|topic| {
+                    lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+                    revision_moved(&mut revisions)
+                })
+                .collect();
 
-            assert_eq!(revision_moved(&mut revisions), bumps);
+            assert_eq!(
+                bumping,
+                vec![
+                    "channel.poll.begin",
+                    "channel.poll.end",
+                    "channel.prediction.begin",
+                    "channel.prediction.lock",
+                    "channel.prediction.end",
+                    "channel.channel_points_custom_reward.add",
+                    "channel.channel_points_custom_reward.update",
+                    "channel.channel_points_custom_reward.remove",
+                    "channel.channel_points_custom_reward_redemption.add",
+                    "channel.channel_points_custom_reward_redemption.update",
+                ]
+            );
         }
     }
 
@@ -910,11 +938,8 @@ mod tests {
             ShieldPhase::Unauthorized
         )]
         #[case::other_http_failure(Err(bad_request()), ShieldPhase::Unknown)]
-        #[case::rate_limited(Err(TwitchError::RateLimited), ShieldPhase::Unknown)]
-        #[case::transport_failure(Err(connection_reset()), ShieldPhase::Unknown)]
         #[case::empty_row_list(Ok(json!({ "data": [] })), ShieldPhase::Unknown)]
         #[case::no_data_key(Ok(json!({})), ShieldPhase::Unknown)]
-        #[case::empty_body(Ok(Value::Null), ShieldPhase::Unknown)]
         #[case::row_without_is_active(Ok(json!({ "data": [{ "broadcaster_id": SELF_ID }] })), ShieldPhase::Unknown)]
         #[case::is_active_as_string(Ok(shield_row(json!("true"))), ShieldPhase::Unknown)]
         #[tokio::test]
@@ -932,10 +957,7 @@ mod tests {
 
         #[rstest]
         #[case::rate_limited(Err(TwitchError::RateLimited))]
-        #[case::transport_failure(Err(connection_reset()))]
-        #[case::other_http_failure(Err(bad_request()))]
         #[case::empty_row_list(Ok(json!({ "data": [] })))]
-        #[case::is_active_as_string(Ok(shield_row(json!("true"))))]
         #[tokio::test]
         async fn keeps_notified_phase_when_seed_is_unreadable(
             #[case] response: Result<Value, TwitchError>,

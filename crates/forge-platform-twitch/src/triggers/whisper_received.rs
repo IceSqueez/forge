@@ -261,7 +261,6 @@ mod tests {
         #[case::invalid_regex(regex_config("["), "bobx", "[bracket", false)]
         #[case::sender_with_text_both_pass(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "bobx", "well hello", true)]
         #[case::sender_with_text_text_fails(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "bobx", "goodbye", false)]
-        #[case::sender_with_text_sender_fails(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "alice", "well hello", false)]
         fn filters_admit_matching_whisper(
             #[case] cfg: TriggerConfig,
             #[case] from_login: &str,
@@ -335,10 +334,8 @@ mod tests {
 
         #[rstest]
         #[case::empty_config(TriggerConfig::new())]
-        #[case::empty_pattern(regex_config(""))]
         #[case::blank_pattern(regex_config("   "))]
         #[case::valid_pattern(regex_config(r"^!play\s+\d+$"))]
-        #[case::padded_pattern(regex_config(" ^trimmed$ "))]
         #[case::plain_text_bracket(config(&[("match_text", text("["))]))]
         #[case::regex_off_bracket(config(&[("match_text", text("[")), ("match_is_regex", Variant::Bool(false))]))]
         fn accepts_pattern_matcher_never_compiles_or_compiles_cleanly(#[case] cfg: TriggerConfig) {

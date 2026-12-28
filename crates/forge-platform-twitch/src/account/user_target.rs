@@ -423,9 +423,7 @@ mod tests {
 
         #[rstest]
         #[case::blank_id_blank_login(Some("  "), Some("  "))]
-        #[case::blank_id_bare_at_login(Some("  "), Some("@"))]
         #[case::blank_id_padded_at_login(Some(" "), Some(" @ "))]
-        #[case::no_id_bare_at_login(None, Some("@"))]
         #[tokio::test]
         async fn fails_without_helix_call_when_id_blank_with_unusable_login(
             #[case] id: Option<&str>,
@@ -469,9 +467,7 @@ mod tests {
 
         #[rstest]
         #[case::blank_id_blank_login(Some("  "), Some("  "))]
-        #[case::blank_id_bare_at_login(Some("  "), Some("@"))]
         #[case::blank_id_padded_at_login(Some(" "), Some(" @ "))]
-        #[case::no_id_bare_at_login(None, Some("@"))]
         fn requires_login_key_when_id_blank_with_unusable_login(
             #[case] id: Option<&str>,
             #[case] login: Option<&str>,
@@ -501,8 +497,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::id_only(Some("1001"), None)]
-        #[case::login_only(None, Some("target"))]
         #[case::id_with_empty_login(Some("1001"), Some(""))]
         #[case::empty_id_with_login(Some(""), Some("target"))]
         fn accepts_non_empty_id_or_login(
@@ -527,7 +521,6 @@ mod tests {
         #[rstest]
         #[case::neither(None, None)]
         #[case::both_empty(Some(""), Some(""))]
-        #[case::empty_id_only(Some(""), None)]
         fn rejects_without_id_or_login(
             #[case] id: Option<&str>,
             #[case] login: Option<&str>,

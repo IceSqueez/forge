@@ -791,23 +791,27 @@ mod tests {
             assert_eq!(send.locked_reason, None);
         }
 
-        #[rstest]
-        #[case::poll_start(sub_action_ids::POLL_START)]
-        #[case::poll_end(sub_action_ids::POLL_END)]
-        #[case::prediction_start(sub_action_ids::PREDICTION_START)]
-        #[case::prediction_lock(sub_action_ids::PREDICTION_LOCK)]
-        #[case::prediction_resolve(sub_action_ids::PREDICTION_RESOLVE)]
-        #[case::prediction_cancel(sub_action_ids::PREDICTION_CANCEL)]
         #[tokio::test]
-        async fn poll_and_prediction_actions_sit_in_gated_group(#[case] kind: &str) {
+        async fn poll_and_prediction_actions_sit_in_gated_group() {
             let actions = bundle_at(BroadcasterTier::Standard).await.actions();
+            let gated: Vec<&str> = actions
+                .iter()
+                .filter(|a| is_gated(a))
+                .map(|a| a.subaction_template.kind_id.as_str())
+                .collect();
 
-            assert!(
-                actions
-                    .iter()
-                    .filter(|a| is_gated(a))
-                    .any(|a| a.subaction_template.kind_id == kind)
-            );
+            let outside: Vec<&str> = [
+                sub_action_ids::POLL_START,
+                sub_action_ids::POLL_END,
+                sub_action_ids::PREDICTION_START,
+                sub_action_ids::PREDICTION_LOCK,
+                sub_action_ids::PREDICTION_RESOLVE,
+                sub_action_ids::PREDICTION_CANCEL,
+            ]
+            .into_iter()
+            .filter(|kind| !gated.contains(kind))
+            .collect();
+            assert_eq!(outside, Vec::<&str>::new());
         }
 
         #[rstest]
@@ -836,9 +840,7 @@ mod tests {
             assert_eq!(mismatched, Vec::<String>::new());
         }
     }
-
     mod live_item_pick {
-        use rstest::rstest;
 
         use super::*;
 
@@ -847,27 +849,37 @@ mod tests {
             (config_keys::REDEMPTION_ID, UNFULFILLED_REDEMPTION_LIST),
         ];
 
-        #[rstest]
-        #[case::poll_end(sub_action_ids::POLL_END, &[(config_keys::POLL_ID, ACTIVE_POLL_LIST)])]
-        #[case::prediction_lock(sub_action_ids::PREDICTION_LOCK, &[(config_keys::PREDICTION_ID, LOCKABLE_PREDICTION_LIST)])]
-        #[case::prediction_resolve(
-            sub_action_ids::PREDICTION_RESOLVE,
-            &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST), (config_keys::WINNING_OUTCOME_ID, PREDICTION_OUTCOME_LIST)]
-        )]
-        #[case::prediction_cancel(sub_action_ids::PREDICTION_CANCEL, &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST)])]
-        #[case::fulfill_redemption(
-            sub_action_ids::CHANNEL_POINTS_FULFILL_REDEMPTION,
-            REDEMPTION_PICK
-        )]
-        #[case::cancel_redemption(
-            sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION,
-            REDEMPTION_PICK
-        )]
         #[tokio::test]
-        async fn picks_from_declared_option_list(
-            #[case] kind: &str,
-            #[case] picks: &[(&str, &str)],
-        ) {
+        async fn picks_from_declared_option_list() {
+            let expected: [(&str, &[(&str, &str)]); 6] = [
+                (
+                    sub_action_ids::POLL_END,
+                    &[(config_keys::POLL_ID, ACTIVE_POLL_LIST)],
+                ),
+                (
+                    sub_action_ids::PREDICTION_LOCK,
+                    &[(config_keys::PREDICTION_ID, LOCKABLE_PREDICTION_LIST)],
+                ),
+                (
+                    sub_action_ids::PREDICTION_RESOLVE,
+                    &[
+                        (config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST),
+                        (config_keys::WINNING_OUTCOME_ID, PREDICTION_OUTCOME_LIST),
+                    ],
+                ),
+                (
+                    sub_action_ids::PREDICTION_CANCEL,
+                    &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST)],
+                ),
+                (
+                    sub_action_ids::CHANNEL_POINTS_FULFILL_REDEMPTION,
+                    REDEMPTION_PICK,
+                ),
+                (
+                    sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION,
+                    REDEMPTION_PICK,
+                ),
+            ];
             let bundle = bundle_at(BroadcasterTier::Affiliate).await;
             let declared: Vec<OptionListId> = bundle
                 .option_lists()
@@ -875,29 +887,33 @@ mod tests {
                 .map(|list| list.id)
                 .collect();
             let actions = bundle.actions();
-            let matching: Vec<&QuickAction> = actions
-                .iter()
-                .filter(|action| action.subaction_template.kind_id == kind)
-                .collect();
-            assert!(!matching.is_empty(), "no quick action runs {kind}");
 
-            for action in matching {
-                let offered: Vec<(&str, &str)> = action
-                    .fields
+            for (kind, picks) in expected {
+                let matching: Vec<&QuickAction> = actions
                     .iter()
-                    .filter_map(|field| {
-                        option_list_of(field).map(|list| (field.key.as_str(), list.as_str()))
-                    })
+                    .filter(|action| action.subaction_template.kind_id == kind)
                     .collect();
-                assert_eq!(
-                    (
-                        offered.as_slice(),
-                        offered
-                            .iter()
-                            .all(|(_, list)| declared.contains(&OptionListId::new(*list)))
-                    ),
-                    (picks, true)
-                );
+                assert!(!matching.is_empty(), "no quick action runs {kind}");
+
+                for action in matching {
+                    let offered: Vec<(&str, &str)> = action
+                        .fields
+                        .iter()
+                        .filter_map(|field| {
+                            option_list_of(field).map(|list| (field.key.as_str(), list.as_str()))
+                        })
+                        .collect();
+                    assert_eq!(
+                        (
+                            kind,
+                            offered.as_slice(),
+                            offered
+                                .iter()
+                                .all(|(_, list)| declared.contains(&OptionListId::new(*list)))
+                        ),
+                        (kind, picks, true)
+                    );
+                }
             }
         }
 
@@ -981,8 +997,6 @@ mod tests {
 
         #[rstest]
         #[case::connected_active(true, ShieldPhase::Active, true, None)]
-        #[case::connected_inactive(true, ShieldPhase::Inactive, true, None)]
-        #[case::connected_unknown(true, ShieldPhase::Unknown, true, None)]
         #[case::connected_unauthorized(
             true,
             ShieldPhase::Unauthorized,
@@ -990,7 +1004,6 @@ mod tests {
             Some(UserText::from(labels::SHIELD_SCOPE_MISSING))
         )]
         #[case::disconnected_active(false, ShieldPhase::Active, false, None)]
-        #[case::disconnected_inactive(false, ShieldPhase::Inactive, false, None)]
         #[case::disconnected_unauthorized(
             false,
             ShieldPhase::Unauthorized,

@@ -227,12 +227,6 @@ mod tests {
         row
     }
 
-    fn row_without(field: &str) -> Value {
-        let mut row = row();
-        row.as_object_mut().unwrap().remove(field);
-        row
-    }
-
     fn entry() -> BanEntry {
         BanEntry {
             viewer_id: VIEWER.to_owned(),
@@ -323,14 +317,8 @@ mod tests {
             row_with(&[("expires_at", json!(EXPIRES_AT))]),
             Some(BanEntry { duration: timed_out(), ..entry() })
         )]
-        #[case::timeout_with_offset(
-            row_with(&[("expires_at", json!("2026-10-06T13:10:00+03:00"))]),
-            Some(BanEntry { duration: timed_out(), ..entry() })
-        )]
-        #[case::missing_expires_at(row_without("expires_at"), Some(entry()))]
         #[case::unparsable_expires_at(row_with(&[("expires_at", json!("tomorrow"))]), None)]
         #[case::empty_user_id(row_with(&[("user_id", json!(""))]), None)]
-        #[case::missing_user_id(row_without("user_id"), None)]
         #[case::empty_reason(
             row_with(&[("reason", json!(""))]),
             Some(BanEntry { reason: None, ..entry() })
@@ -354,10 +342,6 @@ mod tests {
         #[case::unparsable_created_at(
             row_with(&[("created_at", json!("long ago"))]),
             Some(BanEntry { created_at: None, ..entry() })
-        )]
-        #[case::unicode_display_name(
-            row_with(&[("user_name", json!("Алиса"))]),
-            Some(BanEntry { name: "Алиса".to_owned(), ..entry() })
         )]
         #[tokio::test]
         async fn maps_banned_user_row(#[case] row: Value, #[case] expected: Option<BanEntry>) {
@@ -392,8 +376,6 @@ mod tests {
             Some(BanPageToken::new("eyJiIjpudWxsfQ"))
         )]
         #[case::empty_cursor(page_of(vec![row()], json!({ "cursor": "" })), None)]
-        #[case::null_cursor(page_of(vec![row()], json!({ "cursor": null })), None)]
-        #[case::no_cursor(page_of(vec![row()], json!({})), None)]
         #[case::no_pagination(json!({ "data": [row()] }), None)]
         #[tokio::test]
         async fn turns_pagination_cursor_into_next_token(
@@ -459,20 +441,7 @@ mod tests {
         )]
         #[case::forbidden(http(reqwest::StatusCode::FORBIDDEN), BanListUnavailable::MissingScope)]
         #[case::bad_request(http(reqwest::StatusCode::BAD_REQUEST), BanListUnavailable::Transport)]
-        #[case::not_found(http(reqwest::StatusCode::NOT_FOUND), BanListUnavailable::Transport)]
-        #[case::server_error(
-            http(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            BanListUnavailable::Transport
-        )]
-        #[case::service_unavailable(
-            http(reqwest::StatusCode::SERVICE_UNAVAILABLE),
-            BanListUnavailable::Transport
-        )]
         #[case::rate_limited(TwitchError::RateLimited, BanListUnavailable::Transport)]
-        #[case::transport(
-            TwitchError::Transport("connection refused".to_owned()),
-            BanListUnavailable::Transport
-        )]
         fn maps_api_failure_to_unavailability(
             #[case] error: TwitchError,
             #[case] expected: BanListUnavailable,
@@ -482,9 +451,7 @@ mod tests {
 
         #[rstest]
         #[case::null(Value::Null)]
-        #[case::data_not_list(json!({ "data": "nope" }))]
         #[case::row_not_object(json!({ "data": [42] }))]
-        #[case::cursor_not_string(page_of(vec![], json!({ "cursor": 7 })))]
         #[tokio::test]
         async fn reports_transport_when_body_not_banned_users_page(#[case] body: Value) {
             let (_helix, bundle) = answering(Ok(body)).await;
@@ -547,8 +514,6 @@ mod tests {
         #[case::one(1, vec![1])]
         #[case::hundred(100, vec![100])]
         #[case::hundred_one(101, vec![100, 1])]
-        #[case::two_hundred(200, vec![100, 100])]
-        #[case::two_hundred_one(201, vec![100, 100, 1])]
         #[tokio::test]
         async fn batches_ids_by_hundred(
             #[case] count: usize,

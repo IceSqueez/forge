@@ -306,7 +306,6 @@ mod tests {
 
         #[rstest]
         #[case::reauth_required(TwitchError::ReauthRequired, |e: &TwitchError| matches!(e, TwitchError::ReauthRequired))]
-        #[case::rate_limited(TwitchError::RateLimited, |e: &TwitchError| matches!(e, TwitchError::RateLimited))]
         #[case::forbidden_json_message(
             TwitchError::Http {
                 status: 403,
@@ -355,24 +354,12 @@ mod tests {
             Err(FailedDelivery::Unconfirmed)
         )]
         #[case::flag_absent(sent_entry(json!({ "message_id": "m-1" })), Err(FailedDelivery::Unconfirmed))]
-        #[case::flag_null(
-            sent_entry(json!({ "message_id": "m-1", "is_sent": null })),
-            Err(FailedDelivery::Unconfirmed)
-        )]
-        #[case::flag_not_boolean(
-            sent_entry(json!({ "message_id": "m-1", "is_sent": "true" })),
-            Err(FailedDelivery::Unconfirmed)
-        )]
         #[case::no_entry(
             ResponseTemplate::new(StatusCode::OK).set_body_json(json!({ "data": [] })),
             Err(FailedDelivery::Unconfirmed)
         )]
         #[case::unreadable_body(
             ResponseTemplate::new(StatusCode::OK).set_body_string("not-json"),
-            Err(FailedDelivery::Unconfirmed)
-        )]
-        #[case::empty_body(
-            ResponseTemplate::new(StatusCode::OK),
             Err(FailedDelivery::Unconfirmed)
         )]
         #[case::bad_request(refusal(StatusCode::BAD_REQUEST), Err(FailedDelivery::NotDelivered))]

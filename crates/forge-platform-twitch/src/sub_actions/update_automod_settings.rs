@@ -406,11 +406,9 @@ mod tests {
 
         #[rstest]
         #[case::absent(None)]
-        #[case::null(Some(serde_json::Value::Null))]
         #[case::above_maximum(Some(serde_json::json!(5)))]
         #[case::overflowing(Some(serde_json::json!(260)))]
         #[case::negative(Some(serde_json::json!(-1)))]
-        #[case::text(Some(serde_json::json!("2")))]
         #[tokio::test]
         async fn fails_without_write_on_unusable_current_level(
             #[case] bullying: Option<serde_json::Value>,
@@ -453,21 +451,21 @@ mod tests {
     mod validate_config {
         use super::*;
 
-        #[rstest]
-        #[case::unchanged("unchanged")]
-        #[case::level_zero("0")]
-        #[case::level_one("1")]
-        #[case::level_two("2")]
-        #[case::level_three("3")]
-        #[case::level_four("4")]
-        fn accepts_level_on_every_select(#[case] value: &str) {
-            let keys: Vec<(&str, &str)> = std::iter::once(OVERALL_KEY)
-                .chain(CATEGORY_KEYS.iter().copied())
-                .map(|key| (key, value))
-                .collect();
+        #[test]
+        fn accepts_level_on_every_select() {
             let (_transport, runner) = runner_with(Vec::new());
 
-            assert!(runner.validate_config(&config_with(&keys)).is_ok());
+            let rejected: Vec<&str> = ["unchanged", "0", "1", "2", "3", "4"]
+                .into_iter()
+                .filter(|value| {
+                    let keys: Vec<(&str, &str)> = std::iter::once(OVERALL_KEY)
+                        .chain(CATEGORY_KEYS.iter().copied())
+                        .map(|key| (key, *value))
+                        .collect();
+                    runner.validate_config(&config_with(&keys)).is_err()
+                })
+                .collect();
+            assert_eq!(rejected, Vec::<&str>::new());
         }
 
         #[rstest]

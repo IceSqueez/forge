@@ -1033,16 +1033,10 @@ pub(crate) mod tests {
     }
 
     mod logging {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::presented_access("existing_access")]
-        #[case::stored_refresh("existing_refresh")]
-        #[case::issued_access("new_access")]
-        #[case::issued_refresh("rotated_refresh")]
-        fn successful_refresh_omits_token_text(#[case] secret: &str) {
+        #[test]
+        fn successful_refresh_omits_token_text() {
             let (_, lines) =
                 forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
                     let (_server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
@@ -1052,11 +1046,19 @@ pub(crate) mod tests {
                 });
 
             let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
-            assert!(
-                !forge_lines.is_empty(),
-                "the refresh must have logged something to inspect"
+            let leaked: Vec<_> = [
+                "existing_access",
+                "existing_refresh",
+                "new_access",
+                "rotated_refresh",
+            ]
+            .into_iter()
+            .filter(|secret| forge_lines.iter().any(|line| line.mentions(secret)))
+            .collect();
+            assert_eq!(
+                (forge_lines.is_empty(), leaked),
+                (false, Vec::<&str>::new())
             );
-            assert!(forge_lines.iter().all(|line| !line.mentions(secret)));
         }
     }
 

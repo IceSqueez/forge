@@ -3422,7 +3422,6 @@ name = "forge-paths"
 version = "0.7.10"
 dependencies = [
  "directories",
- "rstest",
 ]
 
 [[package]]

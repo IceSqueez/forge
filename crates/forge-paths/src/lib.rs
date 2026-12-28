@@ -177,23 +177,26 @@ mod tests {
     }
 
     mod app_paths_at {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::overlays(AppPaths::overlays_dir, "overlays")]
-        #[case::media(AppPaths::media_dir, "media")]
-        #[case::assets(AppPaths::assets_dir, "assets")]
-        #[case::logs(AppPaths::logs_dir, "logs")]
-        #[case::crashes(AppPaths::crashes_dir, "crashes")]
-        #[case::problem_reports(AppPaths::problem_reports_dir, "reports")]
-        fn places_folder_under_root(#[case] folder: fn(&AppPaths) -> PathBuf, #[case] name: &str) {
+        #[test]
+        fn places_every_folder_under_root() {
             let root = PathBuf::from("/srv/forge data");
 
             let paths = AppPaths::at(root.clone());
 
-            assert_eq!(folder(&paths), root.join(name));
+            assert_eq!(
+                [
+                    paths.overlays_dir(),
+                    paths.media_dir(),
+                    paths.assets_dir(),
+                    paths.logs_dir(),
+                    paths.crashes_dir(),
+                    paths.problem_reports_dir(),
+                ],
+                ["overlays", "media", "assets", "logs", "crashes", "reports"]
+                    .map(|name| root.join(name)),
+            );
         }
 
         #[test]

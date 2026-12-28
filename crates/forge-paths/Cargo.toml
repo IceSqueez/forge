@@ -12,6 +12,3 @@ workspace = true
 
 [dependencies]
 directories = { workspace = true }
-
-[dev-dependencies]
-rstest = { workspace = true }

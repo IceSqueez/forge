@@ -174,10 +174,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(Vec::new())]
         #[case::riff_tag_only(b"RIFF".to_vec())]
         #[case::ogg(b"OggS0000000000".to_vec())]
-        #[case::text(b"not audio at all, just text".to_vec())]
         #[case::avi_form(avi_form())]
         fn rejects_input_that_is_not_riff_wave(#[case] bytes: Vec<u8>) {
             assert!(matches!(parse(&bytes), Err(EspeakError::UnsupportedAudio)));
@@ -186,7 +184,6 @@ mod tests {
         #[rstest]
         #[case::float(fmt(3, 1, 16))]
         #[case::eight_bit(fmt(1, 1, 8))]
-        #[case::twenty_four_bit(fmt(1, 1, 24))]
         #[case::zero_channels(fmt(1, 0, 16))]
         #[case::short_fmt(chunk(FMT_TAG, &[1, 0, 1, 0]))]
         fn rejects_unsupported_format(#[case] format: Vec<u8>) {

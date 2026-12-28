@@ -56,8 +56,6 @@ impl From<EspeakError> for TtsError {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
 
     mod tts_error {
@@ -73,25 +71,35 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::binary_not_found(EspeakError::BinaryNotFound, "EngineUnavailable")]
-        #[case::version_probe_failed(
-            EspeakError::VersionProbeFailed("exit 3".into()),
-            "EngineUnavailable"
-        )]
-        #[case::voice_listing_failed(
-            EspeakError::VoiceListingFailed("exit 1".into()),
-            "EngineUnavailable"
-        )]
-        #[case::subprocess_failed(
-            EspeakError::SubprocessFailed("unknown voice".into()),
-            "SynthesisFailed"
-        )]
-        #[case::unsupported_audio(EspeakError::UnsupportedAudio, "SynthesisFailed")]
-        #[case::timeout(EspeakError::Timeout { ms: 5_000 }, "Timeout")]
-        #[case::io(EspeakError::Io(std::io::Error::other("pipe")), "Io")]
-        fn maps_failure_to_matching_variant(#[case] error: EspeakError, #[case] expected: &str) {
-            assert_eq!(variant(&TtsError::from(error)), expected);
+        #[test]
+        fn maps_every_failure_to_matching_variant() {
+            let failures = [
+                EspeakError::BinaryNotFound,
+                EspeakError::VersionProbeFailed("exit 3".into()),
+                EspeakError::VoiceListingFailed("exit 1".into()),
+                EspeakError::SubprocessFailed("unknown voice".into()),
+                EspeakError::UnsupportedAudio,
+                EspeakError::Timeout { ms: 5_000 },
+                EspeakError::Io(std::io::Error::other("pipe")),
+            ];
+
+            let mapped: Vec<&str> = failures
+                .into_iter()
+                .map(|error| variant(&TtsError::from(error)))
+                .collect();
+
+            assert_eq!(
+                mapped,
+                [
+                    "EngineUnavailable",
+                    "EngineUnavailable",
+                    "EngineUnavailable",
+                    "SynthesisFailed",
+                    "SynthesisFailed",
+                    "Timeout",
+                    "Io",
+                ]
+            );
         }
 
         #[test]

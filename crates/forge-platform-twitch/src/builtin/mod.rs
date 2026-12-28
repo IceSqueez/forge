@@ -2040,8 +2040,9 @@ mod tests {
             .await;
             stored_expiry_read(&bundle).await;
             poison(&bundle.token_expires_at);
-            crate::credentials::store_credential(
+            crate::credentials::store_credential_at(
                 repo.as_ref(),
+                crate::credentials::TWITCH_CREDENTIAL_ID,
                 &crate::credentials_manager::tests::stub_cred(renewed),
             )
             .await

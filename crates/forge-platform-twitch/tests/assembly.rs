@@ -1,4 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
+mod support;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -6,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::PlatformEndpoints;
-use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_twitch::credentials::StoredCredential;
 use forge_platform_twitch::{TWITCH_CREDENTIAL_ID, TwitchAssembly};
 use forge_registry::SubActionRegistry;
 use forge_storage::{CredentialId, CredentialsRepo, StorageError};
@@ -76,7 +78,7 @@ fn assembly_over(repo: &Arc<CountingRepo>) -> TwitchAssembly {
 }
 
 async fn store_streamer(repo: &CountingRepo, login: &str) {
-    store_credential(
+    support::store_broadcaster(
         repo,
         &StoredCredential {
             access_token: OAuthToken::new("access"),
@@ -86,8 +88,7 @@ async fn store_streamer(repo: &CountingRepo, login: &str) {
             expires_at: None,
         },
     )
-    .await
-    .unwrap();
+    .await;
 }
 
 mod open_session {

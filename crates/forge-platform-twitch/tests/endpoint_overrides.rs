@@ -1,11 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
+mod support;
+
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use forge_net::TokenBucketRateLimiter;
 use forge_platform_core::PlatformEndpoints;
-use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_twitch::credentials::StoredCredential;
 use forge_platform_twitch::{
     DeviceTiming, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW, TWITCH_OAUTH_BUDGET_CAPACITY,
     TWITCH_OAUTH_BUDGET_WINDOW, TwitchAuthFlow, TwitchAuthFlowConfig, TwitchCredentialsManager,
@@ -96,7 +98,7 @@ async fn oauth_override_routes_token_refresh_to_override_host() {
         .await;
     let endpoints = oauth_override(format!("{}/oauth2", server.uri()));
     let repo = Arc::new(MemoryCredentials::default());
-    store_credential(
+    support::store_broadcaster(
         repo.as_ref(),
         &StoredCredential {
             access_token: OAuthToken::new("stale-access".to_owned()),
@@ -106,8 +108,7 @@ async fn oauth_override_routes_token_refresh_to_override_host() {
             expires_at: Some(SystemTime::UNIX_EPOCH + LONG_EXPIRED_AFTER),
         },
     )
-    .await
-    .unwrap();
+    .await;
     let manager = TwitchCredentialsManager::new(oauth_client(&endpoints), repo);
 
     let token = manager.get_valid_access_token().await.unwrap();

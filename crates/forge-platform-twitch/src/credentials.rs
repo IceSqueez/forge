@@ -161,7 +161,9 @@ mod tests {
             let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, SAVED_BUNDLE);
             let loaded = load(&repo).await.unwrap().expect("a saved credential");
 
-            store_credential(&repo, &loaded).await.unwrap();
+            store_credential_at(&repo, TWITCH_CREDENTIAL_ID, &loaded)
+                .await
+                .unwrap();
 
             let written = repo
                 .load(&CredentialId::new(TWITCH_CREDENTIAL_ID))
@@ -187,7 +189,7 @@ mod tests {
         async fn keeps_refresh_token(#[case] refresh: Option<&str>) {
             let repo = MemoryCredentials::default();
 
-            store_credential(&repo, &cred_with_refresh(refresh))
+            store_credential_at(&repo, TWITCH_CREDENTIAL_ID, &cred_with_refresh(refresh))
                 .await
                 .unwrap();
             let loaded = load(&repo).await.unwrap().unwrap();

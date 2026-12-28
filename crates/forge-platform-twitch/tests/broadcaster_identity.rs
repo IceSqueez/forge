@@ -1,11 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
+mod support;
+
 use std::ffi::OsString;
 use std::sync::Arc;
 
 use forge_events::EventPublisher;
 use forge_events::test_support::NullPublisher;
 use forge_platform_core::PlatformEndpoints;
-use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_twitch::credentials::StoredCredential;
 use forge_platform_twitch::{TWITCH_CREDENTIAL_ID, TwitchAssembly, endpoint_surfaces};
 use forge_registry::{RunContext, SubActionRegistry};
 use forge_storage::test_support::MemoryCredentials;
@@ -58,7 +60,7 @@ impl Rig {
     }
 
     async fn sign_in_as(&self, user_id: &str) {
-        store_credential(
+        support::store_broadcaster(
             self.repo.as_ref(),
             &StoredCredential {
                 access_token: forge_types::OAuthToken::new("access"),
@@ -68,8 +70,7 @@ impl Rig {
                 expires_at: None,
             },
         )
-        .await
-        .unwrap();
+        .await;
     }
 
     async fn sign_out(&self) {

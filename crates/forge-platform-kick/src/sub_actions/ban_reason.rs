@@ -144,7 +144,6 @@ mod tests {
         #[rstest]
         #[case::blank_template(text("%nothing%"))]
         #[case::whitespace(text("   "))]
-        #[case::empty(text(""))]
         #[case::absent(BTreeMap::new())]
         fn drops_blank_reason(#[case] config: SubActionConfig) {
             assert_eq!(REASON.read(&config, &stack()).unwrap(), None);

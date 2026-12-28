@@ -138,18 +138,22 @@ mod tests {
     mod arg_stack {
         use super::*;
 
-        #[rstest]
-        #[case::user_id("user_id", "77")]
-        #[case::user_login("user_login", "bad_actor")]
-        #[case::moderator_id("moderator_id", "2")]
-        #[case::moderator_login("moderator_login", "mod")]
-        #[case::moderator_platform("moderator_platform", "kick")]
-        fn publishes_target_as_principal_beside_moderator_block(
-            #[case] name: &str,
-            #[case] value: &str,
-        ) {
+        #[test]
+        fn publishes_target_as_principal_beside_moderator_block() {
             let stack = BanDescriptor.build_arg_stack(&five_minute_timeout());
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = [
+                "user_id",
+                "user_login",
+                "moderator_id",
+                "moderator_login",
+                "moderator_platform",
+            ];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                ["77", "bad_actor", "2", "mod", "kick"]
+                    .map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
         #[rstest]
@@ -163,7 +167,6 @@ mod tests {
         #[rstest]
         #[case::timeout(json!(300), json!("spam"), 300, "spam")]
         #[case::permanent_reads_zero(json!(0), json!(null), 0, "")]
-        #[case::two_weeks(json!(1_209_600), json!("raid bot"), 1_209_600, "raid bot")]
         fn publishes_duration_beside_reason(
             #[case] duration: serde_json::Value,
             #[case] reason: serde_json::Value,

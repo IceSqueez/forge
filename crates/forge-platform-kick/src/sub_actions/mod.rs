@@ -135,7 +135,7 @@ pub fn register_kick_sub_actions(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::BTreeMap;
 
     use forge_registry::{ConfigProblem, ConfigReason, ValueBounds};
     use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, Variant};
@@ -243,42 +243,21 @@ mod tests {
         #[test]
         fn registers_exactly_runners_with_pinned_default_config() {
             let registry = offline_registry();
-            let registered: BTreeSet<&str> = registry.all().map(|runner| runner.id()).collect();
-            let pinned: BTreeSet<&str> = STORED_DEFAULT_CONFIGS.iter().map(|(id, _)| *id).collect();
+            let registered: BTreeMap<&str, serde_json::Value> = registry
+                .all()
+                .map(|runner| {
+                    (
+                        runner.id(),
+                        serde_json::to_value(runner.default_config()).unwrap(),
+                    )
+                })
+                .collect();
+            let pinned: BTreeMap<&str, serde_json::Value> = STORED_DEFAULT_CONFIGS
+                .iter()
+                .map(|(id, stored)| (*id, serde_json::from_str(stored).unwrap()))
+                .collect();
 
             assert_eq!(registered, pinned);
-        }
-    }
-
-    mod default_config {
-        use super::*;
-
-        #[rstest]
-        #[case::update_info("kick.channel.update_info")]
-        #[case::delete_message("kick.chat.delete_message")]
-        #[case::send_message("kick.chat.send_message")]
-        #[case::lookup_category("kick.lookup.category")]
-        #[case::lookup_stream_stats("kick.lookup.stream_stats")]
-        #[case::lookup_user("kick.lookup.user")]
-        #[case::ban("kick.moderation.ban")]
-        #[case::timeout("kick.moderation.timeout")]
-        #[case::unban("kick.moderation.unban")]
-        #[case::create_reward("kick.reward.create")]
-        #[case::delete_reward("kick.reward.delete")]
-        #[case::accept_redemption("kick.reward.redemption_accept")]
-        #[case::reject_redemption("kick.reward.redemption_reject")]
-        #[case::update_reward("kick.reward.update")]
-        fn matches_stored_snapshot(#[case] id: &str) {
-            let stored = STORED_DEFAULT_CONFIGS
-                .iter()
-                .find_map(|(pinned, stored)| (*pinned == id).then_some(*stored))
-                .unwrap();
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
-
-            assert_eq!(
-                serde_json::to_value(offline_registry().get(id).unwrap().default_config()).unwrap(),
-                expected
-            );
         }
     }
 
@@ -315,28 +294,52 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::send_message("kick.chat.send_message", &[("message", " \t ")], "message")]
-        #[case::ban("kick.moderation.ban", &[("user_id", "  ")], "user_id")]
-        #[case::create_reward("kick.reward.create", &[("title", "  "), ("cost", "5")], "title")]
-        #[case::delete_reward("kick.reward.delete", &[("reward_id", " ")], "reward_id")]
-        #[case::update_reward("kick.reward.update", &[("reward_id", " "), ("title", "New")], "reward_id")]
-        #[case::accept_redemption(
-            "kick.reward.redemption_accept",
-            &[("redemption_ids", " , ")],
-            "redemption_ids"
-        )]
-        #[case::lookup_user("kick.lookup.user", &[("slug", "\t")], "slug")]
-        #[case::lookup_category("kick.lookup.category", &[("query", "  ")], "query")]
-        fn rejects_whitespace_required_field_as_required(
-            #[case] id: &str,
-            #[case] entries: &[(&str, &str)],
-            #[case] key: &str,
-        ) {
-            assert_eq!(
-                edit_time_problem(id, entries),
-                Some(ConfigProblem::field(key, ConfigReason::Required))
-            );
+        type BlankRequired = (
+            &'static str,
+            &'static [(&'static str, &'static str)],
+            &'static str,
+        );
+
+        #[test]
+        fn rejects_whitespace_required_field_as_required() {
+            let blank_required: [BlankRequired; 8] = [
+                ("kick.chat.send_message", &[("message", " \t ")], "message"),
+                ("kick.moderation.ban", &[("user_id", "  ")], "user_id"),
+                (
+                    "kick.reward.create",
+                    &[("title", "  "), ("cost", "5")],
+                    "title",
+                ),
+                ("kick.reward.delete", &[("reward_id", " ")], "reward_id"),
+                (
+                    "kick.reward.update",
+                    &[("reward_id", " "), ("title", "New")],
+                    "reward_id",
+                ),
+                (
+                    "kick.reward.redemption_accept",
+                    &[("redemption_ids", " , ")],
+                    "redemption_ids",
+                ),
+                ("kick.lookup.user", &[("slug", "\t")], "slug"),
+                ("kick.lookup.category", &[("query", "  ")], "query"),
+            ];
+
+            let problems: Vec<(&str, Option<ConfigProblem>)> = blank_required
+                .iter()
+                .map(|(id, entries, _)| (*id, edit_time_problem(id, entries)))
+                .collect();
+            let expected: Vec<(&str, Option<ConfigProblem>)> = blank_required
+                .iter()
+                .map(|(id, _, key)| {
+                    (
+                        *id,
+                        Some(ConfigProblem::field(*key, ConfigReason::Required)),
+                    )
+                })
+                .collect();
+
+            assert_eq!(problems, expected);
         }
     }
 

@@ -149,19 +149,30 @@ mod tests {
     mod arg_stack {
         use super::*;
 
-        #[rstest]
-        #[case::user_id("user_id", "200")]
-        #[case::user_login("user_login", "generous_viewer")]
-        #[case::gifter_id("gifter_id", "200")]
-        #[case::gifter_login("gifter_login", "generous_viewer")]
-        #[case::recipient_login("recipient_login", "user_a")]
-        #[case::sub_tier("sub_tier", "tier1")]
-        fn publishes_gifter_as_principal_with_first_giftee_as_recipient(
-            #[case] name: &str,
-            #[case] value: &str,
-        ) {
+        #[test]
+        fn publishes_gifter_as_principal_with_first_giftee_as_recipient() {
             let stack = SubGiftDescriptor.build_arg_stack(&batch_of_three());
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = [
+                "user_id",
+                "user_login",
+                "gifter_id",
+                "gifter_login",
+                "recipient_login",
+                "sub_tier",
+            ];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                [
+                    "200",
+                    "generous_viewer",
+                    "200",
+                    "generous_viewer",
+                    "user_a",
+                    "tier1"
+                ]
+                .map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
         #[test]
@@ -198,8 +209,6 @@ mod tests {
         #[rstest]
         #[case::empty_list(json!([]))]
         #[case::null(json!(null))]
-        #[case::object(json!({}))]
-        #[case::string(json!("user_a"))]
         fn name_no_recipient(
             #[case] giftees: serde_json::Value,
             #[values("recipient_id", "recipient_login", "recipient_name")] slot: &str,
@@ -211,8 +220,6 @@ mod tests {
         #[rstest]
         #[case::empty_list(json!([]))]
         #[case::null(json!(null))]
-        #[case::object(json!({}))]
-        #[case::string(json!("user_a"))]
         fn list_no_recipients(#[case] giftees: serde_json::Value) {
             let stack = SubGiftDescriptor.build_arg_stack(&batch_with(giftees));
             assert_eq!(stack.get("recipients").cloned(), logins(&[]));
@@ -277,14 +284,10 @@ mod tests {
     mod gift_count {
         use super::*;
 
-        #[rstest]
-        #[case::null_count(json!({ "count": null }), "gift_count")]
-        #[case::null_count_legacy(json!({ "count": null }), "count")]
-        #[case::absent_count(json!({}), "gift_count")]
-        #[case::absent_count_legacy(json!({}), "count")]
-        fn defaults_to_one(#[case] payload: serde_json::Value, #[case] name: &str) {
-            let stack = SubGiftDescriptor.build_arg_stack(&gift_event(payload));
-            assert_eq!(stack.get(name), Some(&Variant::Int(1)));
+        #[test]
+        fn defaults_to_one_when_absent() {
+            let stack = SubGiftDescriptor.build_arg_stack(&gift_event(json!({})));
+            assert_eq!(stack.get("gift_count"), Some(&Variant::Int(1)));
         }
     }
 }

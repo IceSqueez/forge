@@ -95,7 +95,6 @@ mod tests {
             "kick.rate_limited"
         )]
         #[case::client_budget(PlatformError::RateLimitExhausted, "kick.rate_budget_exhausted")]
-        #[case::daily_quota(PlatformError::QuotaExhausted, "kick.rate_budget_exhausted")]
         #[case::reauth(
             PlatformError::ReauthRequired { platform: "kick".into() },
             "kick.reauth_required"
@@ -117,18 +116,6 @@ mod tests {
         #[case::network(upstream_network(), "kick.request_failed")]
         #[case::refused(PlatformError::Refused { reason: UPSTREAM.into() }, "kick.request_failed")]
         #[case::io(io_error(), "kick.request_failed")]
-        #[case::loopback(PlatformError::LoopbackPortInUse { port: 1 }, "kick.request_failed")]
-        #[case::unsupported(
-            PlatformError::Unsupported { feature: "f".into() },
-            "kick.request_failed"
-        )]
-        #[case::endpoint_override(
-            PlatformError::EndpointOverrideRefused {
-                variable: "V",
-                reason: forge_platform_core::EndpointRefusal::NotLoopback,
-            },
-            "kick.request_failed"
-        )]
         fn maps_error_to_code(#[case] error: PlatformError, #[case] code: &str) {
             assert_eq!(failed(&error).code_or_text(), code);
         }

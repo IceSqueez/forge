@@ -138,17 +138,22 @@ mod tests {
     mod arg_stack {
         use super::*;
 
-        use rstest::rstest;
-
-        #[rstest]
-        #[case::user_id("user_id", "123")]
-        #[case::user_login("user_login", "v")]
-        #[case::redemption_id("redemption_id", "rdm-1")]
-        #[case::reward_id("reward_id", "rwd-2")]
-        #[case::reward_title("reward_title", "Hydrate")]
-        fn reads_official_api_key_names(#[case] name: &str, #[case] value: &str) {
+        #[test]
+        fn reads_official_api_key_names() {
             let stack = RewardRedeemedDescriptor.build_arg_stack(&redemption_with_note());
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = [
+                "user_id",
+                "user_login",
+                "redemption_id",
+                "reward_id",
+                "reward_title",
+            ];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                ["123", "v", "rdm-1", "rwd-2", "Hydrate"]
+                    .map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
         #[test]
@@ -168,14 +173,15 @@ mod tests {
             }))
         }
 
-        #[rstest]
-        #[case::user_id("user_id")]
-        #[case::user_login("user_login")]
-        #[case::user_name("user_name")]
-        #[case::message_text("message_text")]
-        fn leaves_redeemer_empty_when_absent(#[case] name: &str) {
+        #[test]
+        fn leaves_redeemer_empty_when_absent() {
             let stack = RewardRedeemedDescriptor.build_arg_stack(&anonymous_redemption());
-            assert_eq!(stack.get(name), Some(&Variant::String(String::new())));
+            let names = ["user_id", "user_login", "user_name", "message_text"];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                [(); 4].map(|()| Some(Variant::String(String::new())))
+            );
         }
 
         #[test]

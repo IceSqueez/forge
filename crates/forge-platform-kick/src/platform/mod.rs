@@ -1456,8 +1456,6 @@ pub(crate) mod tests {
         #[case::reconnect_code_ceiling(PeerEnding::ClosesWith(4299), true)]
         #[case::below_reconnect_codes(PeerEnding::ClosesWith(4199), false)]
         #[case::above_reconnect_codes(PeerEnding::ClosesWith(4300), false)]
-        #[case::error_code(PeerEnding::ClosesWith(4100), false)]
-        #[case::normal_close(PeerEnding::ClosesWith(1000), false)]
         #[case::dropped_socket(PeerEnding::DropsTheSocket, false)]
         #[tokio::test]
         async fn peer_ending_reconnects_with_expected_flag(

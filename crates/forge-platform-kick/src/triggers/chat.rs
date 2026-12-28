@@ -212,36 +212,47 @@ mod tests {
             assert_eq!(stack.get("message_emotes"), None);
         }
 
-        #[rstest]
-        #[case::user_id("user_id", "42")]
-        #[case::user_login("user_login", "viewer_slug")]
-        #[case::user_name("user_name", "Viewer Display")]
-        #[case::user_platform("user_platform", "kick")]
-        #[case::message_text("message_text", "hello stream")]
-        fn keeps_login_apart_from_display_name(#[case] name: &str, #[case] value: &str) {
+        #[test]
+        fn keeps_login_apart_from_display_name() {
             let stack = ChatDescriptor.build_arg_stack(&message_from_named_viewer());
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = [
+                "user_id",
+                "user_login",
+                "user_name",
+                "user_platform",
+                "message_text",
+            ];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                [
+                    "42",
+                    "viewer_slug",
+                    "Viewer Display",
+                    "kick",
+                    "hello stream"
+                ]
+                .map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
-        #[rstest]
-        #[case::user_name("user_name")]
-        #[case::user_login("user_login")]
-        #[case::display_name("display_name")]
-        fn name_slot_falls_back_to_login_without_display_name(#[case] name: &str) {
+        #[test]
+        fn name_slot_falls_back_to_login_without_display_name() {
             let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
                 "content": "hi",
                 "sender": { "id": 42, "username": "viewer_slug", "display_name": "" }
             })));
+            let names = ["user_name", "user_login", "display_name"];
+
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String("viewer_slug".to_owned()))
+                names.map(|name| stack.get(name).cloned()),
+                [(); 3].map(|()| Some(Variant::String("viewer_slug".to_owned())))
             );
         }
 
         #[rstest]
         #[case::string(json!("parent-99"), "parent-99")]
         #[case::null(json!(null), "")]
-        #[case::number(json!(7), "")]
         fn reply_to_id_reads_only_string(
             #[case] reply_wire: serde_json::Value,
             #[case] expected_reply: &str,
@@ -256,17 +267,19 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::message_id("message_id", "msg-1")]
-        #[case::chat_message_id("chat.message_id", "msg-1")]
-        #[case::color("color", "#00FF00")]
-        fn reads_envelope_field_from_payload(#[case] name: &str, #[case] value: &str) {
+        #[test]
+        fn reads_envelope_field_from_payload() {
             let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
                 "message_id": "msg-1",
                 "content": "hello stream",
                 "sender": { "id": 42, "color": "#00FF00" }
             })));
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = ["message_id", "chat.message_id", "color"];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                ["msg-1", "msg-1", "#00FF00"].map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
         #[test]

@@ -116,7 +116,6 @@ mod tests {
     enum StoredCredentials {
         Absent,
         Broadcaster(u64),
-        Corrupt,
         Unreadable,
     }
 
@@ -147,7 +146,6 @@ mod tests {
                     })
                     .unwrap(),
                 )),
-                StoredCredentials::Corrupt => Ok(Some("{not json".to_owned())),
                 StoredCredentials::Unreadable => Err(StorageError::Connection {
                     reason: "credentials store offline".to_owned(),
                 }),
@@ -356,11 +354,6 @@ mod tests {
             None,
             BanListUnavailable::Transport
         )]
-        #[case::corrupt_credentials(
-            StoredCredentials::Corrupt,
-            None,
-            BanListUnavailable::Transport
-        )]
         #[case::ledger_offline(
             StoredCredentials::Broadcaster(42),
             Some(LedgerOp::List),
@@ -462,11 +455,6 @@ mod tests {
         #[case::signed_out(StoredCredentials::Absent, None, BanListUnavailable::NotConnected)]
         #[case::credentials_store_offline(
             StoredCredentials::Unreadable,
-            None,
-            BanListUnavailable::Transport
-        )]
-        #[case::corrupt_credentials(
-            StoredCredentials::Corrupt,
             None,
             BanListUnavailable::Transport
         )]

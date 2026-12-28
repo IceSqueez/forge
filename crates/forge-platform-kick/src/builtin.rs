@@ -455,28 +455,34 @@ impl BuiltinContent for KickIntegrationBundle {
 mod tests {
     use forge_registry::KindPlatformContract;
     use forge_types::PlatformId;
-    use rstest::rstest;
 
     use super::*;
 
     mod triggers {
         use super::*;
 
-        #[rstest]
-        #[case::chat_message("kick.chat.message.sent")]
-        #[case::chat_command("kick.chat.command")]
-        #[case::subscribed("kick.channel.subscribed")]
-        #[case::subscription_gifts("kick.channel.subscription.gifts")]
-        #[case::banned("kick.moderation.banned")]
-        #[case::message_deleted("kick.chat.message.deleted")]
-        #[case::hosted("kick.channel.hosted")]
-        #[case::livestream_status("kick.livestream.status.updated")]
-        #[case::livestream_metadata("kick.livestream.metadata.updated")]
-        #[case::reward_redemption("kick.channel.reward.redemption.updated")]
-        fn registers_kind(#[case] id: &str) {
+        #[test]
+        fn registers_exactly_stored_kinds() {
             let mut reg = TriggerRegistry::new();
             register_kick_triggers(&mut reg).unwrap();
-            assert!(reg.get(id).is_some(), "missing kind id: {id}");
+            let registered: std::collections::BTreeSet<&str> =
+                reg.all().map(|descriptor| descriptor.id()).collect();
+
+            assert_eq!(
+                registered,
+                std::collections::BTreeSet::from([
+                    "kick.chat.message.sent",
+                    "kick.chat.command",
+                    "kick.channel.subscribed",
+                    "kick.channel.subscription.gifts",
+                    "kick.moderation.banned",
+                    "kick.chat.message.deleted",
+                    "kick.channel.hosted",
+                    "kick.livestream.status.updated",
+                    "kick.livestream.metadata.updated",
+                    "kick.channel.reward.redemption.updated",
+                ])
+            );
         }
 
         #[test]

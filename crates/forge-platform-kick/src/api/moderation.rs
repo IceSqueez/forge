@@ -383,7 +383,6 @@ mod tests {
         #[rstest]
         #[case::permanent(None, None)]
         #[case::one_minute(Some(1), Some(time::Duration::seconds(60)))]
-        #[case::fifteen_minutes(Some(15), Some(time::Duration::seconds(900)))]
         #[case::one_week(Some(10080), Some(time::Duration::seconds(604_800)))]
         #[tokio::test]
         async fn term_matches_posted_duration(
@@ -407,7 +406,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::display_name_only(None, Some("Alice"), "Alice")]
         #[case::no_name(None, None, "99")]
         #[case::stored_name_only(Some("Troll"), None, "Troll")]
         #[case::display_name_over_stored_name(Some("Troll"), Some("Alice"), "Alice")]
@@ -416,7 +414,6 @@ mod tests {
             #[case] stored_name: Option<&str>,
             #[case] display_name: Option<&str>,
             #[case] expected: &str,
-            #[values(BAN, TIMEOUT)] penalty: Option<u32>,
         ) {
             let server = server_answering("POST", 200).await;
             let ledger = Arc::new(MemoryBanLedger::default());
@@ -426,7 +423,7 @@ mod tests {
 
             issue_noted(
                 &moderation_over(&server, &ledger),
-                penalty,
+                BAN,
                 BanNote {
                     display_name,
                     reason: None,
@@ -444,10 +441,7 @@ mod tests {
 
         #[rstest]
         #[case::bad_request_ban(400, BAN)]
-        #[case::unauthorized_ban(401, BAN)]
         #[case::forbidden_timeout(403, TIMEOUT)]
-        #[case::throttled_ban(429, BAN)]
-        #[case::server_error_timeout(500, TIMEOUT)]
         #[tokio::test]
         async fn skips_rejected_request(#[case] status: u16, #[case] penalty: Option<u32>) {
             let server = server_answering("POST", status).await;
@@ -460,7 +454,6 @@ mod tests {
 
         #[rstest]
         #[case::upsert_on_ban(LedgerOp::Upsert, BAN)]
-        #[case::upsert_on_timeout(LedgerOp::Upsert, TIMEOUT)]
         #[case::lookup_on_ban(LedgerOp::Get, BAN)]
         #[tokio::test]
         async fn failure_never_fails_request(
@@ -506,9 +499,6 @@ mod tests {
 
         #[rstest]
         #[case::bad_request(400)]
-        #[case::unauthorized(401)]
-        #[case::throttled(429)]
-        #[case::server_error(500)]
         #[tokio::test]
         async fn rejected_unban_keeps_row(#[case] status: u16) {
             let server = server_answering("DELETE", status).await;

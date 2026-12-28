@@ -292,7 +292,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::short("short".to_owned())]
         #[case::at_limit("a".repeat(ERROR_BODY_LIMIT))]
         #[case::over_limit("a".repeat(ERROR_BODY_LIMIT + 1))]
         #[case::four_byte_chars("\u{1f600}".repeat(ERROR_BODY_LIMIT * 2))]

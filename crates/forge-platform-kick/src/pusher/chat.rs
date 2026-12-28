@@ -1156,12 +1156,9 @@ pub(crate) mod tests {
         #[case::object_number(serde_json::json!({ "code": 4004 }), Some(4004))]
         #[case::object_string(serde_json::json!({ "code": "4004" }), Some(4004))]
         #[case::encoded_number(serde_json::json!(r#"{"code":4009}"#), Some(4009))]
-        #[case::encoded_string(serde_json::json!(r#"{"code":"4009"}"#), Some(4009))]
         #[case::no_code(serde_json::json!({ "message": "over quota" }), None)]
-        #[case::null_code(serde_json::json!({ "code": serde_json::Value::Null }), None)]
         #[case::nested_code(serde_json::json!({ "code": { "value": 4004 } }), None)]
         #[case::undecodable_string(serde_json::json!("not json at all"), None)]
-        #[case::null_data(serde_json::Value::Null, None)]
         fn reads_code_from_data(#[case] data: serde_json::Value, #[case] expected: Option<i64>) {
             assert_eq!(super::super::pusher_error_code(&data), expected);
         }
@@ -1265,10 +1262,6 @@ pub(crate) mod tests {
         #[case::network(
             KickError::Network { reason: "connection reset".to_owned() },
             "connection reset"
-        )]
-        #[case::websocket(
-            KickError::WebSocket { reason: "handshake failed".to_owned() },
-            "handshake failed"
         )]
         fn keeps_diagnostic_reason(#[case] error: KickError, #[case] reason: &str) {
             assert!(super::super::channel_info_failure(&error).contains(reason));

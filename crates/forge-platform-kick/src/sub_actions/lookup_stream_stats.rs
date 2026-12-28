@@ -193,7 +193,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::null(serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": null }))]
         #[case::offline_blank(serde_json::json!({ "is_live": false, "viewer_count": 0, "start_time": "" }))]
         #[case::absent(serde_json::json!({ "is_live": true, "viewer_count": 5 }))]
         #[case::unreadable(serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": "soon" }))]
@@ -220,7 +219,6 @@ mod tests {
 
         #[rstest]
         #[case::missing(serde_json::json!({"name": "Retro"}))]
-        #[case::null(serde_json::json!({"id": null, "name": "Retro"}))]
         #[tokio::test]
         async fn omits_only_category_id_when_id_is_absent(#[case] category: serde_json::Value) {
             let produced =

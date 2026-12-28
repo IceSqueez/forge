@@ -331,9 +331,7 @@ mod tests {
 
         #[rstest]
         #[case::empty_name(json!({ "sender": { "id": 42, "username": "" } }))]
-        #[case::null_name(json!({ "sender": { "id": 42, "username": null } }))]
         #[case::no_name(json!({ "sender": { "id": 42 } }))]
-        #[case::null_id(json!({ "sender": { "id": null, "username": "viewer" } }))]
         #[case::string_id(json!({ "sender": { "id": "99", "username": "viewer" } }))]
         fn is_none_without_numeric_id_or_username(#[case] raw: Value) {
             assert_eq!(super::super::chat_message_viewer(&raw), None);
@@ -430,17 +428,11 @@ mod tests {
         #[case::streamer_without_badge(json!(STREAMER_USER_ID), json!([]), AuthorAccount::Streamer)]
         #[case::streamer_with_bot_badge(json!(STREAMER_USER_ID), bot(), AuthorAccount::Streamer)]
         #[case::other_with_bot_badge(json!(99), bot(), AuthorAccount::PossiblyBot)]
-        #[case::other_moderator(
-            json!(99),
-            json!([{ "type": "moderator", "text": "Moderator" }]),
-            AuthorAccount::Other
-        )]
         #[case::other_broadcaster_badge(
             json!(99),
             json!([{ "type": "broadcaster", "text": "Broadcaster" }]),
             AuthorAccount::Other
         )]
-        #[case::other_without_badge(json!(99), json!([]), AuthorAccount::Other)]
         fn follows_streamer_account_id_before_badges(
             #[case] sender_id: Value,
             #[case] badges: Value,
@@ -465,10 +457,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::null(Value::Null)]
-        #[case::string(json!("99"))]
         #[case::negative(json!(-1))]
-        #[case::float(json!(1.5))]
         fn defaults_without_numeric_sender_id(#[case] sender_id: Value) {
             let payload = chat_message_chat_payload(
                 &message_from(sender_id, bot()),

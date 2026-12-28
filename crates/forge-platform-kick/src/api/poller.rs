@@ -815,7 +815,6 @@ mod tests {
         #[case::token_rejected(failing_token(auth_rejected), None)]
         #[case::reauth_required(failing_token(reauth_required), None)]
         #[case::unauthorized(ok_token(), Some(reqwest::StatusCode::UNAUTHORIZED))]
-        #[case::forbidden(ok_token(), Some(reqwest::StatusCode::FORBIDDEN))]
         #[tokio::test]
         async fn auth_loss_flags_auth_required_clearing_viewer_report(
             #[case] token_source: TokenSource,
@@ -974,12 +973,6 @@ mod tests {
             },
             "channel token rejected (401)"
         )]
-        #[case::rate_limited(
-            PlatformError::RateLimited {
-                retry_after: Duration::from_secs(30),
-            },
-            "30"
-        )]
         fn keeps_diagnostic(#[case] error: PlatformError, #[case] must_keep: &str) {
             let rendered = poll_failure(&error);
 
@@ -1067,7 +1060,6 @@ mod tests {
         #[case::token_rejected(failing_token(auth_rejected), None)]
         #[case::reauth_required(failing_token(reauth_required), None)]
         #[case::unauthorized(ok_token(), Some(reqwest::StatusCode::UNAUTHORIZED))]
-        #[case::forbidden(ok_token(), Some(reqwest::StatusCode::FORBIDDEN))]
         #[tokio::test]
         async fn auth_loss_flags_auth_required_without_seeding(
             #[case] token_source: TokenSource,

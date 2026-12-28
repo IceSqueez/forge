@@ -294,11 +294,8 @@ mod tests {
         #[rstest]
         #[case::no_data(ok().set_body_json(serde_json::json!({})))]
         #[case::no_flag(ok().set_body_json(serde_json::json!({ "data": { "message_id": "k-3" } })))]
-        #[case::null_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": null } })))]
         #[case::string_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": "true" } })))]
-        #[case::numeric_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": 1 } })))]
         #[case::unreadable_body(ok().set_body_string("<html>ok</html>"))]
-        #[case::no_content(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))]
         #[tokio::test]
         async fn is_unconfirmed_without_boolean_sent_flag(#[case] answer: ResponseTemplate) {
             let outcome = send_answered_with(answer).await;

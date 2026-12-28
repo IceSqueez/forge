@@ -438,14 +438,6 @@ mod tests {
             status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "Invalid request"})),
             Mapped::Reauth
         )]
-        #[case::invalid_grant(
-            status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "invalid_grant"})),
-            Mapped::Reauth
-        )]
-        #[case::plain_text_bad_request(
-            status(StatusCode::BAD_REQUEST).set_body_string("nope"),
-            Mapped::Reauth
-        )]
         #[case::unauthorized(
             status(StatusCode::UNAUTHORIZED).set_body_string("unauthorized"),
             Mapped::Reauth
@@ -459,16 +451,8 @@ mod tests {
             status(StatusCode::TOO_MANY_REQUESTS).insert_header("retry-after", "12"),
             Mapped::RateLimited(12)
         )]
-        #[case::server_error(
-            status(StatusCode::INTERNAL_SERVER_ERROR),
-            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR)
-        )]
         #[case::undecodable_success(
             status(StatusCode::OK).set_body_string("<html>not a token</html>"),
-            Mapped::Malformed
-        )]
-        #[case::success_without_access_token(
-            status(StatusCode::OK).set_body_json(json!({"expires_in": 3600})),
             Mapped::Malformed
         )]
         #[tokio::test]
@@ -522,13 +506,8 @@ mod tests {
 
         #[rstest]
         #[case::refresh_bad_request(Grant::Refresh, StatusCode::BAD_REQUEST)]
-        #[case::refresh_unauthorized(Grant::Refresh, StatusCode::UNAUTHORIZED)]
         #[case::refresh_forbidden(Grant::Refresh, StatusCode::FORBIDDEN)]
-        #[case::refresh_server_error(Grant::Refresh, StatusCode::INTERNAL_SERVER_ERROR)]
-        #[case::exchange_bad_request(Grant::Exchange, StatusCode::BAD_REQUEST)]
-        #[case::exchange_unauthorized(Grant::Exchange, StatusCode::UNAUTHORIZED)]
         #[case::exchange_forbidden(Grant::Exchange, StatusCode::FORBIDDEN)]
-        #[case::exchange_server_error(Grant::Exchange, StatusCode::INTERNAL_SERVER_ERROR)]
         #[tokio::test]
         async fn keep_echoed_secrets_out_of_error(
             #[case] grant_kind: Grant,

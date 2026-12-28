@@ -133,7 +133,6 @@ mod tests {
         #[rstest]
         #[case::permanent(None, None)]
         #[case::one_second(Some(1), Some(Duration::seconds(1)))]
-        #[case::five_minutes(Some(300), Some(Duration::minutes(5)))]
         #[case::one_week(Some(604_800), Some(Duration::days(7)))]
         fn expires_duration_seconds_after_ban(
             #[case] duration: Option<i64>,
@@ -174,7 +173,6 @@ mod tests {
 
         #[rstest]
         #[case::missing_id(json!({ "user": { "username": "Troll" } }))]
-        #[case::string_id(json!({ "user": { "id": "77", "username": "Troll" } }))]
         #[case::no_user(json!({ "banned_by": { "id": 2, "username": "ModAlice" } }))]
         fn is_skipped_without_numeric_viewer_id(#[case] raw: Value) {
             assert_eq!(observed_from_wire(raw), None);

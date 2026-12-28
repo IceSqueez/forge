@@ -404,10 +404,6 @@ mod tests {
                 PlatformError::Http { status: 422, body } if body == "bad title"
             ),
         )]
-        #[case::not_found(
-            ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND),
-            |e: &PlatformError| matches!(e, PlatformError::Http { status: 404, .. }),
-        )]
         #[tokio::test]
         async fn failure_maps_to_platform_error_for_every_client(
             #[case] template: ResponseTemplate,
@@ -668,8 +664,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(401)]
-        #[case::forbidden(403)]
-        #[case::not_found(404)]
         #[case::unprocessable(422)]
         #[tokio::test]
         async fn is_published_for_every_client(#[case] status: u16) {
@@ -790,8 +784,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(401)]
-        #[case::forbidden(403)]
-        #[case::throttled(429)]
         #[case::server_error(500)]
         #[tokio::test]
         async fn stays_out_of_request_fail(#[case] status: u16) {

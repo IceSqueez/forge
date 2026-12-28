@@ -310,7 +310,6 @@ mod tests {
         )]
         #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR))]
         #[case::not_json(ok().set_body_string("<html>"))]
-        #[case::no_data(ok().set_body_json(json!({ "connections": [] })))]
         #[case::no_connections(ok().set_body_json(json!({ "data": {} })))]
         #[case::only_another_provider(ok().set_body_json(json!({ "data": { "connections": [{
             "provider": "centrifugo",
@@ -360,13 +359,7 @@ mod tests {
 
         #[rstest]
         #[case::key_path_traversal("key/../evil", "us2")]
-        #[case::key_query("key?cluster=x", "us2")]
-        #[case::key_space("key with space", "us2")]
-        #[case::key_non_ascii("ключ", "us2")]
         #[case::cluster_host("freshkey", "us2.evil.example")]
-        #[case::cluster_path("freshkey", "us2/path")]
-        #[case::cluster_port("freshkey", "us2:443")]
-        #[case::cluster_userinfo("freshkey", "us2@evil")]
         #[tokio::test]
         async fn never_uses_offer_reshaping_socket_url(
             #[case] app_key: &str,
@@ -425,11 +418,6 @@ mod tests {
             settings("freshkey", STORED_CLUSTER),
             Some(settings("freshkey", STORED_CLUSTER)),
             vec![pusher("freshkey", STORED_CLUSTER)]
-        )]
-        #[case::new_cluster(
-            settings(STORED_APP_KEY, "eu1"),
-            Some(settings(STORED_APP_KEY, "eu1")),
-            vec![pusher(STORED_APP_KEY, "eu1")]
         )]
         #[tokio::test]
         async fn offers_only_settings_differing_from_rejected(

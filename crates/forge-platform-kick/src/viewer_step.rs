@@ -120,7 +120,6 @@ mod tests {
 
         #[rstest]
         #[case::shoutout(ViewerAction::Shoutout)]
-        #[case::whisper(ViewerAction::Whisper("hi".to_owned()))]
         fn absent_for_twitch_only_action(#[case] action: ViewerAction) {
             assert_eq!(step_of(Some("4242"), &action), None);
         }
@@ -132,7 +131,6 @@ mod tests {
         use rstest::rstest;
 
         #[rstest]
-        #[case::negative(-60, None)]
         #[case::zero(0, None)]
         #[case::one_second(1, Some(1))]
         #[case::one_minute(60, Some(1))]

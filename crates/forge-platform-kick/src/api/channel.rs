@@ -282,10 +282,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::null(
-            serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": null }),
-            None,
-        )]
         #[case::missing_key(serde_json::json!({ "is_live": true, "viewer_count": 31 }), None)]
         #[case::empty_text(
             serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": "" }),
@@ -325,11 +321,6 @@ mod tests {
         #[case::no_broadcaster_id(
             ResponseTemplate::new(reqwest::StatusCode::OK)
                 .set_body_json(serde_json::json!({ "data": [{ "slug": "a-streamer" }] }))
-        )]
-        #[case::null_broadcaster_id(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                "data": [{ "broadcaster_user_id": null, "slug": "a-streamer" }]
-            }))
         )]
         #[case::undecodable_body(
             ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json")

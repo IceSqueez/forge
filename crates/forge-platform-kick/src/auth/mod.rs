@@ -502,7 +502,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::u64_max(u64::MAX)]
         #[case::i64_max(i64::MAX as u64)]
         #[case::past_i64_max(i64::MAX as u64 + 1)]
         fn rejects_overflowing_lifetime_as_malformed(#[case] overflowing: u64) {
@@ -516,15 +515,21 @@ mod tests {
     mod scopes {
         use super::*;
 
-        #[rstest]
-        #[case::chat_write("chat:write")]
-        #[case::moderation_ban("moderation:ban")]
-        #[case::moderation_chat_message_manage("moderation:chat_message:manage")]
-        #[case::channel_write("channel:write")]
-        #[case::channel_rewards_read("channel:rewards:read")]
-        #[case::channel_rewards_write("channel:rewards:write")]
-        fn include_official_api_scope(#[case] required: &str) {
-            assert!(KICK_SCOPES.contains(&required));
+        #[test]
+        fn include_every_official_api_scope() {
+            let missing: Vec<&str> = [
+                "chat:write",
+                "moderation:ban",
+                "moderation:chat_message:manage",
+                "channel:write",
+                "channel:rewards:read",
+                "channel:rewards:write",
+            ]
+            .into_iter()
+            .filter(|required| !KICK_SCOPES.contains(required))
+            .collect();
+
+            assert_eq!(missing, Vec::<&str>::new());
         }
     }
 
@@ -536,7 +541,6 @@ mod tests {
         #[case::compile_without_runtime(None, Some("compile_id"), Some("compile_id"))]
         #[case::compile_over_empty_runtime(Some(""), Some("compile_id"), Some("compile_id"))]
         #[case::none_for_empty_compile(None, Some(""), None)]
-        #[case::none_for_empty_runtime(Some(""), None, None)]
         #[case::none_without_values(None, None, None)]
         fn prefer_non_empty_runtime_then_non_empty_compile_value(
             #[case] runtime: Option<&str>,

@@ -90,7 +90,6 @@ mod tests {
     use super::*;
     use forge_types::Variant;
 
-    use rstest::rstest;
     use serde_json::json;
 
     fn third_month_subscription() -> Event {
@@ -108,14 +107,21 @@ mod tests {
     mod arg_stack {
         use super::*;
 
-        #[rstest]
-        #[case::user_id("user_id", Variant::String("123".to_owned()))]
-        #[case::user_login("user_login", Variant::String("new_subscriber".to_owned()))]
-        #[case::sub_tier("sub_tier", Variant::String("tier1".to_owned()))]
-        #[case::sub_cumulative_months("sub_cumulative_months", Variant::Int(3))]
-        fn publishes_subscription_details(#[case] name: &str, #[case] value: Variant) {
+        #[test]
+        fn publishes_subscription_details() {
             let stack = SubDescriptor.build_arg_stack(&third_month_subscription());
-            assert_eq!(stack.get(name), Some(&value));
+            let names = ["user_id", "user_login", "sub_tier", "sub_cumulative_months"];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                [
+                    Variant::String("123".to_owned()),
+                    Variant::String("new_subscriber".to_owned()),
+                    Variant::String("tier1".to_owned()),
+                    Variant::Int(3),
+                ]
+                .map(Some)
+            );
         }
     }
 }

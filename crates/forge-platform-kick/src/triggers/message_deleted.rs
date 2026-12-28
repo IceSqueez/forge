@@ -92,17 +92,22 @@ mod tests {
     mod arg_stack {
         use super::*;
 
-        use rstest::rstest;
-
-        #[rstest]
-        #[case::user_id("user_id", "5")]
-        #[case::user_login("user_login", "the_mod")]
-        #[case::user_name("user_name", "the_mod")]
-        #[case::message_id("message_id", "msg-uuid-999")]
-        #[case::chat_message_id("chat.message_id", "msg-uuid-999")]
-        fn publishes_deleter_as_principal(#[case] name: &str, #[case] value: &str) {
+        #[test]
+        fn publishes_deleter_as_principal() {
             let stack = MessageDeletedDescriptor.build_arg_stack(&deletion_by_named_moderator());
-            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+            let names = [
+                "user_id",
+                "user_login",
+                "user_name",
+                "message_id",
+                "chat.message_id",
+            ];
+
+            assert_eq!(
+                names.map(|name| stack.get(name).cloned()),
+                ["5", "the_mod", "the_mod", "msg-uuid-999", "msg-uuid-999"]
+                    .map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
 
         #[test]

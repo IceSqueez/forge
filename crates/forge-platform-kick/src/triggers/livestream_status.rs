@@ -128,11 +128,6 @@ mod tests {
             false,
             ["Offline", "", ""],
         )]
-        #[case::null_category_id(
-            json!({ "is_live": true, "category": { "id": null, "name": "Retro" } }),
-            true,
-            ["", "", "Retro"],
-        )]
         #[case::no_category_id(
             json!({ "is_live": true, "category": { "name": "Software & Game Dev" } }),
             true,

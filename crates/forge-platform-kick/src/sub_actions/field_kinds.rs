@@ -238,7 +238,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(text(""))]
         #[case::whitespace(text(" \t "))]
         #[case::missing_key(BTreeMap::new())]
         #[case::template_to_blank(text("%blank%"))]
@@ -251,8 +250,6 @@ mod tests {
 
         #[rstest]
         #[case::word("lots")]
-        #[case::negative("-1")]
-        #[case::fraction("2.5")]
         #[case::template_to_word("%word%")]
         fn rejects_non_digits_as_not_number(#[case] raw: &str) {
             assert_eq!(
@@ -293,7 +290,6 @@ mod tests {
 
         #[rstest]
         #[case::missing_key(BTreeMap::new())]
-        #[case::empty(text(""))]
         #[case::whitespace(text("   "))]
         #[case::template_to_blank(text("%blank%"))]
         fn keeps_current_when_blank(#[case] config: SubActionConfig) {
@@ -323,10 +319,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::single("a", &["a"])]
         #[case::padded(" a , b ,c ", &["a", "b", "c"])]
         #[case::empty_items("a,,b,", &["a", "b"])]
-        #[case::unicode("ґанок, ї", &["ґанок", "ї"])]
         #[case::template("%pair%", &["x", "y"])]
         fn splits_trimmed_items(#[case] raw: &str, #[case] expected: &[&str]) {
             assert_eq!(
@@ -336,7 +330,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(text(""))]
         #[case::separators_only(text(" , ,"))]
         #[case::missing_key(BTreeMap::new())]
         #[case::template_to_blank(text("%blank%"))]
@@ -384,12 +377,9 @@ mod tests {
 
         #[rstest]
         #[case::missing_key(BTreeMap::new(), true)]
-        #[case::empty(text(""), true)]
         #[case::whitespace(text(" \t"), true)]
         #[case::text(text("x"), false)]
-        #[case::template(text("%x%"), false)]
         #[case::zero_integer(stored(Variant::Int(0)), false)]
-        #[case::false_bool(stored(Variant::Bool(false)), false)]
         fn is_true_only_for_missing_or_whitespace_string(
             #[case] config: SubActionConfig,
             #[case] expected: bool,

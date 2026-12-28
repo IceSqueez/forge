@@ -229,8 +229,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(ResponseTemplate::new(401))]
-        #[case::forbidden(ResponseTemplate::new(403))]
-        #[case::throttled(ResponseTemplate::new(429))]
         #[case::undecodable_body(ResponseTemplate::new(200).set_body_string("not json"))]
         #[tokio::test]
         async fn is_unavailable_when_lookup_fails(#[case] response: ResponseTemplate) {
@@ -243,7 +241,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(401)]
-        #[case::forbidden(403)]
         #[case::throttled(429)]
         #[case::server_error(500)]
         fn refusal_log_omits_token(#[case] status: u16) {

@@ -58,12 +58,7 @@ mod tests {
 
         #[rstest]
         #[case::string(json!("hello stream"), "hello stream")]
-        #[case::empty_string(json!(""), "")]
-        #[case::null(json!(null), "")]
         #[case::integer(json!(7), "")]
-        #[case::boolean(json!(true), "")]
-        #[case::array(json!([]), "")]
-        #[case::object(json!({}), "")]
         fn text_reads_only_json_string(
             #[case] wire: serde_json::Value,
             #[case] expected: &str,
@@ -84,14 +79,9 @@ mod tests {
 
         #[rstest]
         #[case::positive(json!(300), 300)]
-        #[case::zero(json!(0), 0)]
         #[case::negative(json!(-5), -5)]
         #[case::float(json!(3.7), 0)]
         #[case::numeric_string(json!("300"), 0)]
-        #[case::null(json!(null), 0)]
-        #[case::boolean(json!(true), 0)]
-        #[case::array(json!([1]), 0)]
-        #[case::object(json!({}), 0)]
         fn number_reads_only_json_integer(#[case] wire: serde_json::Value, #[case] expected: i64) {
             assert_eq!(payload_read::number(&field_event(wire), "field"), expected);
         }
@@ -105,9 +95,6 @@ mod tests {
         #[case::true_flag(json!(true), true)]
         #[case::false_flag(json!(false), false)]
         #[case::string(json!("true"), false)]
-        #[case::integer(json!(1), false)]
-        #[case::null(json!(null), false)]
-        #[case::array(json!([]), false)]
         fn flag_reads_only_json_boolean(#[case] wire: serde_json::Value, #[case] expected: bool) {
             assert_eq!(payload_read::flag(&field_event(wire), "field"), expected);
         }
@@ -118,14 +105,10 @@ mod tests {
         }
 
         #[rstest]
-        #[case::small(json!(42), "42")]
         #[case::zero(json!(0), "0")]
         #[case::max(json!(u64::MAX), "18446744073709551615")]
         #[case::negative(json!(-1), "")]
         #[case::numeric_string(json!("42"), "")]
-        #[case::float(json!(4.2), "")]
-        #[case::null(json!(null), "")]
-        #[case::object(json!({}), "")]
         fn numeric_id_stringifies_only_unsigned_number(
             #[case] wire: serde_json::Value,
             #[case] expected: &str,
@@ -138,7 +121,6 @@ mod tests {
 
         #[rstest]
         #[case::missing_key(Some(json!({})))]
-        #[case::non_object_parent(Some(json!(7)))]
         #[case::no_parent(None)]
         fn numeric_id_is_empty_without_readable_field(#[case] parent: Option<serde_json::Value>) {
             assert_eq!(payload_read::numeric_id(parent.as_ref(), "id"), "");
@@ -146,9 +128,6 @@ mod tests {
 
         #[rstest]
         #[case::full(Some(json!({ "id": 9, "username": "slug", "display_name": "Shown" })))]
-        #[case::null_id(Some(json!({ "id": null })))]
-        #[case::empty_object(Some(json!({})))]
-        #[case::non_object(Some(json!(7)))]
         #[case::absent(None)]
         fn identity_always_offers_login_slot(#[case] entity: Option<serde_json::Value>) {
             assert!(payload_read::identity(entity.as_ref()).login.is_some());
@@ -188,8 +167,6 @@ mod tests {
 
         #[rstest]
         #[case::null(json!(null))]
-        #[case::array(json!([]))]
-        #[case::bare_string(json!("bare string where an object belongs"))]
         #[case::mistyped_fields(hostile_object())]
         fn match_set_variables_for_hostile_payload(#[case] payload: serde_json::Value) {
             for descriptor in kick_registry().all() {

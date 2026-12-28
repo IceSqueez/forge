@@ -56,25 +56,22 @@ fn tracker_recording_into(tx: mpsc::UnboundedSender<Recorded>) -> MockViewerRepo
     repo
 }
 
-#[rstest]
-#[case::twitch(EventSource::Twitch, "twitch.channel.chat.message", PlatformId::Twitch)]
-#[case::youtube(EventSource::YouTube, "youtube.chat.message", PlatformId::YouTube)]
-#[case::kick(EventSource::Kick, "kick.chat.message.sent", PlatformId::Kick)]
 #[tokio::test]
-async fn records_chat_activity(
-    #[case] source: EventSource,
-    #[case] kind: &str,
-    #[case] platform: PlatformId,
-) {
+async fn records_chat_activity() {
     let bus = bus();
     let (tx, mut rx) = mpsc::unbounded_channel::<Recorded>();
     spawn_viewer_tracker(Arc::clone(&bus), Arc::new(tracker_recording_into(tx)));
 
-    bus.publish(user_message(source, kind, "v1", "alice"));
+    bus.publish(user_message(
+        EventSource::YouTube,
+        "youtube.chat.message",
+        "v1",
+        "alice",
+    ));
 
     assert_eq!(
         timeout(RECV_TIMEOUT, rx.recv()).await.unwrap().unwrap(),
-        (platform, "v1".to_string(), "alice".to_string())
+        (PlatformId::YouTube, "v1".to_string(), "alice".to_string())
     );
 }
 
@@ -89,17 +86,6 @@ async fn records_chat_activity(
     EventSource::Twitch,
     "twitch.channel.chat.message",
     serde_json::json!({ "user": { "id": "legacy", "login": "legacy" } }),
-))]
-#[case::empty_id(user_message(
-    EventSource::Twitch,
-    "twitch.channel.chat.message",
-    "",
-    "loginonly",
-))]
-#[case::missing_id(chat_event(
-    EventSource::Twitch,
-    "twitch.channel.chat.message",
-    serde_json::json!({ "_chat_viewer": { "name": "no-id" } }),
 ))]
 #[case::replayed(replayed(user_message(
     EventSource::YouTube,

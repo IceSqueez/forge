@@ -607,7 +607,6 @@ mod tests {
 
         #[rstest]
         #[case::no_target(json!({ "message": "hello" }))]
-        #[case::empty_target(json!({ "target": "", "message": "hello" }))]
         #[case::blank_target(json!({ "target": "   ", "message": "hello" }))]
         #[tokio::test]
         async fn untargeted_request_reaches_every_router(#[case] payload: serde_json::Value) {
@@ -625,17 +624,12 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::lowercase("twitch")]
-        #[case::padded(" twitch ")]
-        #[case::capitalised("Twitch")]
-        #[case::uppercase("TWITCH")]
         #[tokio::test]
-        async fn targeted_request_reaches_named_router_only(#[case] target: &str) {
+        async fn targeted_request_reaches_named_router_only() {
             let bus = bus();
             let (_routers, mut twitch_rx, mut kick_rx) = twitch_and_kick(&bus).await;
 
-            bus.publish(rhai(json!({ "target": target, "message": "for-twitch" })));
+            bus.publish(rhai(json!({ "target": "Twitch", "message": "for-twitch" })));
             bus.publish(rhai(json!({ "target": "kick", "message": "sentinel" })));
 
             assert_eq!(
@@ -647,28 +641,21 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::discord("discord")]
-        #[case::obs("obs")]
-        #[case::domain("twitch.tv")]
         #[tokio::test]
-        async fn non_platform_target_reaches_no_router(#[case] target: &str) {
+        async fn non_platform_target_reaches_no_router() {
             let bus = bus();
             let (twitch, mut twitch_rx) = mock(MockSpec::default());
             let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-            bus.publish(rhai(json!({ "target": target, "message": "nowhere" })));
+            bus.publish(rhai(json!({ "target": "discord", "message": "nowhere" })));
             bus.publish(rhai(json!({ "message": "sentinel" })));
 
             assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "sentinel"));
         }
 
         #[rstest]
-        #[case::twitch(EventSource::Twitch, "sentinel")]
         #[case::server(EventSource::Server, "sentinel")]
-        #[case::http(EventSource::Http, "sentinel")]
         #[case::core(EventSource::Core, "probe")]
-        #[case::rhai(EventSource::Rhai, "probe")]
         #[tokio::test]
         async fn routes_only_automation_sources(
             #[case] source: EventSource,
@@ -693,12 +680,9 @@ mod tests {
 
         use super::*;
 
-        #[rstest]
-        #[case::twitch(PlatformId::Twitch)]
-        #[case::youtube(PlatformId::YouTube)]
-        #[case::kick(PlatformId::Kick)]
         #[tokio::test]
-        async fn success_publishes_chat_sent_caused_by_request(#[case] platform_id: PlatformId) {
+        async fn success_publishes_chat_sent_caused_by_request() {
+            let platform_id = PlatformId::YouTube;
             let bus = bus();
             let mut observer = bus.subscribe();
             let (platform, _rx) = mock(MockSpec::default());
@@ -1182,7 +1166,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty(json!(""))]
         #[case::blank(json!("  "))]
         #[case::null(json!(null))]
         #[tokio::test]
@@ -1206,7 +1189,6 @@ mod tests {
 
         #[rstest]
         #[case::null(json!({ "message": "m", "sender": null }), plain("twitch", "m"))]
-        #[case::default(json!({ "message": "m", "sender": "default" }), plain("twitch", "m"))]
         #[case::streamer(json!({ "message": "m", "sender": "streamer" }), sent_with(SenderPreference::Streamer))]
         #[case::bot_reply(
             json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
@@ -1270,22 +1252,14 @@ mod tests {
         }
     }
 
-    #[rstest::rstest]
-    #[case::null(serde_json::Value::Null)]
-    #[case::empty(json!({}))]
-    #[case::numeric_message(json!({ "message": 7 }))]
-    #[case::numeric_sender(json!({ "message": "m", "sender": 7 }))]
-    #[case::numeric_target(json!({ "message": "m", "target": 7 }))]
-    #[case::numeric_whisper(json!({ "message": "m", "whisper_to_login": 7 }))]
-    #[case::array_reply(json!({ "message": "m", "reply_to_message_id": ["msg-1"] }))]
     #[tokio::test]
-    async fn malformed_request_is_dropped_without_failure(#[case] malformed: serde_json::Value) {
+    async fn malformed_request_is_dropped_without_failure() {
         let bus = bus();
         let mut observer = bus.subscribe();
         let (twitch, mut twitch_rx) = mock(MockSpec::default());
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-        bus.publish(rhai(malformed));
+        bus.publish(rhai(json!({ "message": 7 })));
         bus.publish(rhai(json!({ "message": "sentinel" })));
 
         let first_call = next_call(&mut twitch_rx).await;

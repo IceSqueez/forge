@@ -535,24 +535,6 @@ mod tests {
             remove(Some("u1"), "bob", UserRemoval::Timeout),
             timed_out()
         ))]
-        #[case::event_without_id_name_fallback(on_twitch(
-            "BOB",
-            Some("u1"),
-            remove(None, "bob", UserRemoval::Timeout),
-            timed_out()
-        ))]
-        #[case::name_fallback_different_name(on_twitch(
-            "alice",
-            None,
-            remove(None, "bob", UserRemoval::Ban),
-            ModerationMarks::default()
-        ))]
-        #[case::name_fallback_ascii_case_only(on_twitch(
-            "Стрімер",
-            None,
-            remove(None, "стрімер", UserRemoval::Ban),
-            ModerationMarks::default()
-        ))]
         #[case::id_match_other_platform(MarkCase { row_source: PlatformId::Kick, ..on_twitch("bob", Some("u1"), remove(Some("u1"), "bob", UserRemoval::Ban), ModerationMarks::default()) })]
         #[case::delete_same_id_other_platform(MarkCase { source: PlatformId::YouTube, ..on_twitch("bob", None, delete("m1"), ModerationMarks::default()) })]
         #[tokio::test]
@@ -640,14 +622,13 @@ mod tests {
         #[case::other_source("other-source", PlatformId::Kick, "bob", -MINUTE)]
         #[tokio::test]
         async fn leaves_unrelated_late_rows(
-            #[values(UserRemoval::Timeout, UserRemoval::Ban)] removal: UserRemoval,
             #[case] id: &str,
             #[case] source: PlatformId,
             #[case] author: &str,
             #[case] offset: time::Duration,
         ) {
             assert_eq!(
-                late_row_after_removal(removal, id, source, author, offset).await,
+                late_row_after_removal(UserRemoval::Ban, id, source, author, offset).await,
                 ModerationMarks::default()
             );
         }

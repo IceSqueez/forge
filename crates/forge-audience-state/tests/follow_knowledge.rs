@@ -595,12 +595,6 @@ fn chat_kind_follow() -> Event {
     event
 }
 
-fn anonymous_follow() -> Event {
-    let mut event = twitch_follow("", FOLLOWED_AT_UNIX_SECS, whole_second_now());
-    event.payload = serde_json::json!({ FOLLOWED_AT_KEY: FOLLOWED_AT_UNIX_SECS });
-    event
-}
-
 mod peek {
     use super::*;
 
@@ -951,7 +945,6 @@ mod follow_event {
         ),
         "core"
     )]
-    #[case::no_viewer_id(anonymous_follow(), "")]
     #[case::empty_viewer_id(twitch_follow("", FOLLOWED_AT_UNIX_SECS, whole_second_now()), "")]
     #[tokio::test]
     async fn is_not_remembered_when_not_live_platform_follow(

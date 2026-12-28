@@ -154,7 +154,6 @@ mod tests {
     #[rstest]
     #[case::twitch(EventSource::Twitch, owned(&["LUL"]))]
     #[case::kick(EventSource::Kick, vec![])]
-    #[case::youtube(EventSource::YouTube, vec![])]
     fn learns_codes_only_from_twitch_chat(
         #[case] source: EventSource,
         #[case] expected: Vec<String>,

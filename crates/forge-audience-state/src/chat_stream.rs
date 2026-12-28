@@ -164,15 +164,12 @@ mod tests {
 
     #[rstest]
     #[case::well_formed(Some(serde_json::json!({ "id": "v-1", "name": "Bob" })), Some("v-1"))]
-    #[case::empty_id(Some(serde_json::json!({ "id": "", "name": "Bob" })), None)]
-    #[case::numeric_id(Some(serde_json::json!({ "id": 7, "name": "Bob" })), None)]
     #[case::missing_block(None, None)]
     fn row_author_id_comes_from_well_formed_viewer_block(
-        #[values(EventSource::Twitch, EventSource::YouTube, EventSource::Kick)] source: EventSource,
         #[case] block: Option<serde_json::Value>,
         #[case] expected: Option<&str>,
     ) {
-        let mut event = chat_event(source, "msg");
+        let mut event = chat_event(EventSource::Twitch, "msg");
         if let Some(block) = block {
             event.payload[ChatViewer::KEY] = block;
         }

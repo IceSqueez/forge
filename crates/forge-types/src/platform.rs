@@ -135,6 +135,25 @@ mod tests {
         fn from_canonical_rejects_inexact_id(#[case] raw: &str) {
             assert_eq!(PlatformId::from_canonical(raw), None);
         }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch, true)]
+        #[case::youtube(PlatformId::YouTube, false)]
+        #[case::kick(PlatformId::Kick, false)]
+        fn supports_whispers_on_twitch_only(#[case] platform: PlatformId, #[case] expected: bool) {
+            assert_eq!(platform.supports_whispers(), expected);
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch, true)]
+        #[case::youtube(PlatformId::YouTube, false)]
+        #[case::kick(PlatformId::Kick, true)]
+        fn issues_unique_logins_everywhere_but_youtube(
+            #[case] platform: PlatformId,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(platform.issues_unique_logins(), expected);
+        }
     }
 
     mod resolve_chat_target {

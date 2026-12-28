@@ -143,6 +143,16 @@ mod finite_float {
     fn deserialize_rejects_non_number(#[case] raw: Value) {
         assert!(serde_json::from_value::<FiniteFloat>(raw).is_err());
     }
+
+    #[test]
+    fn deserialize_keeps_finite_value() {
+        assert_eq!(
+            serde_json::from_value::<FiniteFloat>(json!(2.5))
+                .unwrap()
+                .get(),
+            2.5
+        );
+    }
 }
 
 mod message_arg {

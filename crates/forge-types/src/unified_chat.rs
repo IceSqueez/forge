@@ -885,10 +885,11 @@ mod tests {
             #[case] action: ChatModerationAction,
             #[case] tag: &str,
         ) {
-            let payload = ChatModerationPayload {
+            let mut envelope = serde_json::json!({});
+            ChatModerationPayload {
                 action: action.clone(),
-            };
-            let envelope = serde_json::json!({ ChatModerationPayload::KEY: payload });
+            }
+            .attach(&mut envelope);
             let stored = &envelope[ChatModerationPayload::KEY];
 
             let back: ChatModerationPayload = serde_json::from_value(stored.clone()).unwrap();

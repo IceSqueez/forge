@@ -82,4 +82,20 @@ mod tests {
             assert_eq!(availability.any_chat_platform_enabled(), expected);
         }
     }
+
+    mod any_whisper_platform_enabled {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_disabled(&[], true)]
+        #[case::only_twitch_left(&["youtube", "kick"], true)]
+        #[case::twitch_disabled(&["twitch"], false)]
+        fn follows_whisper_capable_platform_only(
+            #[case] disabled: &[&'static str],
+            #[case] expected: bool,
+        ) {
+            let availability = Disabled(disabled.iter().copied().collect());
+            assert_eq!(availability.any_whisper_platform_enabled(), expected);
+        }
+    }
 }

@@ -46,3 +46,20 @@ impl TriggerInstance {
 fn default_cooldown_global() -> bool {
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_instance_without_cooldown_scope_reads_as_global() {
+        let instance =
+            TriggerInstance::new_user_defined("core.timer", "tick", TriggerConfig::new());
+        let mut stored = serde_json::to_value(&instance).unwrap();
+        stored.as_object_mut().unwrap().remove("cooldown_global");
+
+        let back: TriggerInstance = serde_json::from_value(stored).unwrap();
+
+        assert!(back.cooldown_global);
+    }
+}

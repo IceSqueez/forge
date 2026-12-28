@@ -347,9 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn formatted_shows_amount_in_own_currency() {
+    fn displays_amount_in_own_currency() {
         assert_eq!(
-            MoneyAmount::from_micros(12_500_000, uah()).formatted(),
+            MoneyAmount::from_micros(12_500_000, uah()).to_string(),
             "\u{20b4}12.50"
         );
     }

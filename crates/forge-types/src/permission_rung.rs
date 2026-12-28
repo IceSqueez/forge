@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[rstest]
-    fn persisted_name_parses_back_to_rung(
+    fn displayed_name_parses_back_to_rung(
         #[values(
             PermissionRung::Everyone,
             PermissionRung::Subscriber,
@@ -213,7 +213,7 @@ mod tests {
         )]
         rung: PermissionRung,
     ) {
-        assert_eq!(rung.as_str().parse::<PermissionRung>(), Ok(rung));
+        assert_eq!(rung.to_string().parse::<PermissionRung>(), Ok(rung));
     }
 
     #[rstest]

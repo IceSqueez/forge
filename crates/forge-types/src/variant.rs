@@ -441,6 +441,14 @@ mod tests {
         value
     }
 
+    fn nested_objects(depth: u8) -> serde_json::Value {
+        let mut value = json!("leaf");
+        for _ in 0..depth {
+            value = json!({ "k": value });
+        }
+        value
+    }
+
     fn nested_variant_arrays(depth: u8) -> Variant {
         let mut value = Variant::Int(1);
         for _ in 0..depth {
@@ -542,6 +550,7 @@ mod tests {
         #[case::tagged_array_length(tagged_array(MAX_COLLECTION_LEN + 1))]
         #[case::tagged_object_keys(tagged_object(MAX_COLLECTION_LEN + 1))]
         #[case::tagged_depth(nested_tagged_arrays(MAX_DEPTH + 1))]
+        #[case::object_depth(nested_objects(MAX_DEPTH + 1))]
         fn from_json_rejects_value_one_past_limit(#[case] value: serde_json::Value) {
             assert!(is_conversion_error(Variant::from_json(value)));
         }
@@ -559,6 +568,23 @@ mod tests {
                 ("value", Variant::Int(7)),
             ]);
             assert_eq!(Variant::from_json(value.to_json()).unwrap(), value);
+        }
+
+        #[rstest]
+        #[case::value_key_alone(json!({ "value": 1 }), object(&[("value", Variant::Int(1))]))]
+        #[case::type_and_value_beside_third_key(
+            json!({ "type": "int", "value": 1, "extra": 2 }),
+            object(&[
+                ("extra", Variant::Int(2)),
+                ("type", Variant::String("int".to_owned())),
+                ("value", Variant::Int(1)),
+            ])
+        )]
+        fn from_json_reads_object_short_of_exact_tagged_pair_as_plain_object(
+            #[case] wire: serde_json::Value,
+            #[case] expected: Variant,
+        ) {
+            assert_eq!(Variant::from_json(wire), Ok(expected));
         }
 
         #[rstest]
@@ -675,6 +701,22 @@ mod tests {
     mod variant_kind {
         use super::*;
 
+        #[test]
+        fn every_kind_has_its_own_label() {
+            let labels: std::collections::HashSet<_> =
+                VariantKind::ALL.iter().map(|kind| kind.label()).collect();
+            assert_eq!(labels.len(), VariantKind::ALL.len());
+        }
+
+        #[test]
+        fn every_kind_has_its_own_display_name() {
+            let names: std::collections::HashSet<_> = VariantKind::ALL
+                .iter()
+                .map(|kind| kind.display_name())
+                .collect();
+            assert_eq!(names.len(), VariantKind::ALL.len());
+        }
+
         #[rstest]
         fn display_parses_back_through_from_str_as_serde_name(
             #[values(
@@ -767,6 +809,54 @@ mod tests {
         }
     }
 
+    mod typed_accessors {
+        use super::*;
+
+        type Answers<'a> = (
+            Option<i64>,
+            Option<f64>,
+            Option<bool>,
+            Option<&'a str>,
+            Option<&'a time::OffsetDateTime>,
+            bool,
+            bool,
+        );
+
+        fn answers(value: &Variant) -> Answers<'_> {
+            (
+                value.as_int(),
+                value.as_float(),
+                value.as_bool(),
+                value.as_str(),
+                value.as_datetime(),
+                value.is_string(),
+                value.is_object(),
+            )
+        }
+
+        const EPOCH: time::OffsetDateTime = time::OffsetDateTime::UNIX_EPOCH;
+
+        #[rstest]
+        #[case::int(Variant::Int(42), (Some(42), None, None, None, None, false, false))]
+        #[case::float(
+            Variant::float(2.5).unwrap(),
+            (None, Some(2.5), None, None, None, false, false)
+        )]
+        #[case::bool(Variant::Bool(false), (None, None, Some(false), None, None, false, false))]
+        #[case::string(
+            Variant::String("hi".to_owned()),
+            (None, None, None, Some("hi"), None, true, false)
+        )]
+        #[case::datetime(
+            Variant::Datetime(EPOCH),
+            (None, None, None, None, Some(&EPOCH), false, false)
+        )]
+        #[case::object(object(&[]), (None, None, None, None, None, false, true))]
+        fn answer_for_own_kind_only(#[case] value: Variant, #[case] expected: Answers<'static>) {
+            assert_eq!(answers(&value), expected);
+        }
+    }
+
     mod variant_preview {
         use super::*;
 
@@ -775,6 +865,14 @@ mod tests {
             assert_eq!(
                 variant_preview(&Variant::Array(vec![Variant::Int(1), Variant::Int(2)])),
                 "int[2]"
+            );
+        }
+
+        #[test]
+        fn shows_multiline_string_unquoted() {
+            assert_eq!(
+                variant_preview(&Variant::String("first\nsecond".to_string())),
+                "first\nsecond"
             );
         }
 

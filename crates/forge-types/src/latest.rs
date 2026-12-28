@@ -156,7 +156,7 @@ mod tests {
             let value = LatestValue::new("donatello", at, fields);
 
             assert_eq!(
-                value.fields.get(latest_fields::PLATFORM),
+                value.fields().get(latest_fields::PLATFORM),
                 Some(&Variant::String("donatello".to_owned()))
             );
         }

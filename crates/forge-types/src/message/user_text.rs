@@ -43,6 +43,28 @@ mod tests {
     use super::*;
     use crate::message::arg::MessageArg;
 
+    mod code_or_text {
+        use super::*;
+
+        #[test]
+        fn names_code_of_coded_text() {
+            let code = MessageCode::from_static("test", "greeting");
+            let coded = UserText::from(
+                MessageRef::new(code.clone()).with_arg("name", VerbatimText::new("Ada")),
+            );
+
+            assert_eq!(coded.code_or_text(), code.to_string());
+        }
+
+        #[test]
+        fn returns_verbatim_text_unchanged() {
+            assert_eq!(
+                UserText::from(VerbatimText::new("raw text")).code_or_text(),
+                "raw text"
+            );
+        }
+    }
+
     mod message_arg_from {
         use super::*;
 

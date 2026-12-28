@@ -331,6 +331,14 @@ mod tests {
         }
 
         #[test]
+        fn top_level_position_is_written_as_its_index() {
+            assert_eq!(
+                serde_json::to_string(&StepPosition::TopLevel(3)).unwrap(),
+                "3"
+            );
+        }
+
+        #[test]
         fn nested_position_is_written_as_null() {
             assert_eq!(
                 serde_json::to_string(&StepPosition::Nested).unwrap(),
@@ -530,6 +538,42 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_holds_every_set_value() {
+        let stack = stack_with(&[("x", Variant::Int(1)), ("y", text("two"))]);
+        assert_eq!(
+            stack.snapshot(),
+            BTreeMap::from([
+                ("x".to_string(), Variant::Int(1)),
+                ("y".to_string(), text("two")),
+            ])
+        );
+    }
+
+    #[rstest]
+    #[case::trigger(
+        ExecutionMetadata::Trigger { event_id: EventId::new(), trigger_kind: None },
+        false
+    )]
+    #[case::quick_action(
+        ExecutionMetadata::QuickAction { builtin_id: "obs".to_string(), label: "x".to_string() },
+        false
+    )]
+    #[case::rehearsal(
+        ExecutionMetadata::Rehearsal {
+            event_id: EventId::new(),
+            trigger_kind: None,
+            rehearsal: RehearsalKind::Replay,
+        },
+        true
+    )]
+    fn is_rehearsal_only_for_rehearsal_metadata(
+        #[case] metadata: ExecutionMetadata,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(metadata.is_rehearsal(), expected);
+    }
+
+    #[test]
     fn chained_sets_keep_every_earlier_key() {
         let stack = ArgStack::new()
             .set("x".to_string(), Variant::Int(1))
@@ -635,6 +679,20 @@ mod tests {
         #[case::duration("duration_ms: 5")]
         fn debug_keeps_non_sensitive_field(#[case] verbatim: &str) {
             assert!(format!("{:?}", carrying_interpolated_text()).contains(verbatim));
+        }
+
+        #[rstest]
+        #[case::top_level(StepPosition::TopLevel(0), false)]
+        #[case::nested(StepPosition::Nested, true)]
+        fn is_nested_only_for_nested_position(
+            #[case] position: StepPosition,
+            #[case] expected: bool,
+        ) {
+            let telemetry = SubActionTelemetry {
+                position,
+                ..carrying_interpolated_text()
+            };
+            assert_eq!(telemetry.is_nested(), expected);
         }
 
         #[rstest]

@@ -44,6 +44,29 @@ mod tests {
         assert_eq!(queue.concurrency.get(), concurrency);
     }
 
+    fn queue(id: QueueId, concurrency: u32) -> Queue {
+        Queue {
+            id,
+            name: "q".to_owned(),
+            description: String::new(),
+            concurrency: NonZeroU32::new(concurrency).unwrap(),
+        }
+    }
+
+    #[rstest]
+    #[case::single_slot(1, true)]
+    #[case::two_slots(2, false)]
+    fn is_serial_only_with_single_slot(#[case] concurrency: u32, #[case] expected: bool) {
+        assert_eq!(queue(QueueId::new(), concurrency).is_serial(), expected);
+    }
+
+    #[rstest]
+    #[case::default_id(DEFAULT_QUEUE_ID, true)]
+    #[case::fresh_id(QueueId::new(), false)]
+    fn is_default_only_for_default_queue_id(#[case] id: QueueId, #[case] expected: bool) {
+        assert_eq!(queue(id, 1).is_default(), expected);
+    }
+
     #[test]
     fn stored_queue_with_no_slots_is_refused() {
         let error = serde_json::from_value::<Queue>(queue_json(0.into())).unwrap_err();

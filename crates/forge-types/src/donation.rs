@@ -153,6 +153,55 @@ mod tests {
         }
     }
 
+    #[rstest::rstest]
+    #[case::named(Donor::Named("Alice".to_owned()), Some("Alice"))]
+    #[case::anonymous(Donor::Anonymous, None)]
+    #[case::hidden(Donor::Hidden, None)]
+    fn shown_name_reveals_name_of_named_donor_only(
+        #[case] donor: Donor,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(donor.shown_name(), expected);
+    }
+
+    #[rstest::rstest]
+    fn visibility_name_matches_its_serde_name(
+        #[values(
+            DonorVisibility::Named,
+            DonorVisibility::Anonymous,
+            DonorVisibility::Hidden
+        )]
+        visibility: DonorVisibility,
+    ) {
+        assert_eq!(
+            serde_json::to_value(visibility).unwrap(),
+            serde_json::json!(visibility.as_str())
+        );
+    }
+
+    mod donation_origin {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::live(DonationOrigin::Live, true)]
+        #[case::history(DonationOrigin::History, false)]
+        #[case::test_donation(DonationOrigin::Test, true)]
+        fn announces_every_origin_but_history(
+            #[case] origin: DonationOrigin,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(origin.announces(), expected);
+        }
+
+        #[rstest::rstest]
+        #[case::live(DonationOrigin::Live, false)]
+        #[case::history(DonationOrigin::History, false)]
+        #[case::test_donation(DonationOrigin::Test, true)]
+        fn is_test_only_for_test_origin(#[case] origin: DonationOrigin, #[case] expected: bool) {
+            assert_eq!(origin.is_test(), expected);
+        }
+    }
+
     #[test]
     fn debug_of_donation_never_prints_donor_name_or_message() {
         let rendered = format!("{:?}", donation(Donor::Named(DONOR_NAME.to_owned())));

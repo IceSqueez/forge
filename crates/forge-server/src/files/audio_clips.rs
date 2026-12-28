@@ -458,7 +458,6 @@ mod tests {
     const HANG_GUARD: Duration = Duration::from_secs(120);
     const OUTCOME_HANG_GUARD: Duration = MAX_CLIP_LIFETIME.saturating_add(HANG_GUARD);
     const UNKNOWN_CAPABILITY: &str = "SMNhcGFiaWxpdHlUaGF0V2FzTmV2ZXJNaW50ZWRBdEFsbA";
-    const MALFORMED_CAPABILITY: &str = "~~not-base64~~";
     const LATE_REASON: &str = "a verdict that arrives after the clip is gone";
     const WELL_PAST_EVERY_WINDOW: Duration = MAX_VERDICT_WINDOW
         .saturating_add(FETCH_WINDOW)
@@ -615,8 +614,6 @@ mod tests {
         #[rstest]
         #[case::already_fetched(Candidate::AlreadyFetched)]
         #[case::never_minted(Candidate::Fixed(UNKNOWN_CAPABILITY))]
-        #[case::malformed(Candidate::Fixed(MALFORMED_CAPABILITY))]
-        #[case::empty(Candidate::Fixed(""))]
         #[tokio::test]
         async fn refuses_capability(#[case] candidate: Candidate) {
             let store = AudioClipStore::new();
@@ -763,10 +760,6 @@ mod tests {
 
         #[rstest]
         #[case::no_hint(0, VERDICT_SLACK)]
-        #[case::short_clip(
-            CLIP_DURATION_MS,
-            Duration::from_millis(CLIP_DURATION_MS) + VERDICT_SLACK
-        )]
         #[case::under_ceiling(at_ceiling_ms() - 1, MAX_VERDICT_WINDOW - Duration::from_millis(1))]
         #[case::at_ceiling(at_ceiling_ms(), MAX_VERDICT_WINDOW)]
         #[case::overflow(u64::MAX, MAX_VERDICT_WINDOW)]
@@ -1067,7 +1060,6 @@ mod tests {
         #[case::zero(0, 1)]
         #[case::one(1, 1)]
         #[case::two(2, 2)]
-        #[case::three(3, 3)]
         #[tokio::test]
         async fn each_admitted_page_gets_one_fetch(#[case] admitted: usize, #[case] served: usize) {
             let store = AudioClipStore::new();

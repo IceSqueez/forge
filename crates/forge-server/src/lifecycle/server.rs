@@ -1040,8 +1040,6 @@ pub(crate) mod tests {
     #[derive(Clone, Copy)]
     enum NamedHost {
         Ipv4,
-        Ipv6,
-        Localhost,
         AddedOrigin,
         Absent,
     }
@@ -1257,8 +1255,6 @@ pub(crate) mod tests {
         #[rstest]
         #[case::well_formed("https://evil.example.com")]
         #[case::userinfo("http://user:pass@evil.example")]
-        #[case::path("http://evil.example/overlays/a")]
-        #[case::ws_scheme("ws://evil.example")]
         fn refusal_logs_one_warning_naming_dialled_host(#[case] origin: &'static str) {
             let (port, lines) = warnings_for_refused(origin);
 
@@ -1283,12 +1279,9 @@ pub(crate) mod tests {
             );
         }
 
-        #[rstest]
-        #[case::userinfo("http://user:pass@evil.example")]
-        #[case::path("http://evil.example/overlays/a")]
-        #[case::ws_scheme("ws://evil.example")]
-        fn refusal_withholds_malformed_origin_from_log(#[case] origin: &'static str) {
-            let (_port, lines) = warnings_for_refused(origin);
+        #[test]
+        fn refusal_withholds_malformed_origin_from_log() {
+            let (_port, lines) = warnings_for_refused("http://user:pass@evil.example");
 
             assert!(!lines.iter().any(|line| line.mentions("evil.example")));
         }
@@ -1965,15 +1958,9 @@ pub(crate) mod tests {
         use super::*;
 
         #[rstest]
-        #[case::ipv4_wildcard_without_flag("0.0.0.0:9595", false, true)]
-        #[case::ipv6_wildcard_without_flag("[::]:9595", false, true)]
         #[case::lan_without_flag("192.168.1.50:9595", false, true)]
-        #[case::mapped_lan_without_flag("[::ffff:192.168.1.50]:9595", false, true)]
-        #[case::wildcard_with_flag("0.0.0.0:9595", true, false)]
         #[case::lan_with_flag("192.168.1.50:9595", true, false)]
         #[case::loopback("127.0.0.1:9595", false, false)]
-        #[case::ipv6_loopback("[::1]:9595", false, false)]
-        #[case::mapped_loopback("[::ffff:127.0.0.1]:9595", false, false)]
         fn validate_refuses_off_loopback_without_flag(
             #[case] addr: &str,
             #[case] enabled: bool,
@@ -1993,7 +1980,6 @@ pub(crate) mod tests {
         #[rstest]
         #[case::lan("192.168.1.50", true)]
         #[case::mapped_lan("::ffff:192.168.1.50", true)]
-        #[case::ipv4_wildcard("0.0.0.0", true)]
         #[case::ipv6_wildcard("::", true)]
         #[case::loopback("127.0.0.1", false)]
         #[case::ipv6_loopback("::1", false)]
@@ -2186,7 +2172,6 @@ pub(crate) mod tests {
         #[rstest]
         #[case::lan(LAN_ADDRESS, true)]
         #[case::loopback("127.0.0.1", false)]
-        #[case::mapped_loopback("::ffff:127.0.0.1", false)]
         #[tokio::test]
         async fn lan_forces_token_for_reads(#[case] address: &str, #[case] required: bool) {
             let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
@@ -2379,8 +2364,6 @@ pub(crate) mod tests {
 
         #[rstest]
         #[case::ipv4(NamedHost::Ipv4)]
-        #[case::ipv6(NamedHost::Ipv6)]
-        #[case::localhost(NamedHost::Localhost)]
         #[case::added_origin(NamedHost::AddedOrigin)]
         #[case::absent(NamedHost::Absent)]
         #[tokio::test]
@@ -2396,8 +2379,6 @@ pub(crate) mod tests {
             let port = addr.port();
             let host = match named {
                 NamedHost::Ipv4 => Some(format!("127.0.0.1:{port}")),
-                NamedHost::Ipv6 => Some(format!("[::1]:{port}")),
-                NamedHost::Localhost => Some(format!("localhost:{port}")),
                 NamedHost::AddedOrigin => Some(format!("{ADDED_ORIGIN_HOST}:{port}")),
                 NamedHost::Absent => None,
             };

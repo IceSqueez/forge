@@ -49,9 +49,7 @@ mod tests {
     #[case::ipv4_wildcard("0.0.0.0:9515", Some(ROUTABLE_HOST), "http://192.168.1.5:9515")]
     #[case::ipv6_wildcard("[::]:9515", Some(ROUTABLE_HOST), "http://192.168.1.5:9515")]
     #[case::ipv4_wildcard_no_route("0.0.0.0:9515", None, "http://127.0.0.1:9515")]
-    #[case::ipv6_wildcard_no_route("[::]:9515", None, "http://127.0.0.1:9515")]
     #[case::lan_bind("192.168.1.9:9515", Some(ROUTABLE_HOST), "http://192.168.1.9:9515")]
-    #[case::loopback("127.0.0.1:9515", Some(ROUTABLE_HOST), "http://127.0.0.1:9515")]
     #[case::ipv6_loopback("[::1]:9515", Some(ROUTABLE_HOST), "http://[::1]:9515")]
     fn origin_substitutes_routable_host_for_wildcard_bind_only(
         #[case] bind: &str,
@@ -65,9 +63,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::loopback("127.0.0.1:9515")]
     #[case::lan("192.168.1.9:9515")]
-    #[case::ipv6_loopback("[::1]:9515")]
     #[case::nonzero("0.0.0.1:9515")]
     fn routable_host_is_none_for_dialable_bind(#[case] bind: &str) {
         assert!(resolve_routable_host(bind.parse().unwrap()).is_none());

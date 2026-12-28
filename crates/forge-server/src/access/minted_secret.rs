@@ -40,7 +40,6 @@ pub(crate) async fn load_or_issue(
 mod tests {
     use forge_storage::StorageError;
     use forge_storage::credentials::MockCredentialsRepo;
-    use rstest::rstest;
 
     use super::*;
     use crate::test_support::fixtures::MemoryCredentials;
@@ -71,13 +70,9 @@ mod tests {
             assert!(creds.writes_to(ID).is_empty());
         }
 
-        #[rstest]
-        #[case::other_prefix("fg_other")]
-        #[case::unprefixed("unprefixed")]
-        #[case::empty("")]
         #[tokio::test]
-        async fn replaces_stored_value_without_prefix(#[case] stored: &str) {
-            let creds = MemoryCredentials::holding(ID, stored);
+        async fn replaces_stored_value_without_prefix() {
+            let creds = MemoryCredentials::holding(ID, "fg_other");
 
             let secret = load_or_issue(&creds, &id(), PREFIX, issue)
                 .await

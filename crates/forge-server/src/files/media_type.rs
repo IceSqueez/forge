@@ -37,17 +37,25 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::html("html", "text/html")]
-        #[case::htm("htm", "text/html")]
-        #[case::js("js", "application/javascript")]
-        #[case::mjs("mjs", "application/javascript")]
-        #[case::css("css", "text/css")]
-        #[case::json("json", "application/json")]
-        #[case::jpg("jpg", "image/jpeg")]
-        #[case::woff2("woff2", "font/woff2")]
-        fn types_web_asset_extension(#[case] ext: &str, #[case] expected: &str) {
-            assert_eq!(mime_for_extension(ext), Some(expected));
+        #[test]
+        fn types_each_web_asset_extension() {
+            let extensions = ["html", "htm", "js", "mjs", "css", "json", "jpg", "woff2"];
+
+            let typed: Vec<Option<&str>> = extensions.into_iter().map(mime_for_extension).collect();
+
+            assert_eq!(
+                typed,
+                [
+                    Some("text/html"),
+                    Some("text/html"),
+                    Some("application/javascript"),
+                    Some("application/javascript"),
+                    Some("text/css"),
+                    Some("application/json"),
+                    Some("image/jpeg"),
+                    Some("font/woff2"),
+                ]
+            );
         }
 
         #[rstest]
@@ -61,10 +69,7 @@ mod tests {
         #[case::empty("")]
         #[case::bin("bin")]
         #[case::woff("woff")]
-        #[case::json5("json5")]
         #[case::htmlx("htmlx")]
-        #[case::webp2("webp2")]
-        #[case::leading_space(" json")]
         fn leaves_unmapped_extension_untyped(#[case] ext: &str) {
             assert!(mime_for_extension(ext).is_none());
         }

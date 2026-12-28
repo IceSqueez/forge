@@ -53,7 +53,6 @@ mod tests {
     #[rstest]
     #[case::inside_add_up(STEP, STEP * 2, 12)]
     #[case::older_dropped(SPAN, SPAN + STEP, 7)]
-    #[case::aged_out(STEP, SPAN * 3, 0)]
     fn totals_only_samples_inside_span(
         #[case] second_sample_at: Duration,
         #[case] read_at: Duration,

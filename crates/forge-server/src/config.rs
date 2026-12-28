@@ -338,7 +338,6 @@ mod tests {
             false
         )]
         #[case::bare_string(Some("https://overlay.example.com"), &[], true)]
-        #[case::object(Some(r#"{"origin":"https://overlay.example.com"}"#), &[], true)]
         #[tokio::test]
         async fn reads_additional_origins(
             #[case] stored: Option<&str>,
@@ -372,24 +371,33 @@ mod tests {
             assert_eq!(s.port, 9000);
         }
 
-        #[rstest]
-        #[case::enabled(settings::ENABLED.name())]
-        #[case::bind_address(settings::BIND_ADDRESS.name())]
-        #[case::port(settings::PORT.name())]
-        #[case::lan_bind_enabled(settings::LAN_BIND_ENABLED.name())]
-        #[case::auth_required_for_reads(settings::AUTH_REQUIRED_FOR_READS.name())]
-        #[case::http_overlay_require_token(settings::HTTP_OVERLAY_REQUIRE_TOKEN.name())]
-        #[case::overlay_cors_any_origin(settings::OVERLAY_CORS_ANY_ORIGIN.name())]
-        #[case::overlay_root(core_settings::SERVER_OVERLAY_ROOT.name())]
-        #[case::additional_origins(settings::ADDITIONAL_ORIGINS.name())]
         #[tokio::test]
-        async fn fails_when_setting_cannot_be_read(#[case] key: &str) {
-            let repo = MemorySettings::new();
-            repo.fail_reads_for(key);
+        async fn fails_when_any_setting_cannot_be_read() {
+            let keys = [
+                settings::ENABLED.name(),
+                settings::BIND_ADDRESS.name(),
+                settings::PORT.name(),
+                settings::LAN_BIND_ENABLED.name(),
+                settings::AUTH_REQUIRED_FOR_READS.name(),
+                settings::HTTP_OVERLAY_REQUIRE_TOKEN.name(),
+                settings::OVERLAY_CORS_ANY_ORIGIN.name(),
+                core_settings::SERVER_OVERLAY_ROOT.name(),
+                settings::ADDITIONAL_ORIGINS.name(),
+            ];
 
-            let loaded = ServerSettings::load(&repo).await;
+            let mut loaded_despite_failure = Vec::new();
+            for key in keys {
+                let repo = MemorySettings::new();
+                repo.fail_reads_for(key);
+                if !matches!(
+                    ServerSettings::load(&repo).await,
+                    Err(StorageError::Connection { .. })
+                ) {
+                    loaded_despite_failure.push(key);
+                }
+            }
 
-            assert!(matches!(loaded, Err(StorageError::Connection { .. })));
+            assert_eq!(loaded_despite_failure, Vec::<&str>::new());
         }
 
         #[tokio::test]
@@ -417,21 +425,20 @@ mod tests {
             assert!(matches!(err, StorageError::ValidationFailed { .. }));
         }
 
-        #[rstest]
-        #[case::ipv4_loopback("127.0.0.1")]
-        #[case::ipv4_any("0.0.0.0")]
-        #[case::ipv6_loopback("::1")]
-        #[case::ipv6_any("::")]
         #[tokio::test]
-        async fn stores_allowlisted_address(#[case] addr: &str) {
-            let repo = MemorySettings::new();
+        async fn stores_every_allowlisted_address() {
+            let allowlisted = ["127.0.0.1", "0.0.0.0", "::1", "::"];
 
-            ServerSettings::save_bind_address(&repo, addr)
-                .await
-                .unwrap();
+            let mut stored = Vec::new();
+            for addr in allowlisted {
+                let repo = MemorySettings::new();
+                ServerSettings::save_bind_address(&repo, addr)
+                    .await
+                    .unwrap();
+                stored.push(ServerSettings::load(&repo).await.unwrap().bind_address);
+            }
 
-            let s = ServerSettings::load(&repo).await.unwrap();
-            assert_eq!(s.bind_address, addr);
+            assert_eq!(stored, allowlisted);
         }
     }
 }

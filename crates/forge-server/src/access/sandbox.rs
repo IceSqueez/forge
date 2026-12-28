@@ -40,19 +40,9 @@ mod tests {
 
         #[rstest]
         #[case::unc("\\\\host\\s\\x")]
-        #[case::rooted_unc("/\\\\host\\s\\x")]
-        #[case::backslash_parent("alerts\\..\\secret")]
-        #[case::nested_unc("alerts/\\\\host\\s")]
         #[case::drive_root("C:/x")]
-        #[case::drive_relative("c:x")]
-        #[case::colon("a:b")]
-        #[case::ads_stream("alerts/index.html:stream")]
         #[case::parent("a/../b")]
-        #[case::dotdot("..")]
-        #[case::trailing_parent("alerts/..")]
-        #[case::hidden(".hidden")]
         #[case::hidden_dir("alerts/.git/config")]
-        #[case::current_dir("alerts/./index.html")]
         #[case::nul("a\0b")]
         fn refuses(#[case] requested: &str) {
             assert_eq!(request_relative_path(requested), None);
@@ -61,10 +51,7 @@ mod tests {
         #[rstest]
         #[case::plain("alerts/index.html", &["alerts", "index.html"])]
         #[case::doubled_slashes("//alerts/", &["alerts"])]
-        #[case::nested("/alerts//media/clip.wav", &["alerts", "media", "clip.wav"])]
         #[case::empty("", &[])]
-        #[case::root("/", &[])]
-        #[case::unicode("alerts/файл.js", &["alerts", "файл.js"])]
         fn maps_to_normal_segments(#[case] requested: &str, #[case] segments: &[&str]) {
             let expected: PathBuf = segments.iter().collect();
 

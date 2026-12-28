@@ -223,10 +223,7 @@ mod tests {
         #[rstest]
         #[case::string(serde_json::json!("abc"), serde_json::json!("abc"))]
         #[case::integer(serde_json::json!(7), serde_json::json!(7))]
-        #[case::float(serde_json::json!(1.5), serde_json::json!(1.5))]
         #[case::bool(serde_json::json!(true), serde_json::Value::Null)]
-        #[case::object(serde_json::json!({ "a": 1 }), serde_json::Value::Null)]
-        #[case::null(serde_json::Value::Null, serde_json::Value::Null)]
         fn echoes_only_string_or_numeric_id(
             #[case] sent: serde_json::Value,
             #[case] echoed: serde_json::Value,

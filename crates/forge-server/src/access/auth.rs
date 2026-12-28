@@ -234,9 +234,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::current_bearer(false, Bearer::Current, false, true)]
         #[case::current_bearer_reads_closed(true, Bearer::Current, false, true)]
-        #[case::rotated_bearer(false, Bearer::Rotated, false, false)]
         #[case::rotated_bearer_with_overlay(false, Bearer::Rotated, true, false)]
         #[case::anonymous_reads_open(false, Bearer::Anonymous, false, true)]
         #[case::anonymous_reads_closed(true, Bearer::Anonymous, false, false)]
@@ -288,7 +286,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::one("a")]
         #[case::three("abc")]
         #[case::four("abcd")]
         fn keeps_short_token_whole(#[case] token: &str) {

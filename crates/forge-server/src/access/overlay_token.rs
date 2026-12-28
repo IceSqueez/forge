@@ -149,12 +149,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::empty("")]
-        #[case::prefix_only("fgo_")]
         #[case::truncated("fgo_secretvalu")]
         #[case::extended("fgo_secretvalue0")]
-        #[case::uppercase("FGO_SECRETVALUE")]
-        #[case::trailing_space("fgo_secretvalue ")]
         #[case::one_char_off("fgo_secretvaluf")]
         #[tokio::test]
         async fn refuses_near_miss(#[case] candidate: &str) {

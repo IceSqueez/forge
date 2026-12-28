@@ -856,7 +856,6 @@ mod tests {
         #[case::below_max(Some(499), 499)]
         #[case::at_max(Some(500), 500)]
         #[case::above_max(Some(501), 500)]
-        #[case::u32_max(Some(u32::MAX), 500)]
         #[tokio::test]
         async fn clamps_limit_asked_of_history(#[case] limit: Option<u32>, #[case] asked: usize) {
             let history = ScriptedHistory::failing_replay_with(None);

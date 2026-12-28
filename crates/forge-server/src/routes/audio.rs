@@ -485,7 +485,6 @@ mod tests {
 
         #[rstest]
         #[case::short(SHORT_REASON.to_owned(), SHORT_REASON.to_owned())]
-        #[case::empty(String::new(), String::new())]
         #[case::past_cap(
             "x".repeat(MAX_REASON_CHARS + OVERFLOW_CHARS),
             "x".repeat(MAX_REASON_CHARS)

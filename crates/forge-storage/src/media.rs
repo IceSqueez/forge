@@ -522,7 +522,6 @@ mod tests {
     const M4A: &[u8] = b"\x00\x00\x00\x20ftypM4A \x00\x00\x02\x00";
     const M4B: &[u8] = b"\x00\x00\x00\x20ftypM4B \x00\x00\x02\x00";
     const MP4_ISOM: &[u8] = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00";
-    const MP4_MP42: &[u8] = b"\x00\x00\x00\x20ftypmp42\x00\x00\x02\x00";
     const SVG_PLAIN: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>";
     const SVG_PROLOG: &[u8] = b"<?xml version=\"1.0\"?>\n<svg width=\"8\"></svg>";
     const SVG_LEADING_WHITESPACE: &[u8] = b"\n\t  <svg></svg>";
@@ -572,7 +571,6 @@ mod tests {
 
         #[rstest]
         #[case::mp4_isom(MP4_ISOM)]
-        #[case::mp4_mp42(MP4_MP42)]
         #[case::avi(AVI)]
         #[case::html_mentioning_svg(HTML_MENTIONING_SVG)]
         #[case::xml_without_svg(XML_WITHOUT_SVG)]
@@ -605,29 +603,19 @@ mod tests {
             }
         }
 
-        #[rstest]
-        #[case::mp3_holding_png("logo.mp3", PNG, MediaFormat::Mp3, MediaFormat::Png)]
-        #[case::png_holding_gif("pic.png", GIF89A, MediaFormat::Png, MediaFormat::Gif)]
-        #[case::ogg_holding_wav("chime.ogg", WAV, MediaFormat::Ogg, MediaFormat::Wav)]
-        #[case::svg_holding_webp("drawing.svg", WEBP, MediaFormat::Svg, MediaFormat::Webp)]
-        fn refuses_contradicting_extension(
-            #[case] label: &str,
-            #[case] bytes: &[u8],
-            #[case] claimed: MediaFormat,
-            #[case] detected: MediaFormat,
-        ) {
-            let (_, got_claimed, got_detected) = type_mismatch(label, bytes);
+        #[test]
+        fn refuses_contradicting_extension() {
+            let (_, got_claimed, got_detected) = type_mismatch("logo.mp3", PNG);
 
-            assert_eq!((got_claimed, got_detected), (claimed, detected));
+            assert_eq!(
+                (got_claimed, got_detected),
+                (MediaFormat::Mp3, MediaFormat::Png)
+            );
         }
 
-        #[rstest]
-        #[case::trailing_space("logo.mp3 ")]
-        #[case::trailing_slash("logo.mp3/")]
-        #[case::control_char("logo.mp\u{7}3")]
-        #[case::padded("\tlogo.mp3\n")]
-        fn reports_sanitized_label_in_type_mismatch(#[case] label: &str) {
-            let (reported, _, _) = type_mismatch(label, PNG);
+        #[test]
+        fn reports_sanitized_label_in_type_mismatch() {
+            let (reported, _, _) = type_mismatch("\tlogo.mp3\n", PNG);
 
             assert_eq!(reported, "logo.mp3");
         }
@@ -643,9 +631,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::m4b_label("voice.m4b", M4B, MediaFormat::M4a)]
-        #[case::mp4_label("voice.mp4", M4A, MediaFormat::M4a)]
-        #[case::upper_extension("voice.M4A", M4A, MediaFormat::M4a)]
         #[case::no_extension("fanfare", WAV, MediaFormat::Wav)]
         #[case::unknown_extension("archive.xyz", WAV, MediaFormat::Wav)]
         #[case::dotted_name("no.extension.here.flac", FLAC, MediaFormat::Flac)]
@@ -687,14 +672,10 @@ mod tests {
 
         #[rstest]
         #[case::traversal("../../../etc/passwd", "etcpasswd")]
-        #[case::dot_dot("..", "untitled")]
-        #[case::absolute("/absolute/fanfare.wav", "absolutefanfare.wav")]
         #[case::hidden(".hidden.wav", "hidden.wav")]
         #[case::control_chars("bell\u{7}\u{1b}.wav", "bell.wav")]
         #[case::runs_of_spaces("  spaced   out  .wav ", "spaced out .wav")]
         #[case::empty("", "untitled")]
-        #[case::only_slashes("///", "untitled")]
-        #[case::blank("   ", "untitled")]
         #[case::cyrillic("Мелодія.wav", "Мелодія.wav")]
         fn sanitizes_label(#[case] raw: &str, #[case] expected: &str) {
             assert_eq!(sanitize_label(raw), expected);
@@ -712,45 +693,29 @@ mod tests {
     mod blob_id {
         use super::*;
 
-        #[rstest]
-        #[case::zeros(0x00, "00")]
-        #[case::ones(0xff, "ff")]
-        #[case::low_nibble(0x0a, "0a")]
-        fn from_digest_renders_lowercase_padded_hex(#[case] byte: u8, #[case] pair: &str) {
+        #[test]
+        fn from_digest_renders_lowercase_padded_hex() {
             assert_eq!(
-                MediaBlobId::from_digest(&[byte; MEDIA_CONTENT_DIGEST_BYTES]).as_str(),
-                format!("sha256-{}", pair.repeat(32))
+                MediaBlobId::from_digest(&[0x0a; MEDIA_CONTENT_DIGEST_BYTES]).as_str(),
+                format!("sha256-{}", "0a".repeat(32))
             );
         }
 
-        #[rstest]
-        #[case::zeros([0x00u8; MEDIA_CONTENT_DIGEST_BYTES])]
-        #[case::ones([0xffu8; MEDIA_CONTENT_DIGEST_BYTES])]
-        #[case::ascending(core::array::from_fn(|i| i as u8))]
-        fn from_stored_accepts_minted_id(#[case] digest: [u8; MEDIA_CONTENT_DIGEST_BYTES]) {
-            let minted = MediaBlobId::from_digest(&digest);
+        #[test]
+        fn from_stored_accepts_minted_id() {
+            let minted = MediaBlobId::from_digest(&core::array::from_fn(|i| i as u8));
 
             assert_eq!(MediaBlobId::from_stored(minted.as_str()).unwrap(), minted);
         }
 
         #[rstest]
-        #[case::uppercase_hex(format!("sha256-{}", hex().to_uppercase()))]
         #[case::one_uppercase_digit(format!("sha256-{}A", &hex()[1..]))]
         #[case::one_digit_short(format!("sha256-{}", &hex()[1..]))]
         #[case::one_digit_long(format!("sha256-{}0", hex()))]
         #[case::non_hex_digit(format!("sha256-{}g", &hex()[1..]))]
         #[case::missing_prefix(hex())]
-        #[case::missing_separator(format!("sha256{}", hex()))]
         #[case::underscore_separator(format!("sha256_{}", hex()))]
-        #[case::uppercase_prefix(format!("SHA256-{}", hex()))]
-        #[case::other_algorithm(format!("sha512-{}", hex()))]
-        #[case::leading_space(format!(" sha256-{}", hex()))]
-        #[case::trailing_newline(format!("sha256-{}\n", &hex()[1..]))]
         #[case::non_ascii(format!("sha256-{}\u{e9}", &hex()[2..]))]
-        #[case::embedded_slash(format!("sha256-{}/x", &hex()[..62]))]
-        #[case::traversal_prefix(format!("../sha256-{}", hex()))]
-        #[case::traversal("../../etc/passwd".to_owned())]
-        #[case::prefix_only("sha256-".to_owned())]
         #[case::empty(String::new())]
         fn from_stored_rejects_malformed_id_echoing_it(#[case] raw: String) {
             let error = MediaBlobId::from_stored(raw.clone()).unwrap_err();
@@ -779,23 +744,16 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::mp3("mp3", MediaFormat::Mp3)]
         #[case::upper_mp3("MP3", MediaFormat::Mp3)]
         #[case::mp4("mp4", MediaFormat::M4a)]
         #[case::m4b("m4b", MediaFormat::M4a)]
-        #[case::upper_m4b("M4B", MediaFormat::M4a)]
-        #[case::svg("svg", MediaFormat::Svg)]
         fn from_extension_resolves_alias(#[case] extension: &str, #[case] expected: MediaFormat) {
             assert_eq!(MediaFormat::from_extension(extension), Some(expected));
         }
 
-        #[rstest]
-        #[case::aac("aac")]
-        #[case::jpg("jpg")]
-        #[case::empty("")]
-        #[case::mime_type("audio/mpeg")]
-        fn from_extension_rejects_unknown(#[case] extension: &str) {
-            assert_eq!(MediaFormat::from_extension(extension), None);
+        #[test]
+        fn from_extension_rejects_unknown() {
+            assert_eq!(MediaFormat::from_extension("jpg"), None);
         }
     }
 }

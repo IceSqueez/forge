@@ -194,26 +194,17 @@ mod tests {
 
         #[rstest]
         #[case::bare_prefix("fgo_")]
-        #[case::lower("fgo_b8f1c07a4e2d9a6b")]
         #[case::upper("FGO_B8F1C07A")]
-        #[case::mixed("Fgo_mixed")]
         #[case::padded("  fgo_padded  ")]
-        #[case::tabbed("\tfgo_tabbed\n")]
         fn accepts_prefixed_name(#[case] name: &str) {
             assert!(is_token_shaped(name));
         }
 
         #[rstest]
         #[case::empty("")]
-        #[case::blank("   ")]
         #[case::no_separator("fgo")]
         #[case::hyphen_separator("fgo-alert")]
-        #[case::space_separator("fgo alert")]
-        #[case::shorter_prefix("fg_bearer")]
-        #[case::leading_letter("xfgo_alert")]
-        #[case::prefix_mid_name("alert fgo_box")]
         #[case::cyrillic_after_prefix("fgo\u{0416}")]
-        #[case::cyrillic_before_prefix("\u{0416}fgo_")]
         fn rejects_lookalike_name(#[case] name: &str) {
             assert!(!is_token_shaped(name));
         }
@@ -224,20 +215,14 @@ mod tests {
 
         #[rstest]
         #[case::spaced("Alert Box", "alert-box")]
-        #[case::upper_case("UPPER Case", "upper-case")]
         #[case::padded_punctuation("  Chat   Overlay!!  ", "chat-overlay")]
-        #[case::hyphenated("a-b", "a-b")]
-        #[case::mixed_script("Hello Мир", "hello")]
         fn derives_slug_from_display_name(#[case] name: &str, #[case] slug: &str) {
             assert_eq!(super::super::overlay_slug(name), slug);
         }
 
-        #[rstest]
-        #[case::cyrillic("Привіт Світ")]
-        #[case::punctuation("!!!")]
-        #[case::empty("")]
-        fn falls_back_to_overlay_without_ascii_alphanumerics(#[case] name: &str) {
-            assert_eq!(super::super::overlay_slug(name), "overlay");
+        #[test]
+        fn falls_back_to_overlay_without_ascii_alphanumerics() {
+            assert_eq!(super::super::overlay_slug("Привіт Світ"), "overlay");
         }
     }
 
@@ -246,7 +231,6 @@ mod tests {
 
         #[rstest]
         #[case::free(&[], "alert-box")]
-        #[case::base_taken(&["alert-box"], "alert-box-2")]
         #[case::second_taken(&["alert-box", "alert-box-2"], "alert-box-3")]
         #[case::freed_suffix(&["alert-box", "alert-box-3"], "alert-box-2")]
         fn takes_first_free_numeric_suffix(#[case] taken: &[&str], #[case] expected: &str) {

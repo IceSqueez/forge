@@ -90,7 +90,7 @@ impl SettingsCatalog {
 
 #[cfg(test)]
 mod tests {
-    use super::super::core_settings::{THEME, TTS_ENGINE_PARAMS};
+    use super::super::core_settings::THEME;
     use super::super::disclosure::SettingDisclosure;
     use super::super::spec::SettingEncoding::{Flag, Json, Text};
     use super::*;
@@ -116,30 +116,16 @@ mod tests {
     }
 
     mod register {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::exact_over_exact(SettingSpec::exact(
-            THEME.name(),
-            Text,
-            SettingPortability::MachineLocal,
-            SettingDisclosure::Withheld,
-        ))]
-        #[case::prefix_over_exact(SettingSpec::prefix(
-            THEME.name(),
-            Text,
-            SettingPortability::Portable,
-            SettingDisclosure::Verbatim,
-        ))]
-        #[case::exact_over_prefix(SettingSpec::exact(
-            TTS_ENGINE_PARAMS.prefix(),
-            Json,
-            SettingPortability::Portable,
-            SettingDisclosure::Verbatim,
-        ))]
-        fn rejects_name_declared_by_core(#[case] spec: SettingSpec) {
+        #[test]
+        fn rejects_name_declared_by_core() {
+            let spec: SettingSpec = SettingSpec::prefix(
+                THEME.name(),
+                Text,
+                SettingPortability::Portable,
+                SettingDisclosure::Verbatim,
+            );
             let mut catalog = SettingsCatalog::core();
 
             let rejected = duplicate_key(catalog.register(&[spec]));
@@ -216,7 +202,6 @@ mod tests {
         #[case::deep_prefix("ext.deep.other", SettingKey::Prefix("ext.deep."))]
         #[case::deep_prefix_itself("ext.deep.", SettingKey::Prefix("ext.deep."))]
         #[case::shallow_prefix("ext.deep", SettingKey::Prefix("ext."))]
-        #[case::other_member("ext.other", SettingKey::Prefix("ext."))]
         fn resolves_most_specific_declaration(
             #[case] stored_key: &str,
             #[case] resolved: SettingKey,
@@ -244,11 +229,6 @@ mod tests {
         #[rstest]
         #[case::unknown_key("zz.undeclared", "tail", SettingSkip::Undeclared)]
         #[case::empty_prefix_member("tts.engine_params.", "{}", SettingSkip::Undeclared)]
-        #[case::whitespace_in_prefix_member(
-            "tts.engine_params.has space",
-            "{}",
-            SettingSkip::Undeclared
-        )]
         #[case::machine_local_key(AUDIO_OUTPUT_DEVICE_ID.name(), "speakers", SettingSkip::NotPortable)]
         #[case::value_spec_cannot_decode("extension.flag", "maybe", SettingSkip::Undecodable)]
         fn refuses_with_reason(

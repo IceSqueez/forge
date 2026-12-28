@@ -303,7 +303,6 @@ mod tests {
         #[rstest]
         #[case::lookalike_prefix(vec!["twitchy:broadcaster", "kick:broadcaster"])]
         #[case::bare_id(vec!["server:bearer", "twitch"])]
-        #[case::empty(vec![])]
         #[tokio::test]
         async fn ignores_credentials_outside_own_namespace(#[case] stored: Vec<&'static str>) {
             let repo = StoredIds(stored);

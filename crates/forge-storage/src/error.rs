@@ -136,8 +136,6 @@ mod tests {
     }
 
     mod stored_secret_unrecoverable {
-        use rstest::rstest;
-
         use super::*;
 
         fn text() -> String {
@@ -149,48 +147,67 @@ mod tests {
             assert!(StorageError::Decryption.stored_secret_unrecoverable());
         }
 
-        #[rstest]
-        #[case::connection(StorageError::Connection { reason: text() })]
-        #[case::constraint_violated(StorageError::ConstraintViolated { reason: text() })]
-        #[case::migration(StorageError::Migration { migration: text(), reason: text() })]
-        #[case::encryption(StorageError::Encryption)]
-        #[case::credentials_key_file(StorageError::CredentialsKeyFile { reason: text() })]
-        #[case::schema_mismatch(StorageError::SchemaMismatch { expected: 2, found: 1 })]
-        #[case::pre_baseline_schema(StorageError::PreBaselineSchema { found: 1 })]
-        #[case::not_found(StorageError::NotFound { key: text() })]
-        #[case::name_collision(StorageError::NameCollision { name: text() })]
-        #[case::alias_viewer_taken(StorageError::AliasViewerTaken)]
-        #[case::type_mismatch(StorageError::TypeMismatch { name: text(), actual: text() })]
-        #[case::serialization(StorageError::Serialization(
-            serde_json::from_str::<serde_json::Value>("{").unwrap_err()
-        ))]
-        #[case::validation_failed(StorageError::ValidationFailed { field: text(), reason: text() })]
-        #[case::reference_block(StorageError::ReferenceBlock {
-            used_in_count: 1,
-            sample_action_names: vec![text()],
-        })]
-        #[case::default_queue_undeletable(StorageError::DefaultQueueUndeletable)]
-        #[case::media_unsupported(StorageError::MediaRefused(MediaRefusal::Unsupported {
-            label: text(),
-        }))]
-        #[case::media_type_mismatch(StorageError::MediaRefused(MediaRefusal::TypeMismatch {
-            label: text(),
-            claimed: MediaFormat::Png,
-            detected: MediaFormat::Wav,
-        }))]
-        #[case::media_too_large(StorageError::MediaRefused(MediaRefusal::TooLarge {
-            label: text(),
-            size: 2,
-            limit: 1,
-            kind: MediaKind::Image,
-        }))]
-        #[case::media_referenced(StorageError::MediaReferenced { referrer_count: 1 })]
-        #[case::malformed_media_blob_id(StorageError::MalformedMediaBlobId { raw: text() })]
-        #[case::parse(StorageError::Parse(text()))]
-        #[case::undecodable_setting(StorageError::UndecodableSetting { key: text() })]
-        #[case::io(StorageError::Io(std::io::Error::other("disk")))]
-        fn is_false_for_other_failure(#[case] error: StorageError) {
-            assert!(!error.stored_secret_unrecoverable());
+        #[test]
+        fn is_false_for_other_failure() {
+            let others = [
+                StorageError::Connection { reason: text() },
+                StorageError::ConstraintViolated { reason: text() },
+                StorageError::Migration {
+                    migration: text(),
+                    reason: text(),
+                },
+                StorageError::Encryption,
+                StorageError::CredentialsKeyFile { reason: text() },
+                StorageError::SchemaMismatch {
+                    expected: 2,
+                    found: 1,
+                },
+                StorageError::PreBaselineSchema { found: 1 },
+                StorageError::NotFound { key: text() },
+                StorageError::NameCollision { name: text() },
+                StorageError::AliasViewerTaken,
+                StorageError::TypeMismatch {
+                    name: text(),
+                    actual: text(),
+                },
+                StorageError::Serialization(
+                    serde_json::from_str::<serde_json::Value>("{").unwrap_err(),
+                ),
+                StorageError::ValidationFailed {
+                    field: text(),
+                    reason: text(),
+                },
+                StorageError::ReferenceBlock {
+                    used_in_count: 1,
+                    sample_action_names: vec![text()],
+                },
+                StorageError::DefaultQueueUndeletable,
+                StorageError::MediaRefused(MediaRefusal::Unsupported { label: text() }),
+                StorageError::MediaRefused(MediaRefusal::TypeMismatch {
+                    label: text(),
+                    claimed: MediaFormat::Png,
+                    detected: MediaFormat::Wav,
+                }),
+                StorageError::MediaRefused(MediaRefusal::TooLarge {
+                    label: text(),
+                    size: 2,
+                    limit: 1,
+                    kind: MediaKind::Image,
+                }),
+                StorageError::MediaReferenced { referrer_count: 1 },
+                StorageError::MalformedMediaBlobId { raw: text() },
+                StorageError::Parse(text()),
+                StorageError::UndecodableSetting { key: text() },
+                StorageError::Io(std::io::Error::other("disk")),
+            ];
+
+            let flagged: Vec<String> = others
+                .iter()
+                .filter(|error| error.stored_secret_unrecoverable())
+                .map(|error| format!("{error:?}"))
+                .collect();
+
+            assert_eq!(flagged, Vec::<String>::new());
         }
     }
 }

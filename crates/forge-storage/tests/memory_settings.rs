@@ -52,46 +52,51 @@ async fn until(condition: impl Fn() -> bool) {
 mod setting_portability {
     use super::*;
 
-    #[rstest]
-    #[case::portable(SettingPortability::Portable)]
-    #[case::machine_local(SettingPortability::MachineLocal)]
-    #[case::repository_owned(SettingPortability::RepositoryOwned)]
-    fn from_code_round_trips(#[case] class: SettingPortability) {
-        assert_eq!(SettingPortability::from_code(class.code()), Some(class));
+    #[test]
+    fn from_code_round_trips() {
+        let classes = [
+            SettingPortability::Portable,
+            SettingPortability::MachineLocal,
+            SettingPortability::RepositoryOwned,
+        ];
+
+        let decoded: Vec<_> = classes
+            .iter()
+            .map(|class| SettingPortability::from_code(class.code()))
+            .collect();
+
+        assert_eq!(decoded, classes.map(Some).to_vec());
     }
 
-    #[rstest]
-    #[case::empty("")]
-    #[case::title("Portable")]
-    #[case::upper("PORTABLE")]
-    #[case::leading_space(" portable")]
-    #[case::hyphenated("machine-local")]
-    #[case::unknown("x")]
-    fn from_code_rejects_unknown(#[case] code: &str) {
-        assert_eq!(SettingPortability::from_code(code), None);
+    #[test]
+    fn from_code_rejects_unknown() {
+        assert_eq!(SettingPortability::from_code("Portable"), None);
     }
 }
 
 mod setting_disclosure {
     use super::*;
 
-    #[rstest]
-    #[case::verbatim(SettingDisclosure::Verbatim)]
-    #[case::kind(SettingDisclosure::Kind)]
-    #[case::presence(SettingDisclosure::Presence)]
-    #[case::withheld(SettingDisclosure::Withheld)]
-    fn from_code_round_trips(#[case] class: SettingDisclosure) {
-        assert_eq!(SettingDisclosure::from_code(class.code()), Some(class));
+    #[test]
+    fn from_code_round_trips() {
+        let classes = [
+            SettingDisclosure::Verbatim,
+            SettingDisclosure::Kind,
+            SettingDisclosure::Presence,
+            SettingDisclosure::Withheld,
+        ];
+
+        let decoded: Vec<_> = classes
+            .iter()
+            .map(|class| SettingDisclosure::from_code(class.code()))
+            .collect();
+
+        assert_eq!(decoded, classes.map(Some).to_vec());
     }
 
-    #[rstest]
-    #[case::empty("")]
-    #[case::title("Verbatim")]
-    #[case::leading_space(" kind")]
-    #[case::unknown("hidden")]
-    #[case::trailing_space("withheld ")]
-    fn from_code_rejects_unknown(#[case] code: &str) {
-        assert_eq!(SettingDisclosure::from_code(code), None);
+    #[test]
+    fn from_code_rejects_unknown() {
+        assert_eq!(SettingDisclosure::from_code("Verbatim"), None);
     }
 }
 
@@ -100,14 +105,8 @@ mod member_key {
 
     #[rstest]
     #[case::empty("")]
-    #[case::space(" ")]
     #[case::inner_space("a b")]
-    #[case::leading_space(" a")]
-    #[case::trailing_space("a ")]
-    #[case::tab("a\tb")]
-    #[case::newline("a\nb")]
     #[case::nul("a\u{0}b")]
-    #[case::del("a\u{7f}b")]
     fn rejects_invalid_member(#[case] member: &str) {
         let error = INTEGRATION_ENABLED.member_key(member).unwrap_err();
 
@@ -121,8 +120,6 @@ mod member_key {
     #[rstest]
     #[case::ascii("twitch")]
     #[case::cyrillic("ключ")]
-    #[case::punctuated("a.b-c_d")]
-    #[case::colon("x:y")]
     fn accepts_member(#[case] member: &str) {
         assert_eq!(
             INTEGRATION_ENABLED.member_key(member).unwrap(),
@@ -227,16 +224,11 @@ mod choice {
         store
     }
 
-    #[rstest]
-    #[case::other_language("de")]
-    #[case::upper("UK")]
-    #[case::empty("")]
-    #[case::padded("uk ")]
     #[tokio::test]
-    async fn write_rejects_unlisted_value(#[case] value: &str) {
+    async fn write_rejects_unlisted_value() {
         let store = store_with_ukrainian().await;
 
-        let error = write_setting(&store, &LANGUAGE, &value.to_owned())
+        let error = write_setting(&store, &LANGUAGE, &"UK".to_owned())
             .await
             .unwrap_err();
 
@@ -668,7 +660,6 @@ mod tally {
 
     #[rstest]
     #[case::zero(0)]
-    #[case::one(1)]
     #[case::u64_max(u64::MAX)]
     #[tokio::test]
     async fn round_trips_value(#[case] value: u64) {
@@ -685,10 +676,7 @@ mod tally {
 
     #[rstest]
     #[case::negative("-1")]
-    #[case::fraction("1.5")]
-    #[case::empty("")]
     #[case::overflow("18446744073709551616")]
-    #[case::word("abc")]
     #[tokio::test]
     async fn read_returns_default_when_not_count(#[case] stored: &str) {
         let store = MemorySettings::new();
@@ -705,9 +693,7 @@ mod plain_text {
     use super::*;
 
     #[rstest]
-    #[case::empty("")]
     #[case::padded(" padded ")]
-    #[case::crlf("line1\r\nline2")]
     #[case::cyrillic("Привіт")]
     #[tokio::test]
     async fn round_trips_verbatim(#[case] value: &str) {

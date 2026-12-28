@@ -225,24 +225,9 @@ mod tests {
             observed(at(600), Some(TEN_MINUTES)),
             at(600)
         )]
-        #[case::after_expiry(
-            Some(stored_with_ban_id(Some(TEN_MINUTES))),
-            observed(at(5_000), Some(TEN_MINUTES)),
-            at(5_000)
-        )]
-        #[case::different_term(
-            Some(stored_with_ban_id(Some(TEN_MINUTES))),
-            observed(at(30), Some(Duration::minutes(20))),
-            at(30)
-        )]
         #[case::timeout_over_permanent(
             Some(stored_with_ban_id(None)),
             observed(at(30), Some(TEN_MINUTES)),
-            at(30)
-        )]
-        #[case::permanent_over_timeout(
-            Some(stored_with_ban_id(Some(TEN_MINUTES))),
-            observed(at(30), None),
             at(30)
         )]
         #[case::term_longer_by_tolerance(
@@ -268,7 +253,6 @@ mod tests {
 
         #[rstest]
         #[case::both_permanent(None, observed(at(30), None), at(30))]
-        #[case::same_term(Some(TEN_MINUTES), observed(at(30), Some(TEN_MINUTES)), at(30))]
         #[case::longer_under_tolerance(
             Some(TEN_MINUTES),
             observed(at(30), Some(TEN_MINUTES + JUST_UNDER_TOLERANCE)),

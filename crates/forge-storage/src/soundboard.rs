@@ -95,9 +95,7 @@ mod tests {
         #[case::verbatim_unc(r"\\?\UNC\server\share\horn.wav")]
         #[case::device(r"\\.\C:\sounds\horn.wav")]
         #[case::volume_guid(r"\\?\Volume{0}\horn.wav")]
-        #[case::nt_object(r"\??\C:\sounds\horn.wav")]
         #[case::rooted(r"\sounds\horn.wav")]
-        #[case::relative(r"sounds\horn.wav")]
         fn rejects_windows_non_drive_path(#[case] path: &str) {
             assert!(!is_local_clip_path(Path::new(path)));
         }

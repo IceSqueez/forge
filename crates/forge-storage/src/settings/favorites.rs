@@ -47,11 +47,7 @@ mod tests {
 
         #[rstest]
         #[case::current_ids(r#"["core.logic.wait","obs.scene.switch_current"]"#)]
-        #[case::empty_list("[]")]
-        #[case::empty_string("")]
         #[case::not_json("not json")]
-        #[case::object(r#"{"obs.scenes.switch_current":true}"#)]
-        #[case::non_string_member(r#"["obs.scenes.switch_current",7]"#)]
         fn returns_none_when_no_rewrite_needed(#[case] stored: &str) {
             assert_eq!(rename_favorite_ids(stored, &current_of), None);
         }

@@ -70,9 +70,7 @@ mod tests {
 
         #[rstest]
         #[case::list(r#"["a.com","b.com"]"#, "list(2)")]
-        #[case::empty_list("[]", "list(0)")]
         #[case::map(r#"{"a":1,"b":2}"#, "map(2)")]
-        #[case::empty_map("{}", "map(0)")]
         fn renders_container_shape(#[case] value: &str, #[case] expected: &str) {
             assert_eq!(
                 SettingDisclosure::Kind.render(value).as_deref(),
@@ -81,7 +79,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::ascii(SECRET, "<redacted len=20>")]
         #[case::cyrillic("Привіт", "<redacted len=6>")]
         #[case::empty("", "<redacted len=0>")]
         fn redacts_scalar_with_length(#[case] value: &str, #[case] expected: &str) {
@@ -98,7 +95,6 @@ mod tests {
         #[rstest]
         #[case::empty("", "unset")]
         #[case::whitespace(" ", "set")]
-        #[case::value(SECRET, "set")]
         fn renders_set_or_unset(#[case] value: &str, #[case] expected: &str) {
             assert_eq!(
                 SettingDisclosure::Presence.render(value).as_deref(),

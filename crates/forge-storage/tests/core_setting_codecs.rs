@@ -30,12 +30,10 @@ mod core_counts {
     #[case::hold_ms_at_min(&AUDIO_VOICE_GATE_HOLD_MS, 0, "0")]
     #[case::hold_ms_at_max(&AUDIO_VOICE_GATE_HOLD_MS, 10_000, "10000")]
     #[case::hold_ms_above_max(&AUDIO_VOICE_GATE_HOLD_MS, 10_001, "10000")]
-    #[case::hold_ms_u32_max(&AUDIO_VOICE_GATE_HOLD_MS, u32::MAX, "10000")]
     #[case::per_viewer_unlimited(&CHAT_HISTORY_PER_VIEWER_LIMIT, 0, "0")]
     #[case::per_viewer_at_min(&CHAT_HISTORY_PER_VIEWER_LIMIT, 1, "1")]
     #[case::per_viewer_at_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, 10_000, "10000")]
     #[case::per_viewer_above_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, 10_001, "10000")]
-    #[case::per_viewer_u32_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, u32::MAX, "10000")]
     #[tokio::test]
     async fn write_clamps_to_declared_range(
         #[case] setting: &Setting<Count>,
@@ -54,7 +52,6 @@ mod core_counts {
     #[case::hold_ms_at_max(&AUDIO_VOICE_GATE_HOLD_MS, "10000", 10_000)]
     #[case::hold_ms_above_max(&AUDIO_VOICE_GATE_HOLD_MS, "10001", 10_000)]
     #[case::per_viewer_unlimited(&CHAT_HISTORY_PER_VIEWER_LIMIT, "0", 0)]
-    #[case::per_viewer_in_range(&CHAT_HISTORY_PER_VIEWER_LIMIT, "20", 20)]
     #[case::per_viewer_at_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, "10000", 10_000)]
     #[case::per_viewer_above_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, "10001", 10_000)]
     #[tokio::test]

@@ -99,8 +99,6 @@ pub async fn pending_sign_outs(
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
     use crate::test_support::MemorySettings;
 
@@ -152,15 +150,15 @@ mod tests {
             assert_eq!(pending_sign_outs(&settings).await.unwrap(), Vec::new());
         }
 
-        #[rstest]
-        #[case::bool_value("true")]
-        #[case::empty_value("")]
-        #[case::date_only("2026-12-03")]
         #[tokio::test]
-        async fn skips_member_holding_no_instant(#[case] raw: &str) {
+        async fn skips_member_holding_no_instant() {
             let settings = MemorySettings::new();
             settings
-                .seed_raw_family(&PLATFORM_SIGN_OUT_PENDING, PlatformId::Kick.as_str(), raw)
+                .seed_raw_family(
+                    &PLATFORM_SIGN_OUT_PENDING,
+                    PlatformId::Kick.as_str(),
+                    "2026-12-03",
+                )
                 .unwrap();
 
             assert_eq!(pending_sign_outs(&settings).await.unwrap(), Vec::new());

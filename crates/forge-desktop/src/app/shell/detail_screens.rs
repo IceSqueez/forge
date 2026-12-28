@@ -177,3 +177,152 @@ impl AppShell {
         Self::routed(view, cx)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_audience_screens::{BotSenderChoice, ChatFeed, EventLog, EventLoss, HomeStats};
+    use forge_audio_screens::SpeakState;
+    use forge_automation_data::{Globals, QueueHealth};
+    use forge_host::{BuiltinObject, BuiltinRegistry};
+    use forge_integration_screens::PlatformConnectivity;
+    use forge_maintenance::{GithubArtifactDownloader, ProblemReport, UpdateFlow};
+    use forge_types::PlatformId;
+    use forge_ui_base::AwakeState;
+    use gpui::{EntityId, TestAppContext, VisualTestContext};
+
+    use super::*;
+
+    const SCRIPTED: &str = "scripted";
+
+    struct OpenedShell<'a> {
+        shell: Entity<AppShell>,
+        handles: Arc<RuntimeHandles>,
+        vcx: &'a mut VisualTestContext,
+    }
+
+    impl OpenedShell<'_> {
+        fn shown(&mut self) -> EntityId {
+            self.shell
+                .read_with(self.vcx, |shell, _| shell.router.content.entity_id())
+        }
+
+        fn change_registry(&mut self, change: impl FnOnce(&BuiltinRegistry)) {
+            change(&self.handles.integrations.builtins);
+            self.vcx.run_until_parked();
+        }
+    }
+
+    fn outlive_the_test_scheduler(rt: tokio::runtime::Runtime) {
+        std::mem::forget(rt);
+    }
+
+    fn scripted() -> IntegrationId {
+        IntegrationId::new(SCRIPTED)
+    }
+
+    fn topics(handles: &Arc<RuntimeHandles>, cx: &mut App) -> Topics {
+        let lifecycle = handles.integrations.supervisor.watch().current();
+        Topics::new(
+            cx.new(|_| ChatFeed::default()),
+            cx.new(|_| HomeStats::default()),
+            cx.new(|_| EventLog::default()),
+            cx.new(|_| Globals::empty()),
+            cx.new(|_| PlatformConnectivity::default()),
+            cx.new(|_| SpeakState::new()),
+            cx.new(|_| QueueHealth::default()),
+            cx.new(|_| EventLoss::new()),
+            cx.new(|_| AwakeState::default()),
+            cx.new(|_| IntegrationLifecycle::new(lifecycle)),
+            cx.new(|_| {
+                UpdateFlow::new(
+                    Arc::clone(&handles.backend),
+                    Arc::new(GithubArtifactDownloader),
+                    handles.rt_handle.clone(),
+                    forge_ui_base::app_paths().data_dir(),
+                )
+            }),
+            cx.new(|_| {
+                ProblemReport::new(
+                    Arc::clone(&handles.backend),
+                    handles.integrations.builtins.clone(),
+                    handles.rt_handle.clone(),
+                )
+            }),
+            cx.new(|cx| BotSenderChoice::new(PlatformId::Twitch, None, cx)),
+        )
+    }
+
+    fn open_scripted_detail(
+        cx: &mut TestAppContext,
+        registered: Option<BuiltinObject>,
+    ) -> OpenedShell<'_> {
+        crate::test_support::install_presentation(cx);
+        cx.update(|cx| cx.set_global(Toasts::new()));
+        let rt = crate::test_support::worker_runtime();
+        let handles = Arc::new(rt.block_on(crate::test_support::booted_runtime_handles()));
+        if let Some(object) = registered {
+            handles.integrations.builtins.install(object);
+        }
+        let vcx = cx.add_empty_window();
+        let shell_handles = Arc::clone(&handles);
+        let shell = vcx.update(|window, cx| {
+            let status = cx.new(|_| RuntimeStatus::new());
+            let topics = topics(&shell_handles, cx);
+            cx.new(|cx| {
+                AppShell::new(
+                    status,
+                    topics,
+                    shell_handles,
+                    Screen::BuiltinDetail(scripted()),
+                    window,
+                    cx,
+                )
+            })
+        });
+        outlive_the_test_scheduler(rt);
+        OpenedShell {
+            shell,
+            handles,
+            vcx,
+        }
+    }
+
+    mod registered_detail {
+        use super::*;
+
+        #[gpui::test]
+        fn retired_client_rebuilds_the_shown_screen(cx: &mut TestAppContext) {
+            if !forge_host::test_support::runs_here_in_isolation(
+                "app::shell::detail_screens::tests::registered_detail::retired_client_rebuilds_the_shown_screen",
+            ) {
+                return;
+            }
+            let mut opened = open_scripted_detail(cx, Some(unavailable_builtin(&scripted())));
+            opened.vcx.run_until_parked();
+            let before = opened.shown();
+
+            opened.change_registry(|registry| registry.remove(&scripted()));
+
+            assert_ne!(opened.shown(), before);
+        }
+    }
+
+    mod unavailable_detail {
+        use super::*;
+
+        #[gpui::test]
+        fn ignores_a_client_registered_after_it_opened(cx: &mut TestAppContext) {
+            if !forge_host::test_support::runs_here_in_isolation(
+                "app::shell::detail_screens::tests::unavailable_detail::ignores_a_client_registered_after_it_opened",
+            ) {
+                return;
+            }
+            let mut opened = open_scripted_detail(cx, None);
+            let before = opened.shown();
+
+            opened.change_registry(|registry| registry.install(unavailable_builtin(&scripted())));
+
+            assert_eq!(opened.shown(), before);
+        }
+    }
+}

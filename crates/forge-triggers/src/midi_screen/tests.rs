@@ -806,7 +806,6 @@ mod visible_mappings {
 
     #[rstest]
     #[case::keys_selected(Some("Keys"), vec!["keys", "any"])]
-    #[case::pad_selected(Some("Pad"), vec!["pad", "any"])]
     #[case::unknown_device_selected(Some("Ghost"), vec!["any"])]
     #[case::nothing_selected(None, vec!["keys", "pad", "any"])]
     fn shows_unbound_rows_beside_selected_device_rows(

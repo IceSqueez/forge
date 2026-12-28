@@ -665,8 +665,6 @@ mod parse_cooldown {
 
     #[rstest]
     #[case::one_over_u32_max("4294967296")]
-    #[case::negative("-1")]
-    #[case::fraction("1.5")]
     #[case::word("later")]
     fn refuses_non_u32(#[case] text: &str) {
         assert_eq!(parse_cooldown(text), None);

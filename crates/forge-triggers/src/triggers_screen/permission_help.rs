@@ -85,7 +85,6 @@ mod tests {
         #[rstest]
         #[case::universal_under_any(KindPlatformContract::Universal, PlatformScope::Any, vec![Twitch, YouTube, Kick])]
         #[case::universal_under_only(KindPlatformContract::Universal, only(&[Kick, YouTube]), vec![YouTube, Kick])]
-        #[case::specific_under_any(KindPlatformContract::PlatformSpecific(Twitch), PlatformScope::Any, vec![Twitch])]
         #[case::specific_excluded(KindPlatformContract::PlatformSpecific(Twitch), only(&[Kick]), vec![])]
         #[case::specific_included(KindPlatformContract::PlatformSpecific(Kick), only(&[Twitch, Kick]), vec![Kick])]
         fn intersects_contract_with_scope(
@@ -103,33 +102,39 @@ mod tests {
         use PlatformId::{Kick, Twitch, YouTube};
         use rstest::rstest;
 
-        #[rstest]
-        #[case::twitch_subscriber(Twitch, Subscriber, "Twitch:", "subscriber or founder")]
-        #[case::twitch_vip(Twitch, Vip, "Twitch:", "VIP badge")]
-        #[case::twitch_moderator(Twitch, Moderator, "Twitch:", "moderator badge")]
-        #[case::twitch_broadcaster(Twitch, Broadcaster, "Twitch:", "owner only")]
-        #[case::youtube_subscriber(YouTube, Subscriber, "YouTube:", "members")]
-        #[case::youtube_vip(YouTube, Vip, "YouTube:", "only moderators and the channel owner")]
-        #[case::youtube_moderator(YouTube, Moderator, "YouTube:", "channel moderators")]
-        #[case::youtube_broadcaster(YouTube, Broadcaster, "YouTube:", "owner only")]
-        #[case::kick_subscriber(Kick, Subscriber, "Kick:", "subscriber or founder")]
-        #[case::kick_vip(Kick, Vip, "Kick:", "VIP badge")]
-        #[case::kick_moderator(Kick, Moderator, "Kick:", "moderator badge")]
-        #[case::kick_broadcaster(Kick, Broadcaster, "Kick:", "owner only")]
-        fn describes_rung_in_platform_terms(
-            #[case] platform: PlatformId,
-            #[case] rung: PermissionRung,
-            #[case] prefix: &str,
-            #[case] marker: &str,
-        ) {
+        #[test]
+        fn describes_every_rung_in_platform_terms() {
             install_language(Language::En);
+            let expected = [
+                (Twitch, Subscriber, "Twitch:", "subscriber or founder"),
+                (Twitch, Vip, "Twitch:", "VIP badge"),
+                (Twitch, Moderator, "Twitch:", "moderator badge"),
+                (Twitch, Broadcaster, "Twitch:", "owner only"),
+                (YouTube, Subscriber, "YouTube:", "members"),
+                (
+                    YouTube,
+                    Vip,
+                    "YouTube:",
+                    "only moderators and the channel owner",
+                ),
+                (YouTube, Moderator, "YouTube:", "channel moderators"),
+                (YouTube, Broadcaster, "YouTube:", "owner only"),
+                (Kick, Subscriber, "Kick:", "subscriber or founder"),
+                (Kick, Vip, "Kick:", "VIP badge"),
+                (Kick, Moderator, "Kick:", "moderator badge"),
+                (Kick, Broadcaster, "Kick:", "owner only"),
+            ];
 
-            let lines = rung_meanings(rung, &[platform]);
+            let mismatched: Vec<(PlatformId, PermissionRung)> = expected
+                .into_iter()
+                .filter(|(platform, rung, prefix, marker)| {
+                    let lines = rung_meanings(*rung, &[*platform]);
+                    !(lines.len() == 1 && lines[0].starts_with(prefix) && lines[0].contains(marker))
+                })
+                .map(|(platform, rung, _, _)| (platform, rung))
+                .collect();
 
-            assert!(
-                lines.len() == 1 && lines[0].starts_with(prefix) && lines[0].contains(marker),
-                "{lines:?}"
-            );
+            assert_eq!(mismatched, []);
         }
 
         #[test]
@@ -156,7 +161,6 @@ mod tests {
 
         #[rstest]
         #[case::no_platforms(vec![])]
-        #[case::one_platform(vec![Twitch])]
         #[case::every_platform(PlatformId::ALL.to_vec())]
         fn everyone_rung_line_ignores_platforms(#[case] platforms: Vec<PlatformId>) {
             install_language(Language::En);

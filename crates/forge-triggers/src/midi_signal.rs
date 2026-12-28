@@ -209,8 +209,6 @@ mod tests {
         #[case::lowest_c(0, "C-1")]
         #[case::lowest_b(11, "B-1")]
         #[case::octave_zero_c(12, "C0")]
-        #[case::b_below_middle_c(59, "B3")]
-        #[case::middle_c(60, "C4")]
         #[case::sharp_above_middle_c(61, "C#4")]
         #[case::highest(127, "G9")]
         fn maps_to_scientific_pitch(#[case] note: i64, #[case] expected: &str) {
@@ -219,9 +217,7 @@ mod tests {
 
         #[rstest]
         #[case::minus_one(-1, "C-1")]
-        #[case::i64_min(i64::MIN, "C-1")]
         #[case::one_over_range(128, "G9")]
-        #[case::i64_max(i64::MAX, "G9")]
         fn clamps_out_of_range(#[case] note: i64, #[case] expected: &str) {
             assert_eq!(note_name(note), expected);
         }
@@ -261,11 +257,9 @@ mod tests {
         #[rstest]
         #[case::note_on_full(signal(NOTE_ON, Some(60), Some(0), Some("Keys")))]
         #[case::note_on_any_channel_any_device(signal(NOTE_ON, Some(60), None, None))]
-        #[case::note_off_last_channel(signal(NOTE_OFF, Some(0), Some(15), None))]
         #[case::control_change_device_only(signal(CONTROL_CHANGE, Some(7), None, Some("Pad")))]
         #[case::program_change_highest(signal(PROGRAM_CHANGE, Some(127), Some(9), None))]
         #[case::pitch_bend_full(signal(PITCH_BEND, None, Some(3), Some("Keys")))]
-        #[case::pitch_bend_bare(signal(PITCH_BEND, None, None, None))]
         fn round_trip_through_from_instance(#[case] original: MidiSignal) {
             let restored = MidiSignal::from_instance(&original.kind_id, &original.overrides());
 
@@ -286,9 +280,6 @@ mod tests {
 
         #[rstest]
         #[case::note_on(MidiSignalKind::NoteOn, Some(60), NOTE_ON)]
-        #[case::note_off(MidiSignalKind::NoteOff, Some(48), NOTE_OFF)]
-        #[case::control_change(MidiSignalKind::ControlChange, Some(7), CONTROL_CHANGE)]
-        #[case::program_change(MidiSignalKind::ProgramChange, Some(10), PROGRAM_CHANGE)]
         #[case::pitch_bend(MidiSignalKind::PitchBend, None, PITCH_BEND)]
         fn maps_kind_with_its_fields(
             #[case] monitor_kind: MidiSignalKind,

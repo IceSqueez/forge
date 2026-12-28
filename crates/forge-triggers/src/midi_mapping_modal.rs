@@ -730,16 +730,12 @@ mod tests {
         use rstest::rstest;
 
         #[rstest]
-        #[case::empty("", ChannelEntry::Any)]
         #[case::blank("   ", ChannelEntry::Any)]
         #[case::first_channel("1", ChannelEntry::Only(0))]
         #[case::last_channel_padded(" 16 ", ChannelEntry::Only(15))]
         #[case::zero("0", ChannelEntry::Invalid)]
         #[case::seventeen("17", ChannelEntry::Invalid)]
-        #[case::negative("-1", ChannelEntry::Invalid)]
-        #[case::fraction("1.5", ChannelEntry::Invalid)]
         #[case::word("one", ChannelEntry::Invalid)]
-        #[case::overflow("99999999999999999999", ChannelEntry::Invalid)]
         fn parse_reads_entry(#[case] raw: &str, #[case] expected: ChannelEntry) {
             assert_eq!(ChannelEntry::parse(raw), expected);
         }

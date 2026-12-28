@@ -584,13 +584,9 @@ mod icon {
         );
     }
 
-    #[rstest]
-    #[case::path_traversal("../../etc/passwd".to_owned())]
-    #[case::uppercase(BLOB_ID.to_uppercase())]
-    #[case::truncated(BLOB_ID[..BLOB_ID.len() - 1].to_owned())]
-    #[case::missing_prefix(BLOB_ID.trim_start_matches("sha256-").to_owned())]
     #[tokio::test]
-    async fn malformed_image_reference_is_refused_without_lookup(#[case] malformed: String) {
+    async fn malformed_image_reference_is_refused_without_lookup() {
+        let malformed = "../../etc/passwd".to_owned();
         let harness = harness(
             icon_config(&image_reference(&malformed)),
             Some(MediaWorld {

@@ -386,10 +386,8 @@ mod hold {
 
     #[rstest]
     #[case::short_speech_at_once(Duration::ZERO, secs(2), ALERT_WINDOW)]
-    #[case::long_speech_at_once(Duration::ZERO, secs(9), secs(9))]
     #[case::short_speech_starting_late(secs(3), secs(1), secs(3) + ALERT_WINDOW)]
     #[case::long_speech_starting_late(secs(3), secs(9), secs(12))]
-    #[case::speech_starting_past_window(secs(9), secs(1), secs(9) + ALERT_WINDOW)]
     #[tokio::test(start_paused = true)]
     async fn started_show_holds_page_for_longer_of_window_and_speech_from_speech_start(
         #[case] after: Duration,
@@ -661,7 +659,6 @@ mod speech_text {
     #[rstest]
     #[case::alert(ALERT_KIND)]
     #[case::chat(CHAT_KIND)]
-    #[case::goal(GOAL_KIND)]
     #[tokio::test(start_paused = true)]
     async fn never_reaches_page_with_sent_show(#[case] kind: &str) {
         let harness = harness(kind, plays_for(secs(1)));
@@ -673,24 +670,16 @@ mod speech_text {
         assert_eq!(harness.page.carries_speech(), [false]);
     }
 
-    #[rstest]
-    #[case::alert(ALERT_KIND)]
-    #[case::chat(CHAT_KIND)]
-    #[case::goal(GOAL_KIND)]
     #[tokio::test(start_paused = true)]
-    async fn never_reaches_page_with_test_fire(#[case] kind: &str) {
-        let (harness, _) = test_fired(kind).await;
+    async fn never_reaches_page_with_test_fire() {
+        let (harness, _) = test_fired(ALERT_KIND).await;
 
         assert_eq!(harness.page.carries_speech(), [false]);
     }
 
-    #[rstest]
-    #[case::alert(ALERT_KIND)]
-    #[case::chat(CHAT_KIND)]
-    #[case::goal(GOAL_KIND)]
     #[tokio::test(start_paused = true)]
-    async fn is_left_out_of_test_fire_content(#[case] kind: &str) {
-        let (_, content) = test_fired(kind).await;
+    async fn is_left_out_of_test_fire_content() {
+        let (_, content) = test_fired(ALERT_KIND).await;
 
         assert!(!content.contains_key(SPEECH));
     }

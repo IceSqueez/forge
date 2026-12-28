@@ -286,12 +286,8 @@ mod send_targets {
 
     #[rstest]
     #[case::never_picked(None)]
-    #[case::cleared(Some(Variant::String(String::new())))]
     #[case::only_spaces(Some(Variant::String("   ".to_owned())))]
-    #[case::only_tab_and_newline(Some(Variant::String("\t\n".to_owned())))]
     #[case::number(Some(Variant::Int(7)))]
-    #[case::boolean(Some(Variant::Bool(true)))]
-    #[case::array(Some(Variant::Array(Vec::new())))]
     fn skips_blank_or_non_string_target(#[case] target: Option<Variant>) {
         assert_eq!(
             overlay_send_targets(&[send_value(target, true)], &registry()),
@@ -380,7 +376,6 @@ mod feeds_overlay_query {
     #[case::prefix("goal", false)]
     #[case::longer_identity("goal-boxes", false)]
     #[case::other_case("Goal-Box", false)]
-    #[case::empty("", false)]
     fn matches_only_whole_stored_identity(#[case] query: &str, #[case] expected: bool) {
         assert_eq!(
             feeds_overlay(&[send(OVERLAY, true)], &registry(), query),

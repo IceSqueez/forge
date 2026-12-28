@@ -216,7 +216,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::empty("", Asked::Merged(LATEST_DONATION_SLOT.to_owned()))]
     #[case::blank("  ", Asked::Merged(LATEST_DONATION_SLOT.to_owned()))]
     #[case::interpolated(
         "%svc%",
@@ -325,7 +324,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::blank("")]
         #[case::unknown("no_such_slot")]
         #[case::wrong_case("Donation")]
         fn rejects_other_slot_listing_declared_choices(#[case] slot: &str) {

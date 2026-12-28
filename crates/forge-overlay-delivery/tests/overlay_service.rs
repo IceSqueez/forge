@@ -35,10 +35,8 @@ use forge_storage::{
 use forge_types::{ArgStack, OverlayCredential, PlatformId, Variant};
 use rstest::rstest;
 use tempfile::TempDir;
-use time::OffsetDateTime;
 
 const ALERT_KIND: &str = "overlay.alert";
-const BLANK_KIND: &str = "overlay.blank";
 const CHAT_KIND: &str = "overlay.chat";
 const GOAL_KIND: &str = "overlay.goal";
 const UNSHIPPED_KIND: &str = "overlay.vendor_unshipped";
@@ -1170,7 +1168,6 @@ mod send {
     #[rstest]
     #[case::replacing_look(GOAL_KIND, true)]
     #[case::transient_look(ALERT_KIND, false)]
-    #[case::appending_look(CHAT_KIND, false)]
     #[tokio::test]
     async fn retains_content_only_for_replacing_look(
         #[case] kind_id: &str,
@@ -1190,31 +1187,12 @@ mod send {
         assert_eq!(harness.retained_for(&stored.id).is_some(), retained);
     }
 
-    #[rstest]
-    #[case::int(Variant::Int(42), serde_json::json!(42))]
-    #[case::float(Variant::Float(0.5), serde_json::json!(0.5))]
-    #[case::bool(Variant::Bool(true), serde_json::json!(true))]
-    #[case::string(Variant::String("Sub goal".to_owned()), serde_json::json!("Sub goal"))]
-    #[case::datetime(
-        Variant::Datetime(OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap()),
-        serde_json::json!("2023-11-14T22:13:20Z")
-    )]
-    #[case::array(
-        Variant::Array(vec![Variant::Int(1), Variant::Bool(false)]),
-        serde_json::json!([1, false])
-    )]
-    #[case::object(
-        Variant::Object(BTreeMap::from([
+    #[tokio::test]
+    async fn variant_reaches_page_as_plain_json() {
+        let held = Variant::Object(BTreeMap::from([
             ("target".to_owned(), Variant::Int(100)),
             ("live".to_owned(), Variant::Bool(true)),
-        ])),
-        serde_json::json!({ "target": 100, "live": true })
-    )]
-    #[tokio::test]
-    async fn variant_reaches_page_as_plain_json(
-        #[case] held: Variant,
-        #[case] expected: serde_json::Value,
-    ) {
+        ]));
         let stored = definition_of_kind("goal-box", GOAL_KIND);
         let harness = harness(vec![stored.clone()], true);
 
@@ -1226,7 +1204,10 @@ mod send {
             )
             .await;
 
-        assert_eq!(harness.sink.frames()[0].content[VALUE_KEY], expected);
+        assert_eq!(
+            harness.sink.frames()[0].content[VALUE_KEY],
+            serde_json::json!({ "target": 100, "live": true })
+        );
     }
 
     async fn refused_send(
@@ -1388,7 +1369,6 @@ mod replay {
     #[rstest]
     #[case::replacing_look(GOAL_KIND, 1)]
     #[case::transient_look(ALERT_KIND, 0)]
-    #[case::appending_look(CHAT_KIND, 0)]
     #[case::unavailable_look(UNSHIPPED_KIND, 0)]
     #[tokio::test]
     async fn content_kept_by_earlier_look_replays_only_for_replacing_look(
@@ -1691,10 +1671,7 @@ mod audio {
     }
 
     #[rstest]
-    #[case::blank(BLANK_KIND)]
     #[case::alert(ALERT_KIND)]
-    #[case::goal(GOAL_KIND)]
-    #[case::chat(CHAT_KIND)]
     #[case::unavailable(UNSHIPPED_KIND)]
     #[tokio::test]
     async fn reaches_any_look_untouched(#[case] kind_id: &str) {

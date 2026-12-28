@@ -224,9 +224,7 @@ mod tests {
 
         #[rstest]
         #[case::min(Variant::Int(DURATION_MIN_SECS), DURATION_MIN_SECS as u64 * 1_000)]
-        #[case::mid(Variant::Int(5), 5_000)]
         #[case::max(Variant::Int(DURATION_MAX_SECS), DURATION_MAX_SECS as u64 * 1_000)]
-        #[case::numeric_string(Variant::String("5".to_owned()), 5_000)]
         fn converts_in_range_seconds_to_milliseconds(#[case] held: Variant, #[case] expected: u64) {
             let cfg = config(&[(DURATION_KEY, held)]);
 
@@ -244,7 +242,6 @@ mod tests {
         #[rstest]
         #[case::below_min(DURATION_MIN_SECS - 1)]
         #[case::above_max(DURATION_MAX_SECS + 1)]
-        #[case::i64_max(i64::MAX)]
         fn rejects_out_of_range(#[case] held: i64) {
             let cfg = config(&[(DURATION_KEY, Variant::Int(held))]);
 

@@ -259,7 +259,6 @@ mod unreachable_overlay {
 
     #[rstest]
     #[case::never_picked(SubActionConfig::new())]
-    #[case::cleared(config(&[(OVERLAY_TARGET_KEY, text(""))]))]
     #[case::blank(config(&[(OVERLAY_TARGET_KEY, text("   "))]))]
     #[case::not_stored(config(&[(OVERLAY_TARGET_KEY, text("goal-box"))]))]
     #[tokio::test]

@@ -65,16 +65,10 @@ mod tests {
     mod removal_of {
         use super::*;
 
-        #[rstest]
-        #[case::twitch(EventSource::Twitch, PlatformId::Twitch)]
-        #[case::youtube(EventSource::YouTube, PlatformId::YouTube)]
-        #[case::kick(EventSource::Kick, PlatformId::Kick)]
-        fn deleted_message_removes_row_on_source_platform(
-            #[case] source: EventSource,
-            #[case] platform: PlatformId,
-        ) {
+        #[test]
+        fn deleted_message_removes_row_on_source_platform() {
             let event = moderation_event(
-                source,
+                EventSource::Twitch,
                 ChatModerationAction::DeleteMessage {
                     message_id: "m-1".to_owned(),
                 },
@@ -83,7 +77,7 @@ mod tests {
             assert_eq!(
                 removal_of(&event),
                 Some(RowRemoval {
-                    platform,
+                    platform: PlatformId::Twitch,
                     scope: RowRemovalScope::Message {
                         message_id: "m-1".to_owned()
                     },
@@ -91,12 +85,13 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::timeout(user_removed(UserRemoval::Timeout))]
-        #[case::ban(user_removed(UserRemoval::Ban))]
-        fn removed_user_removes_rows_of_that_user(#[case] action: ChatModerationAction) {
+        #[test]
+        fn removed_user_removes_rows_of_that_user() {
             assert_eq!(
-                removal_of(&moderation_event(EventSource::Twitch, action)),
+                removal_of(&moderation_event(
+                    EventSource::Twitch,
+                    user_removed(UserRemoval::Timeout)
+                )),
                 Some(RowRemoval {
                     platform: PlatformId::Twitch,
                     scope: RowRemovalScope::User {

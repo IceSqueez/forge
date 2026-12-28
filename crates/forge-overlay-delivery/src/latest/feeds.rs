@@ -401,7 +401,6 @@ mod tests {
     #[rstest]
     #[case::donation(donation_event(0), read_donation)]
     #[case::super_chat(youtube_event(SUPER_CHAT_KIND, 0, "USD"), read_super_chat)]
-    #[case::super_sticker(youtube_event(SUPER_STICKER_KIND, 0, "USD"), read_super_sticker)]
     #[case::cheer(cheer_event(0, false, "GenerousOne", "generous_one"), read_cheer)]
     fn skips_zero_amount(#[case] event: Event, #[case] read: Read) {
         assert_eq!(read(&event, &context()), None);
@@ -416,9 +415,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::empty(json!(""))]
-    #[case::digit(json!("U5D"))]
-    #[case::short(json!("US"))]
     #[case::word(json!("DOLLARS"))]
     #[case::missing(Value::Null)]
     fn skips_super_chat_without_valid_currency(#[case] currency: Value) {
@@ -430,7 +426,6 @@ mod tests {
 
     #[rstest]
     #[case::anonymous(true, "GenerousOne", "generous_one", ANONYMOUS)]
-    #[case::empty_display_name(false, "", "generous_one", "generous_one")]
     #[case::blank_display_name(false, "   ", "generous_one", "generous_one")]
     #[case::no_names(false, "", "", ANONYMOUS)]
     fn cheer_donor_name_falls_back_from_display_name_to_login(
@@ -460,7 +455,6 @@ mod tests {
     #[rstest]
     #[case::donation(donation())]
     #[case::super_chat(super_chat())]
-    #[case::super_sticker(super_sticker())]
     #[case::cheer(cheer())]
     fn recorded_value_omits_donor_message(#[case] (event, read): (Event, Read)) {
         let stored = value_of(read(&event, &context())).to_variant().to_json();

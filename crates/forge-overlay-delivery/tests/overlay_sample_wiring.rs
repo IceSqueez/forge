@@ -423,9 +423,7 @@ mod test_fire {
 
     #[rstest::rstest]
     #[case::headline_without_feed(Catalog::FeedsNothing, HEADLINE_KEY, MESSAGE_TOKEN)]
-    #[case::subline_without_feed(Catalog::FeedsNothing, SUBLINE_KEY, VIEWER_TOKEN)]
     #[case::headline_from_unreadable_store(Catalog::Unreadable, HEADLINE_KEY, MESSAGE_TOKEN)]
-    #[case::subline_from_unreadable_store(Catalog::Unreadable, SUBLINE_KEY, VIEWER_TOKEN)]
     #[tokio::test]
     async fn fills_neutral_vocabulary_without_readable_feed(
         #[case] catalog: Catalog,

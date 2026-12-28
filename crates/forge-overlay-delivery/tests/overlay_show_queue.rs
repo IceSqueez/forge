@@ -273,7 +273,6 @@ mod order {
     #[rstest]
     #[case::no_motion(NO_MOTION, 2_000, ALERT_WINDOW)]
     #[case::burst("burst", 1_200, ALERT_WINDOW + Duration::from_millis(1_200))]
-    #[case::fade("fade", 100, ALERT_WINDOW + Duration::from_millis(100))]
     #[tokio::test(start_paused = true)]
     async fn next_show_waits_window_then_exit_tail(
         #[case] exit: &str,

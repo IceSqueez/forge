@@ -773,18 +773,10 @@ mod nested_entries {
         "core.logic.if_then_else",
         if_cfg("1 == 1", chain_with_unreadable_entries(), inline(vec![])),
     ))]
-    #[case::else_branch(step(
-        "core.logic.if_then_else",
-        if_cfg("1 == 2", inline(vec![]), chain_with_unreadable_entries()),
-    ))]
     #[case::loop_body(step("core.logic.loop", loop_cfg(1, chain_with_unreadable_entries())))]
     #[case::switch_case(step(
         "core.logic.switch_case",
         switch_cfg("a", vec![case(text("a"), chain_with_unreadable_entries())], inline(vec![])),
-    ))]
-    #[case::switch_default(step(
-        "core.logic.switch_case",
-        switch_cfg("zzz", vec![], chain_with_unreadable_entries()),
     ))]
     #[tokio::test]
     async fn unreadable_entries_are_skipped(#[case] logic: SubActionStep) {

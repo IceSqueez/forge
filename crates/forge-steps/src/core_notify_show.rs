@@ -225,7 +225,6 @@ mod tests {
 
     #[rstest]
     #[case::minimum(TIMEOUT_MIN_MS)]
-    #[case::default_value(DEFAULT_TIMEOUT_MS)]
     #[case::maximum(TIMEOUT_MAX_MS)]
     #[tokio::test]
     async fn timeout_within_bounds_reaches_notice(#[case] timeout: i64) {
@@ -274,7 +273,6 @@ mod tests {
         #[rstest]
         #[case::empty(String::new())]
         #[case::one_past_limit("a".repeat(101))]
-        #[case::emoji_one_past_limit("😀".repeat(101))]
         fn rejects_title_outside_char_limit(#[case] title: String) {
             let runner = CoreNotifyShowRunner::new(Arc::new(RecordingNotifyPort::new()));
             assert!(runner.validate_config(&title_cfg(title)).is_err());

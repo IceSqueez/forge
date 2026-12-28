@@ -145,21 +145,34 @@ mod tests {
     use super::*;
     use forge_registry::ConfigReason;
     use forge_types::Variant;
-    use rstest::rstest;
 
     fn level_config(level: &str) -> SubActionConfig {
         SubActionConfig::from([(LEVEL.key.to_owned(), Variant::String(level.to_owned()))])
     }
 
-    #[rstest]
-    #[case::trace("trace", LogLevel::Trace)]
-    #[case::debug("debug", LogLevel::Debug)]
-    #[case::info("info", LogLevel::Info)]
-    #[case::warn("warn", LogLevel::Warn)]
-    #[case::error("error", LogLevel::Error)]
-    fn stored_level_maps_to_its_log_level(#[case] stored: &str, #[case] expected: LogLevel) {
-        let (level, _) = read_config(&level_config(stored), &ArgStack::new()).unwrap();
-        assert_eq!(level, expected);
+    #[test]
+    fn stored_level_maps_to_its_log_level() {
+        let stored = ["trace", "debug", "info", "warn", "error"];
+
+        let levels: Vec<LogLevel> = stored
+            .into_iter()
+            .map(|level| {
+                read_config(&level_config(level), &ArgStack::new())
+                    .unwrap()
+                    .0
+            })
+            .collect();
+
+        assert_eq!(
+            levels,
+            [
+                LogLevel::Trace,
+                LogLevel::Debug,
+                LogLevel::Info,
+                LogLevel::Warn,
+                LogLevel::Error
+            ]
+        );
     }
 
     #[test]

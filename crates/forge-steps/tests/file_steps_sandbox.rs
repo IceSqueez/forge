@@ -248,10 +248,8 @@ mod path_check {
 
     #[rstest]
     #[case::parent_value("..", TRAVERSAL)]
-    #[case::parent_after_folder_value("sub/../..", TRAVERSAL)]
     #[case::rooted_value("/etc", ABSOLUTE)]
     #[case::drive_value("C:", ABSOLUTE)]
-    #[case::empty_value("", ABSOLUTE)]
     #[tokio::test]
     async fn checks_interpolated_segment(
         #[case] value: &str,

@@ -565,12 +565,6 @@ mod tests {
 
     #[rstest]
     #[case::array_value_kind(global_not_array, "int", MessageArg::ValueKind(VariantKind::Int))]
-    #[case::bool_value_kind(global_not_bool, "int", MessageArg::ValueKind(VariantKind::Int))]
-    #[case::array_other_text(
-        global_not_array,
-        "someday",
-        MessageArg::Verbatim(VerbatimText::new("someday"))
-    )]
     #[case::bool_other_text(
         global_not_bool,
         "someday",

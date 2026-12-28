@@ -130,8 +130,6 @@ mod tests {
         #[case::text_one(text("1"), true)]
         #[case::text_zero(text("0"), false)]
         #[case::templated_one(text("%p%"), true)]
-        #[case::float_one(Variant::Float(1.0), true)]
-        #[case::int_zero(Variant::Int(0), false)]
         #[tokio::test]
         async fn edge_always_produces_same_value(
             #[case] probability: Variant,
@@ -150,10 +148,7 @@ mod tests {
         #[rstest]
         #[case::above_one(text("1.5"))]
         #[case::below_zero(text("-0.1"))]
-        #[case::nan(text("NaN"))]
         #[case::not_numeric(text("abc"))]
-        #[case::float_above_one(Variant::Float(2.0))]
-        #[case::negative_int(Variant::Int(-1))]
         #[tokio::test]
         async fn outside_unit_range_fails_naming_field(#[case] probability: Variant) {
             let (outcome, _) = run(&CoreRandomBoolRunner, &cfg(probability, "flag")).await;

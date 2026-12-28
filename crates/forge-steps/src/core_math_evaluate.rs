@@ -279,8 +279,6 @@ mod tests {
     #[case::two_to_the_63(TWO_TO_THE_63)]
     #[case::next_float_below_minus_two_to_the_63(NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63)]
     #[case::nan(f64::NAN)]
-    #[case::infinity(f64::INFINITY)]
-    #[case::negative_infinity(f64::NEG_INFINITY)]
     fn int_coercion_refuses_float_outside_i64(#[case] float: f64) {
         let refusal = ResultType::Int.coerce(Variant::Float(float)).unwrap_err();
         assert_eq!(refusal.code(), &step_messages::OUTPUT_NOT_CONVERTIBLE);

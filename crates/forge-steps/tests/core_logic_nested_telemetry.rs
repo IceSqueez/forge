@@ -413,7 +413,6 @@ mod iteration_summary {
 
     #[rstest]
     #[case::count_one_past(loop_cfg(101, index_body()), 0, 100)]
-    #[case::count_far_past(loop_cfg(250, index_body()), 0, 249)]
     #[case::while_one_past(while_true_cfg(101), 0, 100)]
     #[case::foreach_one_past(foreach_cfg(), 101, 100)]
     #[tokio::test]

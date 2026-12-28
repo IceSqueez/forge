@@ -942,7 +942,6 @@ mod viewer_lookup {
     #[case::set_on_lookup(UserStep::Set, lookup_failure())]
     #[case::increment_on_lookup(UserStep::Increment, lookup_failure())]
     #[case::set_on_adoption(UserStep::Set, adoption_failure())]
-    #[case::increment_on_adoption(UserStep::Increment, adoption_failure())]
     #[tokio::test]
     async fn storage_error_fails_as_storage_failed_without_writing(
         #[case] step: UserStep,

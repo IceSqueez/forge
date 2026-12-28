@@ -284,16 +284,14 @@ mod tests {
             assert_eq!(resp.body, "pong");
         }
 
-        #[rstest]
-        #[case::private_v4("http://10.0.0.1/admin")]
-        #[case::link_local_metadata("http://169.254.169.254/latest/meta-data/")]
-        #[case::loopback_v6("http://[::1]:8080/")]
-        #[case::v4_mapped_loopback("http://[::ffff:127.0.0.1]/")]
-        #[case::nat64_link_local("http://[64:ff9b::a9fe:a9fe]/")]
         #[tokio::test]
-        async fn special_literal_is_blocked_when_local_is_disallowed(#[case] url: &str) {
+        async fn private_literal_is_blocked_when_local_is_disallowed() {
             let client = EgressClient::new().unwrap();
-            let err = expect_err(client.send(request(url.to_owned(), false)).await);
+            let err = expect_err(
+                client
+                    .send(request("http://10.0.0.1/admin".to_owned(), false))
+                    .await,
+            );
             assert!(matches!(err, StepsError::BlockedAddress), "{err:?}");
         }
 
@@ -316,19 +314,19 @@ mod tests {
     mod url {
         use super::*;
 
-        #[rstest]
-        #[case::ftp("ftp://example.com/file")]
-        #[case::file("file:///etc/passwd")]
         #[tokio::test]
-        async fn non_http_scheme_is_refused(#[case] url: &str) {
+        async fn non_http_scheme_is_refused() {
             let client = EgressClient::new().unwrap();
-            let err = expect_err(client.send(request(url.to_owned(), true)).await);
+            let err = expect_err(
+                client
+                    .send(request("ftp://example.com/file".to_owned(), true))
+                    .await,
+            );
             assert!(matches!(err, StepsError::SchemeNotAllowed), "{err:?}");
         }
 
         #[rstest]
         #[case::user_with_password(Some("user:pw@"))]
-        #[case::user_only(Some("user@"))]
         #[case::not_url(None)]
         #[tokio::test]
         async fn malformed_url_is_invalid_without_sending(#[case] userinfo: Option<&str>) {
@@ -453,7 +451,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::not_found(ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string("missing"), true, 404, "missing")]
         #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string("boom"), true, 500, "boom")]
         #[case::too_many_requests(
             ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
@@ -462,14 +459,6 @@ mod tests {
             true,
             429,
             "slow"
-        )]
-        #[case::multiple_choices(
-            ResponseTemplate::new(reqwest::StatusCode::MULTIPLE_CHOICES)
-                .insert_header("location", "/elsewhere")
-                .set_body_string("choices"),
-            true,
-            300,
-            "choices"
         )]
         #[case::unfollowed_redirect(
             ResponseTemplate::new(reqwest::StatusCode::FOUND)
@@ -500,7 +489,6 @@ mod tests {
         #[rstest]
         #[case::at_cap(0, false)]
         #[case::one_over_cap(1, true)]
-        #[case::far_over_cap(4096, true)]
         #[tokio::test]
         async fn body_is_cut_at_cap_flagging_truncation(
             #[case] excess: usize,

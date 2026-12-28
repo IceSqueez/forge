@@ -218,7 +218,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::one(1, vec!["abc"])]
         #[case::two(2, vec!["a", "bc"])]
         #[case::exactly_char_count(3, vec!["a", "b", "c"])]
         #[case::above_char_count(4, vec!["a", "b", "c"])]

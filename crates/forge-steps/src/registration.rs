@@ -446,39 +446,46 @@ mod tests {
             (runner, key, config)
         }
 
-        #[rstest]
-        #[case::time_add_unit("time_add_unit")]
-        #[case::time_diff_unit("time_diff_unit")]
-        #[case::trim_mode("trim_mode")]
-        #[case::length_mode("length_mode")]
-        #[case::now_format("now_format")]
-        fn fails_validation_naming_field(#[case] name: &str) {
-            let (runner, key, config) = choice_case(name);
-            assert!(matches!(
-                runner.validate_config(&config),
-                Err(RegistryError::InvalidConfig(problem))
-                    if problem.field.as_deref() == Some(key)
-            ));
+        const CHOICE_CASES: [&str; 5] = [
+            "time_add_unit",
+            "time_diff_unit",
+            "trim_mode",
+            "length_mode",
+            "now_format",
+        ];
+
+        #[test]
+        fn fails_validation_naming_field() {
+            let accepted: Vec<&str> = CHOICE_CASES
+                .into_iter()
+                .filter(|name| {
+                    let (runner, key, config) = choice_case(name);
+                    !matches!(
+                        runner.validate_config(&config),
+                        Err(RegistryError::InvalidConfig(problem))
+                            if problem.field.as_deref() == Some(key)
+                    )
+                })
+                .collect();
+
+            assert_eq!(accepted, Vec::<&str>::new());
         }
 
-        #[rstest]
-        #[case::time_add_unit("time_add_unit")]
-        #[case::time_diff_unit("time_diff_unit")]
-        #[case::trim_mode("trim_mode")]
-        #[case::length_mode("length_mode")]
-        #[case::now_format("now_format")]
         #[tokio::test]
-        async fn fails_run_naming_field_without_variables(#[case] name: &str) {
-            let (runner, key, config) = choice_case(name);
-            let stack = ArgStack::new();
-            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
-            let (telemetry, produced) = runner.execute(&config, &ctx).await;
-            assert!(
-                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(key)),
-                "{:?}",
-                telemetry.outcome
-            );
-            assert!(produced.is_none());
+        async fn fails_run_naming_field_without_variables() {
+            let mut accepted = Vec::new();
+            for name in CHOICE_CASES {
+                let (runner, key, config) = choice_case(name);
+                let stack = ArgStack::new();
+                let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+                let (telemetry, produced) = runner.execute(&config, &ctx).await;
+                let rejected = matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(key));
+                if !rejected || produced.is_some() {
+                    accepted.push((name, telemetry.outcome));
+                }
+            }
+
+            assert_eq!(accepted, Vec::new());
         }
     }
 }

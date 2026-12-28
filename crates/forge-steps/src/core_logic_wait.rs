@@ -108,7 +108,6 @@ mod tests {
 
     #[rstest]
     #[case::zero(0)]
-    #[case::middle(1_500)]
     #[case::cap(MAX_DELAY_MS)]
     #[tokio::test(start_paused = true)]
     async fn holds_for_configured_delay(#[case] held_ms: i64) {

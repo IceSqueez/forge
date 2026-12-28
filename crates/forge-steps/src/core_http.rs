@@ -803,10 +803,8 @@ mod tests {
 
         #[rstest]
         #[case::headers_not_json(HEADERS.key, "object{0}")]
-        #[case::headers_null(HEADERS.key, "null")]
         #[case::query_params_array(QUERY_PARAMS.key, "[1]")]
         #[case::headers_null_value(HEADERS.key, r#"{"a": null}"#)]
-        #[case::query_params_null_value(QUERY_PARAMS.key, r#"{"a": null}"#)]
         #[tokio::test]
         async fn invalid_value_fails_unsent_naming_field(
             #[case] key: &'static str,

@@ -378,16 +378,18 @@ mod tests {
             ));
         }
 
-        #[rstest]
-        #[case::iso8601("iso8601")]
-        #[case::unix_seconds("unix_seconds")]
-        #[case::unix_millis("unix_millis")]
-        fn ignores_custom_pattern_outside_custom_mode(#[case] format: &str) {
-            assert!(
-                CoreTimeNowRunner
-                    .validate_config(&cfg(format, "yyyy qqq", "now"))
-                    .is_ok()
-            );
+        #[test]
+        fn ignores_custom_pattern_outside_custom_mode() {
+            let refused: Vec<&str> = ["iso8601", "unix_seconds", "unix_millis"]
+                .into_iter()
+                .filter(|format| {
+                    CoreTimeNowRunner
+                        .validate_config(&cfg(format, "yyyy qqq", "now"))
+                        .is_err()
+                })
+                .collect();
+
+            assert_eq!(refused, Vec::<&str>::new());
         }
     }
 }

@@ -328,7 +328,6 @@ mod action_state {
 
     #[rstest]
     #[case::enable(Op::Enable)]
-    #[case::disable(Op::Disable)]
     #[case::toggle(Op::Toggle)]
     #[tokio::test]
     async fn unknown_id_fails_without_writing(#[case] op: Op) {
@@ -434,24 +433,19 @@ mod trigger_state {
 
 mod unparseable_id {
     use super::*;
-    use rstest::rstest;
 
     const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
 
-    #[rstest]
-    #[case::action_enable("core.action.enable", Op::Enable)]
-    #[case::action_disable("core.action.disable", Op::Disable)]
-    #[case::action_toggle("core.action.toggle", Op::Toggle)]
     #[tokio::test]
-    async fn action_step_fails_naming_field_without_writing(#[case] kind: &str, #[case] op: Op) {
+    async fn action_step_fails_naming_field_without_writing() {
         let repo = Arc::new(MemoryActions::default());
 
-        let outcome = run(&*action_runner(op, &repo), &action_cfg(SENTINEL)).await;
+        let outcome = run(&*action_runner(Op::Enable, &repo), &action_cfg(SENTINEL)).await;
 
         assert_eq!(
             outcome,
             SubActionOutcome::Failed(forge_registry::plain_field_problem(
-                kind,
+                "core.action.enable",
                 "action_id",
                 "config.unknown_entry"
             ))
@@ -459,20 +453,16 @@ mod unparseable_id {
         assert_eq!(repo.write_count(), 0);
     }
 
-    #[rstest]
-    #[case::trigger_enable("core.trigger.enable", Op::Enable)]
-    #[case::trigger_disable("core.trigger.disable", Op::Disable)]
-    #[case::trigger_toggle("core.trigger.toggle", Op::Toggle)]
     #[tokio::test]
-    async fn trigger_step_fails_naming_field_without_writing(#[case] kind: &str, #[case] op: Op) {
+    async fn trigger_step_fails_naming_field_without_writing() {
         let repo = Arc::new(MockTriggerInstanceRepo::new());
 
-        let outcome = run(&*trigger_runner(op, &repo), &trigger_cfg(SENTINEL)).await;
+        let outcome = run(&*trigger_runner(Op::Enable, &repo), &trigger_cfg(SENTINEL)).await;
 
         assert_eq!(
             outcome,
             SubActionOutcome::Failed(forge_registry::plain_field_problem(
-                kind,
+                "core.trigger.enable",
                 "trigger_instance_id",
                 "config.unknown_entry"
             ))

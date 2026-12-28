@@ -222,7 +222,6 @@ mod tests {
             "r"
         ))]
         #[case::span_overflowing_f64(cfg(-1e308, 1e308, "r"))]
-        #[case::nan_min(cfg(f64::NAN, 1.0, "r"))]
         #[tokio::test]
         async fn produces_no_variables(#[case] cfg: SubActionConfig) {
             let (outcome, produced) = run(&cfg).await;

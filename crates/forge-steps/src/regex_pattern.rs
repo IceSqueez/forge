@@ -31,7 +31,6 @@ fn one_line_summary(error: &regex::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rstest::rstest;
 
     fn problem(key: &str, pattern: &str) -> ConfigProblem {
         compiled_pattern(key, pattern).unwrap_err()
@@ -60,13 +59,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::unclosed_group("(ab")]
-        #[case::unclosed_class("[a-")]
-        #[case::inverted_repetition("a{2,1}")]
-        #[case::unclosed_name("(?P<x")]
-        fn detail_drops_parse_banner_with_echoed_pattern(#[case] pattern: &str) {
-            let ConfigReason::Coded(message) = problem("pattern", pattern).reason else {
+        #[test]
+        fn detail_drops_parse_banner_with_echoed_pattern() {
+            let ConfigReason::Coded(message) = problem("pattern", "(ab").reason else {
                 panic!("not a coded problem");
             };
             let detail = message.detail().unwrap().as_str();

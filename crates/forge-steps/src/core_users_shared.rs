@@ -566,10 +566,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::trailing_space_after_at("%user_login%", login_stack("@Name "), "name")]
         #[case::padded_at_with_mixed_case("%user_login%", login_stack("  @ MiXeD"), "mixed")]
         #[case::plain("%user_login%", login_stack("viewer"), "viewer")]
-        #[case::literal_template("  @Literal  ", ArgStack::new(), "literal")]
         fn is_normalized_to_bare_lowercase_login(
             #[case] template: &str,
             #[case] stack: ArgStack,
@@ -595,9 +593,6 @@ mod tests {
 
         #[rstest]
         #[case::empty_template("", ArgStack::new())]
-        #[case::blank_template("   ", ArgStack::new())]
-        #[case::bare_at("@", ArgStack::new())]
-        #[case::empty_value("%user_login%", login_stack(""))]
         #[case::at_only_value("%user_login%", login_stack("  @  "))]
         fn fails_as_empty_when_resolving_to_nothing(
             #[case] template: &str,

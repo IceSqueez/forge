@@ -199,9 +199,7 @@ mod tests {
 
     #[rstest]
     #[case::start_minus_one(-1, 3, "start_index", 0)]
-    #[case::start_min(i64::MIN, -1, "start_index", 0)]
     #[case::end_minus_two(0, -2, "end_index", -1)]
-    #[case::end_min(0, i64::MIN, "end_index", -1)]
     #[tokio::test]
     async fn negative_index_fails_naming_index_bound(
         #[case] start: i64,

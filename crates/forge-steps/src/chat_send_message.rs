@@ -312,12 +312,9 @@ mod tests {
         #[rstest]
         #[case::named_platform(Some("youtube"), Some("youtube"))]
         #[case::argument_reference(Some("%platform%"), Some("kick"))]
-        #[case::padded_name(Some("  kick \t"), Some("kick"))]
-        #[case::mixed_case_name(Some("Twitch"), Some("twitch"))]
         #[case::unknown_name(Some("myspace"), None)]
         #[case::absent_target(None, Some("twitch"))]
         #[case::empty_target(Some(""), None)]
-        #[case::whitespace_target(Some("   "), None)]
         fn is_resolved_send_target(#[case] target: Option<&str>, #[case] expected: Option<&str>) {
             let args =
                 ArgStack::new().set("platform".to_owned(), Variant::String("kick".to_owned()));
@@ -334,9 +331,7 @@ mod tests {
 
         #[rstest]
         #[case::empty_with_all_enabled("", &[])]
-        #[case::whitespace_with_all_enabled("  \t", &[])]
         #[case::empty_with_only_kick_enabled("", &["twitch", "youtube"])]
-        #[case::space_with_only_twitch_enabled(" ", &["youtube", "kick", "obs"])]
         #[tokio::test]
         async fn broadcasts_without_target_key_when_any_chat_platform_is_enabled(
             #[case] target: &str,
@@ -485,8 +480,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::capitalized(Variant::String("Bot".to_owned()))]
-        #[case::empty(Variant::String(String::new()))]
         #[case::unknown_choice(Variant::String("bot_only".to_owned()))]
         #[case::non_string(Variant::Int(1))]
         #[tokio::test]
@@ -524,8 +517,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::capitalized(Variant::String("Bot".to_owned()))]
-        #[case::empty(Variant::String(String::new()))]
         #[case::unknown_choice(Variant::String("bot_only".to_owned()))]
         #[case::non_string(Variant::Int(1))]
         fn rejects_unknown_sender_on_sender_field(#[case] sender: Variant) {

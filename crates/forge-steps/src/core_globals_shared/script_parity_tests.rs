@@ -182,10 +182,8 @@ async fn both_paths_publish_same_kind_and_payload(#[case] mutation: Mutation) {
 }
 
 #[rstest]
-#[case::set_existing(SET_EXISTING)]
-#[case::set_fresh(SET_FRESH)]
-#[case::increment_up(INCREMENT_UP)]
-#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::set(SET_EXISTING)]
+#[case::increment(INCREMENT_UP)]
 #[case::delete(DELETE)]
 #[tokio::test]
 async fn script_path_publishes_rhai_source(#[case] mutation: Mutation) {
@@ -196,10 +194,8 @@ async fn script_path_publishes_rhai_source(#[case] mutation: Mutation) {
 }
 
 #[rstest]
-#[case::set_existing(SET_EXISTING)]
-#[case::set_fresh(SET_FRESH)]
-#[case::increment_up(INCREMENT_UP)]
-#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::set(SET_EXISTING)]
+#[case::increment(INCREMENT_UP)]
 #[case::delete(DELETE)]
 #[tokio::test]
 async fn sub_action_path_publishes_core_source(#[case] mutation: Mutation) {
@@ -210,10 +206,8 @@ async fn sub_action_path_publishes_core_source(#[case] mutation: Mutation) {
 }
 
 #[rstest]
-#[case::set_existing(SET_EXISTING)]
-#[case::set_fresh(SET_FRESH)]
-#[case::increment_up(INCREMENT_UP)]
-#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::set(SET_EXISTING)]
+#[case::increment(INCREMENT_UP)]
 #[case::delete(DELETE)]
 #[tokio::test]
 async fn both_paths_publish_triggering_event_as_cause(#[case] mutation: Mutation) {

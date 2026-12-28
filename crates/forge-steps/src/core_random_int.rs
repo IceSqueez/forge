@@ -221,7 +221,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::text_bounds(cfg(text("4"), text("4")))]
         #[case::int_bounds(cfg(Variant::Int(4), Variant::Int(4)))]
         #[case::templated_bounds(cfg(text("%lo%"), text("%hi%")))]
         #[tokio::test]

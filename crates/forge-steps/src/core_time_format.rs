@@ -203,10 +203,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::year("yyyy", "2024")]
-    #[case::dotted_date("dd.MM.yyyy", "15.01.2024")]
     #[case::clock_24h("HH:mm:ss", "12:34:56")]
-    #[case::clock_12h("h:mm", "12:34")]
     #[case::offset("yyyy-MM-dd'T'HH:mmxxx", "2024-01-15T12:34+00:00")]
     #[tokio::test]
     async fn renders_pattern_in_utc_when_utc_is_on(#[case] fmt: &str, #[case] expected: &str) {

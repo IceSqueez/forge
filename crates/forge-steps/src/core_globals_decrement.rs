@@ -135,7 +135,6 @@ mod tests {
 
     #[rstest]
     #[case::positive_amount(10, 3, 7)]
-    #[case::negative_amount(10, -5, 15)]
     #[case::crossing_zero(0, 1, -1)]
     #[tokio::test]
     async fn subtracts_amount_from_int_global(

@@ -260,7 +260,7 @@ jobs:
             ${{ inputs.bin_name }}-*.AppImage
             ${{ inputs.bin_name }}-*.deb
             ${{ inputs.bin_name }}-*.rpm
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: ${{ inputs.retention_days == 0 && 3 || inputs.retention_days }}
 
   macos-universal:

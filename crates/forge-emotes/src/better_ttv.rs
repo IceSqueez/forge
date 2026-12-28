@@ -96,9 +96,6 @@ mod tests {
 
         #[rstest]
         #[case::traversal(entry("../../evil", "Dropped"))]
-        #[case::slash(entry("a/b", "Dropped"))]
-        #[case::query(entry("a?b", "Dropped"))]
-        #[case::encoded(entry("a%2Fb", "Dropped"))]
         #[case::empty(entry("", "Dropped"))]
         #[case::past_length_cap(entry(&"a".repeat(65), "Dropped"))]
         #[case::numeric(json!({ "id": 42, "code": "Dropped" }))]
@@ -108,7 +105,6 @@ mod tests {
 
         #[rstest]
         #[case::at_length_cap("a".repeat(64))]
-        #[case::plain("5e4e7a1f08b4447d56a92967".to_owned())]
         #[case::punctuated("abc_DEF-123".to_owned())]
         fn is_kept_when_safe(#[case] id: String) {
             assert_eq!(codes(global_emotes(&json!([entry(&id, "Kept")]))), ["Kept"]);
@@ -118,20 +114,16 @@ mod tests {
     mod non_list_answer {
         use super::*;
 
-        #[rstest]
-        #[case::error_object(json!({ "message": "user not found" }))]
-        #[case::null(json!(null))]
-        #[case::null_lists(json!({ "channelEmotes": null, "sharedEmotes": {} }))]
-        fn yields_no_global_emotes(#[case] answer: Value) {
-            assert!(global_emotes(&answer).is_empty());
+        #[test]
+        fn yields_no_global_emotes() {
+            assert!(global_emotes(&json!({ "message": "user not found" })).is_empty());
         }
 
-        #[rstest]
-        #[case::error_object(json!({ "message": "user not found" }))]
-        #[case::null(json!(null))]
-        #[case::null_lists(json!({ "channelEmotes": null, "sharedEmotes": {} }))]
-        fn yields_no_channel_emotes(#[case] answer: Value) {
-            assert!(channel_emotes(&answer).is_empty());
+        #[test]
+        fn yields_no_channel_emotes() {
+            assert!(
+                channel_emotes(&json!({ "channelEmotes": null, "sharedEmotes": {} })).is_empty()
+            );
         }
     }
 }

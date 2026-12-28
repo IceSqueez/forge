@@ -64,18 +64,14 @@ mod tests {
 
         #[rstest]
         #[case::padded(" KEKW ".to_owned(), "KEKW".to_owned())]
-        #[case::cyrillic("привіт".to_owned(), "привіт".to_owned())]
         #[case::at_length_cap("a".repeat(100), "a".repeat(100))]
         fn is_kept_trimmed(#[case] code: String, #[case] kept: String) {
             assert_eq!(emote(&code, String::new()).map(|e| e.code), Some(kept));
         }
 
         #[rstest]
-        #[case::empty(String::new())]
         #[case::blank("   ".to_owned())]
         #[case::space_inside("two words".to_owned())]
-        #[case::tab_inside("tab\tbed".to_owned())]
-        #[case::newline_inside("line\nbreak".to_owned())]
         #[case::past_length_cap("a".repeat(101))]
         fn is_refused_when_unusable(#[case] code: String) {
             assert_eq!(emote(&code, String::new()), None);

@@ -39,8 +39,6 @@ impl EmoteCatalog {
 mod tests {
     use std::collections::HashMap;
 
-    use rstest::rstest;
-
     use super::*;
 
     fn url_of(source: EmoteSource) -> String {
@@ -58,17 +56,8 @@ mod tests {
         EmoteCatalog::from_sources(|source| layers.get(&source).map(Vec::as_slice))
     }
 
-    #[rstest]
-    #[case::seven_tv_channel(0, EmoteSource::SevenTvChannel)]
-    #[case::better_ttv_channel(1, EmoteSource::BetterTtvChannel)]
-    #[case::franker_face_z_channel(2, EmoteSource::FrankerFaceZChannel)]
-    #[case::seven_tv_global(3, EmoteSource::SevenTvGlobal)]
-    #[case::better_ttv_global(4, EmoteSource::BetterTtvGlobal)]
-    #[case::franker_face_z_global(5, EmoteSource::FrankerFaceZGlobal)]
-    fn shared_code_takes_image_of_strongest_source_present(
-        #[case] strongest: usize,
-        #[case] source: EmoteSource,
-    ) {
+    #[test]
+    fn shared_code_takes_image_of_strongest_source_present() {
         let order = [
             EmoteSource::SevenTvChannel,
             EmoteSource::BetterTtvChannel,
@@ -77,15 +66,18 @@ mod tests {
             EmoteSource::BetterTtvGlobal,
             EmoteSource::FrankerFaceZGlobal,
         ];
-        let layers: HashMap<_, _> = order[strongest..]
-            .iter()
-            .map(|weaker| (*weaker, layer("KEKW", *weaker)))
+
+        let chosen: Vec<Option<String>> = (0..order.len())
+            .map(|strongest| {
+                let layers: HashMap<_, _> = order[strongest..]
+                    .iter()
+                    .map(|weaker| (*weaker, layer("KEKW", *weaker)))
+                    .collect();
+                catalog_of(&layers).image("KEKW").map(str::to_owned)
+            })
             .collect();
 
-        assert_eq!(
-            catalog_of(&layers).image("KEKW"),
-            Some(url_of(source).as_str())
-        );
+        assert_eq!(chosen, order.map(|source| Some(url_of(source))).to_vec());
     }
 
     #[test]

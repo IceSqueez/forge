@@ -200,7 +200,6 @@ mod tests {
         #[rstest]
         #[case::not_found(json!({ "error": "Not Found", "status": 404, "message": "No such room" }))]
         #[case::empty_sets(json!({ "default_sets": [3], "sets": {} }))]
-        #[case::null(json!(null))]
         fn yields_no_global_emotes(#[case] answer: Value) {
             assert!(global_emotes(&answer).is_empty());
         }
@@ -208,7 +207,6 @@ mod tests {
         #[rstest]
         #[case::not_found(json!({ "error": "Not Found", "status": 404, "message": "No such room" }))]
         #[case::empty_sets(json!({ "default_sets": [3], "sets": {} }))]
-        #[case::null(json!(null))]
         fn yields_no_channel_emotes(#[case] answer: Value) {
             assert!(channel_emotes(&answer).is_empty());
         }

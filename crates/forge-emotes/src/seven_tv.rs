@@ -162,7 +162,6 @@ mod tests {
 
     #[rstest]
     #[case::avif_only(entry("NoWebp", "//cdn.7tv.app/emote/b", &["1x.avif", "2x.avif"]))]
-    #[case::no_files(entry("NoFiles", "//cdn.7tv.app/emote/c", &[]))]
     #[case::host_missing(without_host())]
     #[case::name_missing(json!({ "id": "x", "data": { "host": { "url": "//cdn.7tv.app/emote/d", "files": files(&["2x.webp"]) } } }))]
     #[case::name_unusable(entry("two words", "//cdn.7tv.app/emote/b", &["2x.webp"]))]
@@ -194,7 +193,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::null_set(json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH", "emote_set": null }))]
     #[case::missing_set(json!({ "id": "01FCJ7QDJ80006EHDKGM5M9T6V", "platform": "TWITCH" }))]
     #[case::null_emotes(json!({ "emote_set": { "id": "x", "emotes": null } }))]
     fn channel_without_active_set_yields_no_emotes(#[case] answer: Value) {

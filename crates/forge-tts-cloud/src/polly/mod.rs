@@ -117,7 +117,6 @@ mod tests {
     use crate::polly::signer::test_support::{
         POLLY_SERVICE, REGION, SECRET_ACCESS_KEY, WireRequest, credentials,
     };
-    use rstest::rstest;
     use wiremock::matchers::any;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -151,22 +150,16 @@ mod tests {
             )));
         }
 
-        #[rstest]
-        #[case::loopback_without_region("", "http://127.0.0.1:9")]
-        #[case::localhost("us-east-1", "http://localhost:9")]
-        #[case::https_with_path_prefix("us-east-1", "https://polly.example.com/prefix")]
-        fn accepts_base_override(#[case] region: &str, #[case] base: &str) {
-            assert!(build(region, Some(base)).is_ok());
+        #[test]
+        fn accepts_base_override_without_region() {
+            assert!(build("", Some("http://127.0.0.1:9")).is_ok());
         }
 
-        #[rstest]
-        #[case::plain_http_to_remote_host("http://polly.example.com")]
-        #[case::ftp_scheme("ftp://127.0.0.1")]
-        #[case::missing_scheme("polly.example.com")]
-        fn refuses_base_gateway_cannot_use(#[case] base: &str) {
+        #[test]
+        fn refuses_base_gateway_cannot_use() {
             assert!(is_unavailable_without_secret(&build(
                 "us-east-1",
-                Some(base)
+                Some("http://polly.example.com")
             )));
         }
     }

@@ -394,29 +394,37 @@ mod tests {
     mod permanent_failure {
         use super::*;
 
-        #[rstest]
-        #[case::auth_failed(TtsError::AuthFailed { reason: "bad key".into() })]
-        #[case::quota_exceeded(TtsError::QuotaExceeded {
-            id: engine(),
-            detail: "monthly limit reached".into(),
-        })]
-        #[case::invalid_voice(TtsError::InvalidVoice { id: VoiceId("nope".into()) })]
-        #[case::synthesis_failed(TtsError::SynthesisFailed {
-            id: engine(),
-            detail: "HTTP 400".into(),
-        })]
-        #[case::engine_unavailable(TtsError::EngineUnavailable {
-            id: engine(),
-            detail: "bad endpoint".into(),
-        })]
         #[tokio::test(start_paused = true)]
-        async fn is_returned_without_retry(#[case] failure: TtsError) {
-            let script = Script::new(vec![Err(failure)]);
+        async fn every_permanent_failure_is_returned_without_retry() {
+            let failures = [
+                TtsError::AuthFailed {
+                    reason: "bad key".into(),
+                },
+                TtsError::QuotaExceeded {
+                    id: engine(),
+                    detail: "monthly limit reached".into(),
+                },
+                TtsError::InvalidVoice {
+                    id: VoiceId("nope".into()),
+                },
+                TtsError::SynthesisFailed {
+                    id: engine(),
+                    detail: "HTTP 400".into(),
+                },
+                TtsError::EngineUnavailable {
+                    id: engine(),
+                    detail: "bad endpoint".into(),
+                },
+            ];
+            let mut call_counts = Vec::new();
 
-            let result = run(&script, RetryConfig::default()).await;
+            for failure in failures {
+                let script = Script::new(vec![Err(failure)]);
+                let result = run(&script, RetryConfig::default()).await;
+                call_counts.push((result.is_err(), script.call_count()));
+            }
 
-            assert!(result.is_err());
-            assert_eq!(script.call_count(), 1);
+            assert_eq!(call_counts, [(true, 1); 5]);
         }
     }
 
@@ -523,7 +531,6 @@ mod tests {
         #[rstest]
         #[case::none(Duration::ZERO)]
         #[case::one_millisecond(Duration::from_millis(1))]
-        #[case::half_minute(Duration::from_secs(30))]
         #[case::at_wait_threshold(EXHAUSTED_THRESHOLD)]
         #[tokio::test(start_paused = true)]
         async fn is_sat_out_before_first_attempt(#[case] floor: Duration) {

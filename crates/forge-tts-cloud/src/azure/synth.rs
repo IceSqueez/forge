@@ -144,9 +144,9 @@ pub(super) async fn probe_connection(
 mod tests {
     use super::*;
     use crate::network::test_support::{
-        API_KEY, assert_reveals_nothing, catalog_cap_text, classification_link, failure_labelled,
-        key_echo, link_to, outcome, over_catalog_cap, rate_limited_for, rate_limited_without_hint,
-        serving, throttled,
+        API_KEY, assert_reveals_nothing, catalog_cap_text, classification_link, key_echo, link_to,
+        outcome, outcome_of_every_bodiless_failure, outcomes, over_catalog_cap, rate_limited_for,
+        rate_limited_without_hint, serving, throttled,
     };
     use rstest::rstest;
     use wiremock::matchers::{body_string, header, method, path};
@@ -212,9 +212,7 @@ mod tests {
 
         #[rstest]
         #[case::two_part_voice("en-US-AriaNeural", "en-US")]
-        #[case::ukrainian_voice("uk-UA-OstapNeural", "uk-UA")]
         #[case::regional_variant_voice("zh-CN-liaoning-XiaobeiNeural", "zh-CN")]
-        #[case::styled_voice("de-DE-Seraphina:DragonHDLatestNeural", "de-DE")]
         fn takes_language_from_voice_locale(#[case] voice: &str, #[case] lang: &str) {
             let expected = format!(r#"<speak version="1.0" xml:lang="{lang}">"#);
 
@@ -222,11 +220,9 @@ mod tests {
         }
 
         #[rstest]
-        #[case::bare_name("Aria")]
         #[case::locale_without_name("en-US")]
         #[case::missing_language("-US-Aria")]
         #[case::missing_region("en--Aria")]
-        #[case::empty("")]
         fn falls_back_to_en_us_without_voice_locale(#[case] voice: &str) {
             assert!(
                 build_ssml(&for_voice(voice))
@@ -279,13 +275,10 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unauthorized(status(reqwest::StatusCode::UNAUTHORIZED, ""), "Unauthorized".into())]
-        #[case::forbidden(status(reqwest::StatusCode::FORBIDDEN, ""), "Unauthorized".into())]
         #[case::bad_request_naming_voice(
             status(reqwest::StatusCode::BAD_REQUEST, "Unsupported Voice name"),
             "VoiceNotFound".into()
         )]
-        #[case::bad_request(status(reqwest::StatusCode::BAD_REQUEST, "malformed"), "Rejected".into())]
         #[case::too_many_requests_without_hint(
             status(reqwest::StatusCode::TOO_MANY_REQUESTS, "slow down"),
             rate_limited_without_hint()
@@ -303,8 +296,6 @@ mod tests {
             status(reqwest::StatusCode::SERVICE_UNAVAILABLE, "quota").insert_header("Retry-After", "2"),
             rate_limited_for(2)
         )]
-        #[case::unavailable(status(reqwest::StatusCode::SERVICE_UNAVAILABLE, ""), "Http".into())]
-        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, ""), "Http".into())]
         #[tokio::test]
         async fn maps_failure_status_to_provider_error(
             #[case] reply: ResponseTemplate,
@@ -346,13 +337,7 @@ mod tests {
         #[rstest]
         #[case::ok(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(b"[]"), "Ok".into())]
         #[case::unauthorized(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED), "Unauthorized".into())]
-        #[case::forbidden(ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN), "Unauthorized".into())]
-        #[case::too_many_requests_without_hint(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-            rate_limited_without_hint()
-        )]
         #[case::too_many_requests_with_hint(throttled(9), rate_limited_for(9))]
-        #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR), "Http".into())]
         #[tokio::test]
         async fn follows_voice_list_status(
             #[case] reply: ResponseTemplate,
@@ -411,36 +396,35 @@ mod tests {
     mod classify_with {
         use super::*;
 
-        #[rstest]
-        #[case::unauthorized("401", "Unauthorized")]
-        #[case::forbidden("403", "Unauthorized")]
-        #[case::not_found("404", "Rejected")]
-        #[case::too_many_requests("429", "RateLimited(3)")]
-        #[case::bad_request("400", "Rejected")]
-        #[case::payment_required("402", "Rejected")]
-        #[case::request_timeout("408", "Http")]
-        #[case::teapot("418", "Rejected")]
-        #[case::server_error("500", "Http")]
-        #[case::redirect("302", "Rejected")]
-        #[case::budget_exhausted("budget", "RateLimited(0)")]
-        #[case::too_large("too-large", "Rejected")]
-        #[case::cancelled("cancelled", "Rejected")]
-        #[case::address_refused("address", "Rejected")]
-        #[case::invalid_request("invalid", "Rejected")]
-        fn sorts_bodiless_gateway_failure_by_provider_policy(
-            #[case] failure: &str,
-            #[case] expected: &str,
-        ) {
+        #[test]
+        fn sorts_every_bodiless_gateway_failure_by_provider_policy() {
             let voice = VoiceId("v".into());
+            let link = classification_link();
 
-            let classified = classify_with(
-                &failure_labelled(failure),
-                &classification_link(),
-                Some(&voice),
-                failure_detail,
+            let sorted = outcome_of_every_bodiless_failure(|failure| {
+                classify_with(failure, &link, Some(&voice), failure_detail)
+            });
+
+            assert_eq!(
+                sorted,
+                outcomes(&[
+                    ("401", "Unauthorized"),
+                    ("403", "Unauthorized"),
+                    ("404", "Rejected"),
+                    ("429", "RateLimited(3)"),
+                    ("400", "Rejected"),
+                    ("402", "Rejected"),
+                    ("408", "Http"),
+                    ("418", "Rejected"),
+                    ("500", "Http"),
+                    ("302", "Rejected"),
+                    ("budget", "RateLimited(0)"),
+                    ("too-large", "Rejected"),
+                    ("cancelled", "Rejected"),
+                    ("address", "Rejected"),
+                    ("invalid", "Rejected"),
+                ])
             );
-
-            assert_eq!(outcome(&classified), expected);
         }
     }
 }

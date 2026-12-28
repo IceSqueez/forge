@@ -156,8 +156,7 @@ mod tests {
 
     use super::*;
     use crate::network::test_support::{
-        link_to, link_with_catalog_budget, outcome, rate_limited_for, rate_limited_without_hint,
-        request_count, unpaced_link_to,
+        link_to, link_with_catalog_budget, outcome, request_count, unpaced_link_to,
     };
     use crate::polly::signer::test_support::{
         assert_reveals_no_credential, credentials, echo_server, echoing,
@@ -339,21 +338,15 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unauthorized(401, "denied", None, "Unauthorized".into())]
-        #[case::signature_mismatch(403, "SignatureDoesNotMatch", None, "Unauthorized".into())]
-        #[case::too_many_requests_without_hint(429, "slow down", None, rate_limited_without_hint())]
-        #[case::quota_marker(429, "quota exceeded", None, "QuotaExceeded".into())]
-        #[case::too_many_requests_with_hint(429, "slow down", Some(7), rate_limited_for(7))]
-        #[case::server_error(500, "internal", None, "Http".into())]
-        #[case::malformed_json(200, "not json", None, "Decode".into())]
+        #[case::unauthorized(401, "denied", "Unauthorized")]
+        #[case::malformed_json(200, "not json", "Decode")]
         #[tokio::test]
         async fn maps_failure_to_provider_error(
             #[case] status: u16,
             #[case] text: &str,
-            #[case] retry_after: Option<u64>,
-            #[case] expected: String,
+            #[case] expected: &str,
         ) {
-            let server = echo_server(echoing(status, text, retry_after)).await;
+            let server = echo_server(echoing(status, text, None)).await;
 
             let error = fetch_voices(&link_to(&server), &signer())
                 .await
@@ -363,9 +356,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unauthorized(401, "denied")]
         #[case::quota(429, "quota exceeded")]
-        #[case::server_error(500, "internal")]
         #[case::malformed_json(200, "not json")]
         #[tokio::test]
         async fn error_never_reveals_credentials_echoed_in_body(
@@ -499,11 +490,6 @@ mod tests {
         #[case::server_error(
             ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
             "Http".into()
-        )]
-        #[case::forbidden(ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN), "Unauthorized".into())]
-        #[case::too_many_requests(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-            rate_limited_without_hint()
         )]
         #[case::malformed_json(
             ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{"),

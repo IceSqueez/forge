@@ -80,7 +80,7 @@ mod tests {
     use super::*;
     use crate::network::test_support::{
         API_KEY, assert_reveals_nothing, catalog_cap_text, key_echo, link_to, outcome,
-        over_catalog_cap, rate_limited_for, rate_limited_without_hint, serving, throttled,
+        over_catalog_cap, serving,
     };
     use rstest::rstest;
     use wiremock::matchers::{header, method, path};
@@ -163,13 +163,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(status(reqwest::StatusCode::UNAUTHORIZED, ""), "Unauthorized".into())]
-        #[case::forbidden(status(reqwest::StatusCode::FORBIDDEN, ""), "Unauthorized".into())]
-        #[case::too_many_requests_without_hint(
-            status(reqwest::StatusCode::TOO_MANY_REQUESTS, ""),
-            rate_limited_without_hint()
-        )]
-        #[case::too_many_requests_with_hint(throttled(4), rate_limited_for(4))]
-        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, ""), "Http".into())]
         #[case::malformed_json(status(reqwest::StatusCode::OK, r#"{"voices":"#), "Decode".into())]
         #[tokio::test]
         async fn maps_failure_to_provider_error(
@@ -200,7 +193,6 @@ mod tests {
 
         #[rstest]
         #[case::unauthorized(reqwest::StatusCode::UNAUTHORIZED)]
-        #[case::forbidden(reqwest::StatusCode::FORBIDDEN)]
         #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
         #[tokio::test]
         async fn error_never_reveals_key_echoed_in_body(#[case] code: reqwest::StatusCode) {

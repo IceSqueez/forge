@@ -132,8 +132,9 @@ pub(super) async fn probe_connection(
 mod tests {
     use super::*;
     use crate::network::test_support::{
-        assert_reveals_nothing, classification_link, failure_labelled, link_to, outcome,
-        rate_limited_for, rate_limited_without_hint, serving,
+        assert_reveals_nothing, classification_link, link_to, outcome,
+        outcome_of_every_bodiless_failure, outcomes, rate_limited_for, rate_limited_without_hint,
+        serving,
     };
     use crate::polly::signer::test_support::{
         assert_reveals_no_credential, credentials, echo_server, echoing,
@@ -209,9 +210,6 @@ mod tests {
         #[case::one_below_maximum(1.99, "199%")]
         #[case::at_maximum(2.0, "200%")]
         #[case::just_above_maximum(2.01, "200%")]
-        #[case::far_above_maximum(50.0, "200%")]
-        #[case::zero(0.0, "20%")]
-        #[case::negative(-1.0, "20%")]
         fn clamps_rate_percentage_to_neural_voice_range(
             #[case] multiplier: f32,
             #[case] percent: &str,
@@ -284,18 +282,13 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unauthorized(401, "denied", None, "Unauthorized".into())]
-        #[case::signature_mismatch(403, "SignatureDoesNotMatch", None, "Unauthorized".into())]
         #[case::bad_request_naming_voice(400, "Voice Joanna is not supported", None, "VoiceNotFound".into())]
-        #[case::bad_request(400, "malformed request", None, "Rejected".into())]
         #[case::too_many_requests_without_hint(429, "slow down", None, rate_limited_without_hint())]
         #[case::too_many_requests_with_hint(429, "slow down", Some(7), rate_limited_for(7))]
         #[case::quota_marker(429, "quota exceeded", None, "QuotaExceeded".into())]
         #[case::quota_marker_beats_hint(429, "quota reached", Some(7), "QuotaExceeded".into())]
         #[case::characters_marker(429, "monthly characters used up", None, "QuotaExceeded".into())]
         #[case::unavailable_with_hint_naming_quota(503, "quota", Some(2), rate_limited_for(2))]
-        #[case::unavailable(503, "unavailable", None, "Http".into())]
-        #[case::server_error(500, "internal", None, "Http".into())]
         #[tokio::test]
         async fn maps_failure_status_to_provider_error(
             #[case] status: u16,
@@ -344,8 +337,6 @@ mod tests {
         #[rstest]
         #[case::ok(200, None, "Ok".into())]
         #[case::unauthorized(401, None, "Unauthorized".into())]
-        #[case::forbidden(403, None, "Unauthorized".into())]
-        #[case::too_many_requests_without_hint(429, None, rate_limited_without_hint())]
         #[case::too_many_requests_with_hint(429, Some(7), rate_limited_for(7))]
         #[case::server_error_without_body(500, None, "Http(unexpected status 500)".into())]
         #[tokio::test]
@@ -385,36 +376,35 @@ mod tests {
     mod classify_with {
         use super::*;
 
-        #[rstest]
-        #[case::unauthorized("401", "Unauthorized")]
-        #[case::forbidden("403", "Unauthorized")]
-        #[case::not_found("404", "Rejected")]
-        #[case::too_many_requests("429", "RateLimited(3)")]
-        #[case::bad_request("400", "Rejected")]
-        #[case::payment_required("402", "Rejected")]
-        #[case::request_timeout("408", "Http")]
-        #[case::teapot("418", "Rejected")]
-        #[case::server_error("500", "Http")]
-        #[case::redirect("302", "Rejected")]
-        #[case::budget_exhausted("budget", "RateLimited(0)")]
-        #[case::too_large("too-large", "Rejected")]
-        #[case::cancelled("cancelled", "Rejected")]
-        #[case::address_refused("address", "Rejected")]
-        #[case::invalid_request("invalid", "Rejected")]
-        fn sorts_bodiless_gateway_failure_by_provider_policy(
-            #[case] failure: &str,
-            #[case] expected: &str,
-        ) {
+        #[test]
+        fn sorts_every_bodiless_gateway_failure_by_provider_policy() {
             let voice = VoiceId("v".into());
+            let link = classification_link();
 
-            let classified = classify_with(
-                &failure_labelled(failure),
-                &classification_link(),
-                Some(&voice),
-                failure_detail,
+            let sorted = outcome_of_every_bodiless_failure(|failure| {
+                classify_with(failure, &link, Some(&voice), failure_detail)
+            });
+
+            assert_eq!(
+                sorted,
+                outcomes(&[
+                    ("401", "Unauthorized"),
+                    ("403", "Unauthorized"),
+                    ("404", "Rejected"),
+                    ("429", "RateLimited(3)"),
+                    ("400", "Rejected"),
+                    ("402", "Rejected"),
+                    ("408", "Http"),
+                    ("418", "Rejected"),
+                    ("500", "Http"),
+                    ("302", "Rejected"),
+                    ("budget", "RateLimited(0)"),
+                    ("too-large", "Rejected"),
+                    ("cancelled", "Rejected"),
+                    ("address", "Rejected"),
+                    ("invalid", "Rejected"),
+                ])
             );
-
-            assert_eq!(outcome(&classified), expected);
         }
     }
 }

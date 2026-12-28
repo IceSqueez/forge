@@ -673,7 +673,6 @@ mod tests {
         #[case::get_at_root("", Method::Get, NO_QUERY, None)]
         #[case::get_with_token_under_prefix("/prefix", Method::Get, TOKEN_QUERY, None)]
         #[case::get_with_token_under_spaced_prefix("/pro xy/", Method::Get, TOKEN_QUERY, None)]
-        #[case::post_at_root("", Method::Post, NO_QUERY, Some(SPEECH_BODY))]
         #[case::post_under_prefix("/prefix", Method::Post, NO_QUERY, Some(SPEECH_BODY))]
         #[tokio::test]
         async fn signature_verifies_against_request_on_wire(

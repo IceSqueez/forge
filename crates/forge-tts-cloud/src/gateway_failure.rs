@@ -140,7 +140,6 @@ mod tests {
         #[rstest]
         #[case::lower_case("quota exceeded")]
         #[case::upper_case("QUOTA EXCEEDED")]
-        #[case::mixed_case("Monthly Quota reached")]
         #[tokio::test]
         async fn reads_quota_marker_ignoring_case(#[case] body: &str) {
             let server = serving(

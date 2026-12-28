@@ -43,8 +43,6 @@ impl CloudTtsError {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
 
     const ENGINE: &str = "cloud-engine";
@@ -66,21 +64,41 @@ mod tests {
     mod into_tts {
         use super::*;
 
-        #[rstest]
-        #[case::http(CloudTtsError::Http("reset".into()), "NetworkFailed")]
-        #[case::unauthorized(CloudTtsError::Unauthorized("bad key".into()), "AuthFailed")]
-        #[case::signing(CloudTtsError::Signing("clock".into()), "AuthFailed")]
-        #[case::quota(CloudTtsError::QuotaExceeded("monthly".into()), "QuotaExceeded")]
-        #[case::rate_limited(CloudTtsError::RateLimited { retry_after_secs: 3 }, "RateLimited")]
-        #[case::voice_not_found(CloudTtsError::VoiceNotFound(VoiceId("v".into())), "InvalidVoice")]
-        #[case::decode(CloudTtsError::Decode("not wav".into()), "SynthesisFailed")]
-        #[case::rejected(CloudTtsError::Rejected("HTTP 400".into()), "SynthesisFailed")]
-        #[case::invalid_endpoint(
-            CloudTtsError::InvalidEndpoint("query in path".into()),
-            "EngineUnavailable"
-        )]
-        fn maps_to_engine_error(#[case] error: CloudTtsError, #[case] expected: &str) {
-            assert_eq!(kind(&error.into_tts(ENGINE)), expected);
+        #[test]
+        fn maps_every_variant_to_engine_error() {
+            let errors = [
+                CloudTtsError::Http("reset".into()),
+                CloudTtsError::Unauthorized("bad key".into()),
+                CloudTtsError::Signing("clock".into()),
+                CloudTtsError::QuotaExceeded("monthly".into()),
+                CloudTtsError::RateLimited {
+                    retry_after_secs: 3,
+                },
+                CloudTtsError::VoiceNotFound(VoiceId("v".into())),
+                CloudTtsError::Decode("not wav".into()),
+                CloudTtsError::Rejected("HTTP 400".into()),
+                CloudTtsError::InvalidEndpoint("query in path".into()),
+            ];
+
+            let kinds: Vec<&str> = errors
+                .into_iter()
+                .map(|error| kind(&error.into_tts(ENGINE)))
+                .collect();
+
+            assert_eq!(
+                kinds,
+                [
+                    "NetworkFailed",
+                    "AuthFailed",
+                    "AuthFailed",
+                    "QuotaExceeded",
+                    "RateLimited",
+                    "InvalidVoice",
+                    "SynthesisFailed",
+                    "SynthesisFailed",
+                    "EngineUnavailable",
+                ]
+            );
         }
 
         #[test]

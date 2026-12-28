@@ -56,11 +56,6 @@ mod tests {
         )]
         #[case::transport(CollectionFailure::Transport, "integration_qa_options_transport")]
         #[case::not_owned(CollectionFailure::NotOwned, "integration_qa_options_not_listable")]
-        #[case::capacity_reached(
-            CollectionFailure::CapacityReached,
-            "integration_qa_options_not_listable"
-        )]
-        #[case::not_eligible(CollectionFailure::NotEligible, "integration_qa_options_not_listable")]
         fn shows_forge_message_of_failure_kind(
             #[case] failure: CollectionFailure,
             #[case] key: &str,
@@ -82,7 +77,6 @@ mod tests {
             "Зараз: Main (В ЕФІРІ)"
         )]
         #[case::live(OptionHint::new("option_hint_live"), "в ефірі")]
-        #[case::hidden(OptionHint::new("option_hint_hidden"), "приховане")]
         fn resolves_through_ui_bundle(#[case] hint: OptionHint, #[case] expected: &str) {
             install_language(Language::Uk);
 

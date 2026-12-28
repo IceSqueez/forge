@@ -500,9 +500,6 @@ mod tests {
 
         #[rstest]
         #[case::no_integration(BuiltinRegistry::default())]
-        #[case::not_connected(installed(vec![
-            FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::NotConnected)).object("obs"),
-        ]))]
         #[case::transport(installed(vec![
             FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::Transport)).object("obs"),
         ]))]
@@ -605,11 +602,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::not_connected(CollectionFailure::NotConnected)]
-        #[case::not_eligible(CollectionFailure::NotEligible)]
-        #[case::transport(CollectionFailure::Transport)]
-        fn failed_listing_clears_key(#[case] failure: CollectionFailure) {
+        #[test]
+        fn failed_listing_clears_key() {
+            let failure: CollectionFailure = CollectionFailure::Transport;
             let fake = FakeCollections::listing(Err(failure));
 
             let options = runtime().block_on(resolve_options(

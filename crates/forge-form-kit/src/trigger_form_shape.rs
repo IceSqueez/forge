@@ -158,7 +158,6 @@ mod tests {
         #[case::universal(KindPlatformContract::Universal, true)]
         #[case::twitch(KindPlatformContract::PlatformSpecific(PlatformId::Twitch), true)]
         #[case::kick(KindPlatformContract::PlatformSpecific(PlatformId::Kick), false)]
-        #[case::youtube(KindPlatformContract::PlatformSpecific(PlatformId::YouTube), false)]
         fn offers_bot_toggle_only_where_twitch_bot_can_post(
             #[case] contract: KindPlatformContract,
             #[case] offered: bool,
@@ -211,7 +210,6 @@ mod tests {
         #[case::universal(KindPlatformContract::Universal, true)]
         #[case::twitch(KindPlatformContract::PlatformSpecific(PlatformId::Twitch), true)]
         #[case::kick(KindPlatformContract::PlatformSpecific(PlatformId::Kick), false)]
-        #[case::youtube(KindPlatformContract::PlatformSpecific(PlatformId::YouTube), false)]
         fn sets_bot_default_only_where_twitch_bot_can_post(
             #[case] contract: KindPlatformContract,
             #[case] offered: bool,

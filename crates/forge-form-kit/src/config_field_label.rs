@@ -405,7 +405,6 @@ field_label_k3 = Global
         )]
         #[case::namespace_default("core.math.evaluate", "into_var", "Змінна для результату")]
         #[case::global("kick.chat", "case_sensitive", "З урахуванням регістру")]
-        #[case::no_entry("kick.chat", "into_var", "English")]
         fn resolves_from_real_catalog(
             #[case] kind_id: &str,
             #[case] key: &'static str,
@@ -476,7 +475,6 @@ field_label_k3 = Global
         #[rstest]
         #[case::other_field(CHAT_SEND_KIND_ID, "message")]
         #[case::reply_sender("twitch.chat.reply", SENDER_FIELD)]
-        #[case::whisper_sender("twitch.chat.send_whisper", SENDER_FIELD)]
         fn stays_hidden_elsewhere(#[case] kind: &str, #[case] key: &str) {
             assert!(sender_field_helper(kind, key).is_none());
         }

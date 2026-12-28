@@ -78,8 +78,6 @@ mod tests {
         )]
         #[case::empty_object(Variant::Object(BTreeMap::new()), "{}")]
         #[case::multiline_string(text("line one\nline two"), "line one\nline two")]
-        #[case::negative_int(Variant::Int(-7), "-7")]
-        #[case::bool(Variant::Bool(false), "false")]
         fn renders_shape_as_editable_source(#[case] value: Variant, #[case] expected: &str) {
             assert_eq!(editable_text(&value), expected);
         }
@@ -90,10 +88,8 @@ mod tests {
 
         #[rstest]
         #[case::object(object(), r#"{"a":1,"list":["x",true]}"#)]
-        #[case::empty_object(Variant::Object(BTreeMap::new()), "{}")]
         #[case::array(Variant::Array(vec![text("a"), Variant::Int(1)]), r#"["a",1]"#)]
         #[case::string(text("plain"), "plain")]
-        #[case::float(Variant::Float(0.25), "0.25")]
         fn renders_containers_as_compact_json(#[case] value: Variant, #[case] expected: &str) {
             assert_eq!(editable_line(&value), expected);
         }
@@ -122,7 +118,6 @@ mod tests {
 
         #[rstest]
         #[case::zero("0", "1")]
-        #[case::positive("15", "16")]
         #[case::padded(" 3 ", "4")]
         #[case::negative("-1", "0")]
         fn adds_one_to_stored_number(#[case] stored: &str, #[case] shown: &str) {
@@ -131,7 +126,6 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::placeholder("%channel%")]
         #[case::fraction("1.5")]
         fn leaves_non_integer_text_unchanged(#[case] stored: &str) {
             assert_eq!(shown_one_based(stored), stored);

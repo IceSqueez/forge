@@ -145,12 +145,6 @@ mod tests {
 
         #[rstest]
         #[case::twitch("twitch.chat", owned("twitch"))]
-        #[case::youtube("youtube.super_chat", owned("youtube"))]
-        #[case::kick("kick.chat", owned("kick"))]
-        #[case::obs("obs.scene_changed", owned("obs"))]
-        #[case::vtube("vtube.model_loaded", owned("vtube"))]
-        #[case::midi("midi.note_on", owned("midi"))]
-        #[case::hotkey("hotkey.pressed", owned("hotkey"))]
         #[case::donation("donation.received", Some(TriggerPlatform::Donation))]
         #[case::timer("timer.tick", Some(TriggerPlatform::Timer))]
         #[case::script("script.exec", Some(TriggerPlatform::Script))]

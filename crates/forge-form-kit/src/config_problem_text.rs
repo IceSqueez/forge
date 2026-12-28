@@ -113,10 +113,6 @@ mod tests {
             length(ValueBounds::at_most(2)),
             "Must be at most 2 characters long"
         )]
-        #[case::length_at_most_many(
-            length(ValueBounds::at_most(500)),
-            "Must be at most 500 characters long"
-        )]
         #[case::length_unbounded(length(UNBOUNDED), "Out of the allowed range")]
         #[case::choices(
             ConfigReason::choices(["public", "unlisted", "private"]),

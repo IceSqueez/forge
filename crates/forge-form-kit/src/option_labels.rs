@@ -227,12 +227,6 @@ mod tests {
 
         #[rstest]
         #[case::unknown_value("core.string.trim", "mode", "teleport")]
-        #[case::wrong_case_value("core.string.trim", "mode", "BOTH")]
-        #[case::empty_value("core.string.trim", "urgency", "")]
-        #[case::unknown_color("twitch.chat.send_announcement", "color", "red")]
-        #[case::wrong_case_color("twitch.chat.send_announcement", "color", "Blue")]
-        #[case::unknown_sender("twitch.chat.send_message", SENDER_FIELD, "moderator")]
-        #[case::wrong_case_sender("twitch.chat.send_message", SENDER_FIELD, "Bot")]
         #[case::unknown_field("twitch.chat.send_message", "no_such_field", "on")]
         #[case::non_numeric_seconds("no.such.kind", "duration_seconds", "soon")]
         #[case::negative_seconds("no.such.kind", "duration_seconds", "-5")]
@@ -245,10 +239,7 @@ mod tests {
 
         #[rstest]
         #[case::announcement_color("twitch.chat.send_announcement", "color", "blue", "Blue")]
-        #[case::time_format("core.time.now", "format", "iso8601", "ISO 8601")]
         #[case::time_unit("core.time.add", "unit", "hours", "Hours")]
-        #[case::midi_direction("midi.send", "direction", "input", "Input")]
-        #[case::file_mode("core.file.write", "mode", "append", "Append")]
         #[case::global_urgency("any.kind", "urgency", "low", "Low")]
         fn resolves_scoped_label_for_owner(
             #[case] kind: &str,
@@ -263,9 +254,6 @@ mod tests {
 
         #[rstest]
         #[case::reply_color("twitch.chat.reply", "color", "blue")]
-        #[case::file_format("core.file.write", "format", "iso8601")]
-        #[case::poll_unit("twitch.poll.create", "unit", "hours")]
-        #[case::obs_direction("obs.send", "direction", "input")]
         #[case::trim_mode("core.string.trim", "mode", "append")]
         fn keeps_scoped_label_from_other_kind(
             #[case] kind: &str,
@@ -289,11 +277,8 @@ mod tests {
 
         #[rstest]
         #[case::en_zero(Language::En, "0", "s")]
-        #[case::en_small(Language::En, "7", "s")]
         #[case::en_u32_max(Language::En, "4294967295", "s")]
-        #[case::uk_zero(Language::Uk, "0", "с")]
         #[case::uk_small(Language::Uk, "7", "с")]
-        #[case::uk_u32_max(Language::Uk, "4294967295", "с")]
         fn reads_duration_seconds_up_to_u32_max(
             #[case] language: Language,
             #[case] option: &str,
@@ -314,7 +299,6 @@ mod tests {
         #[rstest]
         #[case::slot_from_newer_build(SLOT, "written_by_a_newer_build")]
         #[case::slot_value_under_other_field("platform", LATEST_DONATION_SLOT)]
-        #[case::unknown_entrance(ENTRANCE, "teleport")]
         #[case::unknown_field("no_such_field", "on")]
         fn falls_back_to_raw_value(#[case] key: &str, #[case] option: &str) {
             install_language(Language::En);

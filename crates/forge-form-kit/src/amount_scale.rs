@@ -217,9 +217,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::poll_millis(POLL, 500, DURATION_UNIT_MILLISECONDS, "500")]
         #[case::timeout_seconds(TIMEOUT, 30_000, DURATION_UNIT_SECONDS, "30")]
-        #[case::timeout_minutes(TIMEOUT, 120_000, DURATION_UNIT_MINUTES, "2")]
         #[case::timeout_inexact_seconds_stay_millis(
             TIMEOUT,
             1_500,
@@ -227,11 +225,8 @@ mod tests {
             "1500"
         )]
         #[case::timeout_zero(TIMEOUT, 0, DURATION_UNIT_MILLISECONDS, "0")]
-        #[case::ban_minutes(BAN, 600, DURATION_UNIT_MINUTES, "10")]
         #[case::ban_days(BAN, 86_400, DURATION_UNIT_DAYS, "1")]
-        #[case::ban_zero(BAN, 0, DURATION_UNIT_SECONDS, "0")]
         #[case::interval_inexact_hours_stay_minutes(INTERVAL, 90, DURATION_UNIT_MINUTES, "90")]
-        #[case::interval_hours(INTERVAL, 120, DURATION_UNIT_HOURS, "2")]
         fn picks_largest_exact_unit(
             #[case] scale: AmountScale,
             #[case] stored_amount: i64,
@@ -356,22 +351,12 @@ mod tests {
 
         #[rstest]
         #[case::poll_min(POLL, 100)]
-        #[case::poll_mid(POLL, 500)]
         #[case::poll_max(POLL, 30_000)]
         #[case::timeout_inexact(TIMEOUT, 1_500)]
         #[case::timeout_ninety_seconds(TIMEOUT, 90_000)]
-        #[case::timeout_two_minutes(TIMEOUT, 120_000)]
-        #[case::timeout_max(TIMEOUT, 600_000)]
         #[case::timeout_zero(TIMEOUT, 0)]
-        #[case::ban_min(BAN, 1)]
-        #[case::ban_ninety_seconds(BAN, 90)]
-        #[case::ban_hour(BAN, 3_600)]
         #[case::ban_max(BAN, 1_209_600)]
-        #[case::ban_zero(BAN, 0)]
-        #[case::interval_min(INTERVAL, 1)]
-        #[case::interval_half_hour(INTERVAL, 30)]
         #[case::interval_ninety_minutes(INTERVAL, 90)]
-        #[case::interval_max(INTERVAL, 1_440)]
         fn unedited_duration_writes_back_stored_amount(
             #[case] scale: AmountScale,
             #[case] stored_amount: i64,

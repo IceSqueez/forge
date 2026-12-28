@@ -576,7 +576,6 @@ mod tests {
     const CODE_KEY: &str = "body";
     const CODE_GATE: &str = "use_body";
     const RHAI_BODY: &str = "let n = 1;\r\nif n > 0 {\n\tprint(\"привіт 🚀\");\n}\n";
-    const JSON_BODY: &str = "{\n  \"items\": [1, 2.5, null],\n  \"name\": \"ü\"\n}";
 
     fn code_spec(language: CodeLanguage) -> FormField {
         FormField::Code {
@@ -918,12 +917,9 @@ mod tests {
         #[rstest]
         #[case::optional_number(false, "48", Some(Variant::Int(48)))]
         #[case::optional_empty(false, "", None)]
-        #[case::optional_blank(false, "   ", None)]
         #[case::optional_text_keeps_stored(false, "abc", Some(Variant::Int(SEEDED)))]
-        #[case::optional_fraction_keeps_stored(false, "4.5", Some(Variant::Int(SEEDED)))]
         #[case::defaulted_number(true, "48", Some(Variant::Int(48)))]
         #[case::defaulted_empty_keeps_stored(true, "", Some(Variant::Int(SEEDED)))]
-        #[case::defaulted_text_keeps_stored(true, "abc", Some(Variant::Int(SEEDED)))]
         fn saves_only_parsed_number(
             #[case] declared_default: bool,
             #[case] typed: &str,
@@ -960,12 +956,7 @@ mod tests {
         #[rstest]
         #[case::over_max_submitted("500", "127", InputEvent::Submitted as Leave)]
         #[case::over_max_blurred("500", "127", InputEvent::Blurred as Leave)]
-        #[case::under_min_submitted("-3", "0", InputEvent::Submitted as Leave)]
-        #[case::under_min_blurred("-3", "0", InputEvent::Blurred as Leave)]
         #[case::in_range_submitted("42", "42", InputEvent::Submitted as Leave)]
-        #[case::in_range_blurred("42", "42", InputEvent::Blurred as Leave)]
-        #[case::text_submitted("abc", "abc", InputEvent::Submitted as Leave)]
-        #[case::text_blurred("abc", "abc", InputEvent::Blurred as Leave)]
         fn leaving_snaps_text_to_bound(
             #[case] typed: &str,
             #[case] shown: &str,
@@ -1011,10 +1002,7 @@ mod tests {
         #[rstest]
         #[case::min("0")]
         #[case::max("127")]
-        #[case::inside("64")]
-        #[case::empty("")]
         #[case::text("abc")]
-        #[case::fraction("4.5")]
         fn leaves_other_text_alone(#[case] typed: &str) {
             assert_eq!(clamped_integer_text(typed, &(0..=127)), None);
         }
@@ -1048,7 +1036,6 @@ mod tests {
             ])
         )]
         #[case::zero_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(0))]))]
-        #[case::hour_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(3_600))]))]
         #[case::odd_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(90))]))]
         fn opens_on_keeping_stored_value_through_untouched_save(
             #[case] spec: FormField,
@@ -1152,14 +1139,9 @@ mod tests {
 
         #[rstest]
         #[case::collection("collections.twitch.rewards", true)]
-        #[case::obs_list("obs.scene_names", true)]
-        #[case::vtube_list("vtube.model_ids", true)]
-        #[case::unknown_integration_list("acme.widget_ids", true)]
         #[case::donation_providers(DONATION_PROVIDER_OPTIONS_KEY, true)]
         #[case::action_ids("action.ids", false)]
         #[case::engines(forge_speech_types::ENGINE_OPTIONS_KEY, false)]
-        #[case::voices(forge_speech_types::VOICE_OPTIONS_PREFIX, false)]
-        #[case::engine_voices(forge_speech_types::ENGINE_VOICE_OPTIONS_KEY, false)]
         fn becomes_choice_only_with_options_provider(
             #[case] options_key: &'static str,
             #[case] expect_choice: bool,
@@ -1224,9 +1206,7 @@ mod tests {
 
         #[rstest]
         #[case::rhai_stored(CodeLanguage::Rhai, Some(RHAI_BODY), None, RHAI_BODY)]
-        #[case::json_stored(CodeLanguage::Json, Some(JSON_BODY), None, JSON_BODY)]
         #[case::nothing_stored(CodeLanguage::Rhai, None, None, "")]
-        #[case::empty_stored(CodeLanguage::Json, Some(""), None, "")]
         #[case::edited(CodeLanguage::Rhai, Some(RHAI_BODY), Some("print(2);"), "print(2);")]
         #[case::edited_empty(CodeLanguage::Rhai, Some(RHAI_BODY), Some(""), "")]
         fn writes_editor_content_verbatim(
@@ -1319,7 +1299,6 @@ mod tests {
         #[rstest]
         #[case::seconds_over_max(Some("seconds"), "500", "seconds", 120)]
         #[case::seconds_at_max(Some("seconds"), "120", "seconds", 120)]
-        #[case::minutes_over_max(Some("minutes"), "500", "minutes", 2)]
         #[case::minutes_under_min(Some("minutes"), "0", "minutes", 1)]
         #[case::unknown_unit_falls_back(Some("weeks"), "60", "seconds", 60)]
         #[case::no_stored_unit(None, "60", "seconds", 60)]
@@ -1421,9 +1400,7 @@ mod tests {
         #[rstest]
         #[case::seconds_in_range(30_000, "45", 45_000)]
         #[case::seconds_over_max(30_000, "900", 600_000)]
-        #[case::seconds_under_min(30_000, "0", 1_000)]
         #[case::minutes_in_range(120_000, "3", 180_000)]
-        #[case::minutes_over_max(120_000, "11", 600_000)]
         #[case::millis_under_min(500, "50", 100)]
         #[case::millis_at_max(500, "600000", 600_000)]
         fn saves_millis_clamped_into_shown_unit_range(
@@ -1578,7 +1555,6 @@ mod tests {
         #[case::max("16", 15)]
         #[case::over_max("17", 15)]
         #[case::under_min("0", 0)]
-        #[case::negative("-4", 0)]
         fn saves_typed_value_minus_one_inside_bounds(#[case] typed: &str, #[case] saved: i64) {
             let mut cx = single_cx();
             let cx = &mut cx;

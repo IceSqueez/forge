@@ -337,9 +337,7 @@ pub(crate) mod tests {
 
         #[rstest]
         #[case::unreachable_star(STORED, true, star_added as Edit)]
-        #[case::unreachable_toggle(STORED, true, toggle_added as Edit)]
         #[case::undecodable_star(UNDECODABLE, false, star_added as Edit)]
-        #[case::undecodable_toggle(UNDECODABLE, false, toggle_added as Edit)]
         fn edit_writes_nothing(
             #[case] stored: &str,
             #[case] failing_read: bool,

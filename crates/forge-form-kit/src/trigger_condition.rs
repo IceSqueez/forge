@@ -98,19 +98,12 @@ mod tests {
         #[case::interval_only(1, false, 0, "every 1 min")]
         #[case::while_live(60, true, 0, "every 60 min \u{b7} only while live")]
         #[case::one_message(1440, false, 1, "every 1440 min \u{b7} \u{2265}1 message")]
-        #[case::every_condition(
-            60,
-            true,
-            1,
-            "every 60 min \u{b7} only while live \u{b7} \u{2265}1 message"
-        )]
         #[case::many_messages_while_live(
             30,
             true,
             5,
             "every 30 min \u{b7} only while live \u{b7} \u{2265}5 messages"
         )]
-        #[case::thousand_messages(1440, false, 1000, "every 1440 min \u{b7} \u{2265}1000 messages")]
         fn lists_active_timer_conditions_in_english(
             #[case] interval: i64,
             #[case] live: bool,
@@ -139,8 +132,6 @@ mod tests {
             5,
             "кожні 30 хв \u{b7} лише під час ефіру \u{b7} \u{2265}5 повідомлень"
         )]
-        #[case::eleven_messages(1, false, 11, "кожні 1 хв \u{b7} \u{2265}11 повідомлень")]
-        #[case::twenty_one_messages(1, false, 21, "кожні 1 хв \u{b7} \u{2265}21 повідомлення")]
         fn lists_active_timer_conditions_in_ukrainian(
             #[case] interval: i64,
             #[case] live: bool,

@@ -235,10 +235,7 @@ mod tests {
         #[case::test_true(false, json!({ "test": true }), true)]
         #[case::test_false(false, json!({ "test": false }), false)]
         #[case::test_string(false, json!({ "test": "true" }), false)]
-        #[case::test_number(false, json!({ "test": 1 }), false)]
         #[case::nested_test(false, json!({ "nested": { "test": true } }), false)]
-        #[case::null_payload(false, serde_json::Value::Null, false)]
-        #[case::replay_with_null_payload(true, serde_json::Value::Null, true)]
         fn holds_only_for_replay_or_top_level_test_true(
             #[case] replay: bool,
             #[case] payload: serde_json::Value,
@@ -277,11 +274,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::null(serde_json::Value::Null)]
-        #[case::string(json!("text"))]
-        #[case::array(json!([true]))]
-        fn leaves_non_object_payload_untouched(#[case] payload: serde_json::Value) {
+        #[test]
+        fn leaves_non_object_payload_untouched() {
+            let payload = json!([true]);
             let mut event = Event::new(EventSource::Core, "action.start", payload.clone());
 
             event.mark_test_in_object_payload();

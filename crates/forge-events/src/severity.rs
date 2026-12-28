@@ -49,20 +49,24 @@ impl<'de> Deserialize<'de> for EventSeverity {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
 
-    #[rstest]
-    #[case::neutral(EventSeverity::Neutral)]
-    #[case::positive(EventSeverity::Positive)]
-    #[case::warning(EventSeverity::Warning)]
-    #[case::failure(EventSeverity::Failure)]
-    fn reads_back_from_its_serialized_label(#[case] severity: EventSeverity) {
-        let wire = serde_json::to_value(severity).unwrap();
+    #[test]
+    fn every_severity_reads_back_from_its_serialized_label() {
+        let all = [
+            EventSeverity::Neutral,
+            EventSeverity::Positive,
+            EventSeverity::Warning,
+            EventSeverity::Failure,
+        ];
 
-        let back: EventSeverity = serde_json::from_value(wire).unwrap();
+        let back: Vec<EventSeverity> = all
+            .iter()
+            .map(|severity| {
+                serde_json::from_value(serde_json::to_value(severity).unwrap()).unwrap()
+            })
+            .collect();
 
-        assert_eq!(back, severity);
+        assert_eq!(back, all);
     }
 }

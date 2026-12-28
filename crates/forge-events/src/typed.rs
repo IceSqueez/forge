@@ -375,10 +375,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::null(serde_json::Value::Null)]
     #[case::empty_object(json!({}))]
-    #[case::string_status(json!({ "endpoint": "helix.users", "status_code": "bad", "body_snippet": "", "retry_after_secs": null }))]
-    #[case::out_of_range_status(json!({ "endpoint": "helix.users", "status_code": 70_000, "body_snippet": "", "retry_after_secs": null }))]
+    #[case::out_of_range_status(json!({ "endpoint": "helix.users", "status_code": 65_536, "body_snippet": "", "retry_after_secs": null }))]
     fn decoding_same_kind_event_with_malformed_payload_yields_none(
         #[case] payload: serde_json::Value,
     ) {

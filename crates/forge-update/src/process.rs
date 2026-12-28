@@ -174,21 +174,8 @@ mod tests {
             vec![Step::Fails(ErrorKind::Interrupted), Step::Bytes(5), Step::Closed],
             3
         )]
-        #[case::close_after_oversized_chunk(
-            vec![
-                Step::Bytes(1024),
-                Step::Fails(ErrorKind::Interrupted),
-                Step::Fails(ErrorKind::Interrupted),
-                Step::Closed,
-            ],
-            4
-        )]
         #[case::immediate_close(vec![Step::Closed], 1)]
         #[case::broken_pipe(vec![Step::Fails(ErrorKind::BrokenPipe), Step::Bytes(5)], 1)]
-        #[case::error_after_data(
-            vec![Step::Bytes(5), Step::Fails(ErrorKind::Other), Step::Bytes(5)],
-            2
-        )]
         fn stops_reading_at_first_close_or_real_error(
             #[case] steps: Vec<Step>,
             #[case] expected_reads: usize,

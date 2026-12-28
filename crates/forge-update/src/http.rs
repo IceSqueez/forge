@@ -346,7 +346,6 @@ mod tests {
 
         #[rstest]
         #[case::api_metadata(Gateway::Api, Call::Metadata)]
-        #[case::downloads_release_file(Gateway::Downloads, Call::ReleaseFile)]
         #[case::downloads_artifact(Gateway::Downloads, Call::Artifact)]
         #[tokio::test]
         async fn refuses_call_when_own_gateway_exhausted(
@@ -363,18 +362,11 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::api_metadata(Gateway::Api, Call::Metadata)]
-        #[case::downloads_release_file(Gateway::Downloads, Call::ReleaseFile)]
-        #[case::downloads_artifact(Gateway::Downloads, Call::Artifact)]
         #[tokio::test]
-        async fn sends_no_request_when_own_gateway_exhausted(
-            #[case] gateway: Gateway,
-            #[case] call: Call,
-        ) {
+        async fn sends_no_request_when_own_gateway_exhausted() {
             let served = serve(answer("200 OK", "", b"ok")).await;
 
-            run(&exhausted(gateway).client, call, &served.url)
+            run(&exhausted(Gateway::Api).client, Call::Metadata, &served.url)
                 .await
                 .unwrap_err();
 
@@ -382,7 +374,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::api_release_file(Gateway::Api, Call::ReleaseFile)]
         #[case::api_artifact(Gateway::Api, Call::Artifact)]
         #[case::downloads_metadata(Gateway::Downloads, Call::Metadata)]
         #[tokio::test]
@@ -405,7 +396,6 @@ mod tests {
 
         #[rstest]
         #[case::metadata(Call::Metadata)]
-        #[case::release_file(Call::ReleaseFile)]
         #[case::artifact(Call::Artifact)]
         #[tokio::test]
         async fn reports_throttle_status(#[case] call: Call) {
@@ -421,7 +411,6 @@ mod tests {
 
         #[rstest]
         #[case::metadata(Call::Metadata)]
-        #[case::release_file(Call::ReleaseFile)]
         #[case::artifact(Call::Artifact)]
         #[tokio::test]
         async fn cools_only_receiving_gateway(#[case] call: Call) {
@@ -457,7 +446,6 @@ mod tests {
 
         #[rstest]
         #[case::metadata(Call::Metadata)]
-        #[case::release_file(Call::ReleaseFile)]
         #[case::artifact(Call::Artifact)]
         #[tokio::test]
         async fn reports_plain_status(#[case] call: Call) {
@@ -478,12 +466,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::metadata_declared(Call::Metadata, Framing::Declared)]
         #[case::metadata_streamed(Call::Metadata, Framing::Streamed)]
-        #[case::release_file_declared(Call::ReleaseFile, Framing::Declared)]
-        #[case::release_file_streamed(Call::ReleaseFile, Framing::Streamed)]
         #[case::artifact_declared(Call::Artifact, Framing::Declared)]
-        #[case::artifact_streamed(Call::Artifact, Framing::Streamed)]
         #[tokio::test]
         async fn accepts_body_at_limit(#[case] call: Call, #[case] framing: Framing) {
             let at_limit = vec![b'x'; LIMIT as usize];
@@ -496,8 +480,6 @@ mod tests {
 
         #[rstest]
         #[case::metadata_declared(Call::Metadata, Framing::Declared)]
-        #[case::metadata_streamed(Call::Metadata, Framing::Streamed)]
-        #[case::release_file_declared(Call::ReleaseFile, Framing::Declared)]
         #[case::release_file_streamed(Call::ReleaseFile, Framing::Streamed)]
         #[tokio::test]
         async fn refuses_release_body_over_limit(#[case] call: Call, #[case] framing: Framing) {

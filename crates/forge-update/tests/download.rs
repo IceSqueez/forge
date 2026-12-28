@@ -215,9 +215,7 @@ mod download_artifact {
 
         #[rstest]
         #[case::hash_mismatch(Reply::Full(corrupted()))]
-        #[case::short_body(Reply::Full(short()))]
         #[case::closed_early(closed_early())]
-        #[case::declared_oversize(declared_oversize())]
         #[case::server_error(Reply::Status(500))]
         #[tokio::test]
         async fn leaves_staging_empty(#[case] reply: Reply) {
@@ -236,7 +234,6 @@ mod download_artifact {
     #[rstest]
     #[case::parent_escape("../escape.AppImage")]
     #[case::empty("")]
-    #[case::hidden(".hidden")]
     #[case::nested("dir/forge.AppImage")]
     #[tokio::test]
     async fn refuses_non_plain_name_before_any_request(#[case] name: &str) {

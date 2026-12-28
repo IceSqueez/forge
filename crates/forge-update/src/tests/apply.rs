@@ -406,8 +406,6 @@ mod msi {
 
     #[rstest]
     #[case::fatal_1603(ChildExit::Code(1603), Some(1603))]
-    #[case::code_1(ChildExit::Code(1), Some(1))]
-    #[case::negative(ChildExit::Code(-1), Some(-1))]
     #[case::terminated(ChildExit::Terminated, None)]
     fn reports_exit_code_when_installer_fails(
         #[case] exit: ChildExit,

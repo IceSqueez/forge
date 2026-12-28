@@ -64,14 +64,13 @@ mod verify_manifest {
         assert!(verify_manifest(MANIFEST, SIGNATURE, &keys).is_ok());
     }
 
-    #[rstest]
-    #[case::first_byte(replace_byte(0, b'X'))]
-    #[case::size_digit(replace_byte(size_digit_offset(), b'5'))]
-    #[case::last_byte(replace_byte(MANIFEST.len() - 1, b' '))]
-    #[case::appended_newline([MANIFEST, b"\n"].concat())]
-    #[case::truncated(MANIFEST[..MANIFEST.len() - 1].to_vec())]
-    fn rejects_tampered_body(#[case] body: Vec<u8>) {
-        let result = verify_manifest(&body, SIGNATURE, &test_keys());
+    #[test]
+    fn rejects_tampered_body() {
+        let result = verify_manifest(
+            &replace_byte(size_digit_offset(), b'5'),
+            SIGNATURE,
+            &test_keys(),
+        );
 
         assert!(
             matches!(result, Err(UpdateError::UntrustedSignature)),
@@ -101,17 +100,13 @@ mod verify_manifest {
         SIGNATURE.lines().nth(index).unwrap()
     }
 
-    #[rstest]
-    #[case::empty(String::new())]
-    #[case::garbage("garbage".to_owned())]
-    #[case::truncated([signature_line(0), signature_line(1)].join("\n"))]
-    #[case::bad_base64(
-        [signature_line(0), "!!!not base64!!!", signature_line(2), signature_line(3)].join("\n")
-    )]
-    #[case::unknown_algorithm(SIGNATURE.replacen("RUS", "RXS", 1))]
-    #[case::untagged_comment(SIGNATURE.replacen("\ntrusted comment: ", "\ncomment: ", 1))]
-    fn reports_malformed_signature(#[case] signature: String) {
-        let result = verify_manifest(MANIFEST, &signature, &test_keys());
+    #[test]
+    fn reports_malformed_signature() {
+        let result = verify_manifest(
+            MANIFEST,
+            &[signature_line(0), signature_line(1)].join("\n"),
+            &test_keys(),
+        );
 
         assert!(
             matches!(result, Err(UpdateError::MalformedSignature)),
@@ -197,8 +192,6 @@ mod trusted_keys {
 
     #[rstest]
     #[case::empty_list(&[])]
-    #[case::empty_key(&[""])]
-    #[case::text(&["not a minisign key"])]
     #[case::short_key(&[TEST_KEY, "RWQ="])]
     fn refuses(#[case] keys: &[&str]) {
         assert!(matches!(

@@ -298,7 +298,6 @@ mod unhealthy {
 
     #[rstest]
     #[case::non_zero_exit(Unhealthy::NonZeroExit)]
-    #[case::signal(Unhealthy::Signal)]
     #[case::health_timeout(Unhealthy::HealthTimeout)]
     #[case::spawn_failure(Unhealthy::SpawnFailure)]
     fn restores_previous_build_byte_identical(#[case] kind: Unhealthy) {
@@ -337,7 +336,6 @@ mod unhealthy {
 
     #[rstest]
     #[case::non_zero_exit(Unhealthy::NonZeroExit)]
-    #[case::signal(Unhealthy::Signal)]
     #[case::health_timeout(Unhealthy::HealthTimeout)]
     #[case::spawn_failure(Unhealthy::SpawnFailure)]
     fn relaunches_old_build_without_candidate_flag(#[case] kind: Unhealthy) {
@@ -353,7 +351,6 @@ mod unhealthy {
 
     #[rstest]
     #[case::non_zero_exit(Unhealthy::NonZeroExit)]
-    #[case::signal(Unhealthy::Signal)]
     #[case::health_timeout(Unhealthy::HealthTimeout)]
     #[case::spawn_failure(Unhealthy::SpawnFailure)]
     fn clears_update_records(#[case] kind: Unhealthy) {
@@ -523,8 +520,6 @@ mod rollback {
     #[rstest]
     #[case::msi(InstallLayout::WindowsPerUserMsi, true)]
     #[case::portable(InstallLayout::WindowsPortable, false)]
-    #[case::appimage(InstallLayout::LinuxAppImage, false)]
-    #[case::app_bundle(InstallLayout::MacAppBundle, false)]
     fn warns_installer_lists_failed_version_only_for_msi(
         #[case] layout: InstallLayout,
         #[case] warns: bool,

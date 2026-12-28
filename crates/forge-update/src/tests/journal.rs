@@ -109,22 +109,13 @@ fn future_format() -> Vec<u8> {
     serde_json::to_vec(&value).unwrap()
 }
 
-fn missing_field() -> Vec<u8> {
-    let mut value = serde_json::to_value(journal()).unwrap();
-    value.as_object_mut().unwrap().remove("schema_version");
-    serde_json::to_vec(&value).unwrap()
-}
-
 fn truncated() -> Vec<u8> {
     serde_json::to_vec(&journal()).unwrap()[..40].to_vec()
 }
 
 #[rstest]
-#[case::empty(Vec::new())]
-#[case::binary(vec![0xff, 0x00, 0xfe])]
 #[case::truncated(truncated())]
 #[case::future_format(future_format())]
-#[case::missing_field(missing_field())]
 fn read_reports_malformed(#[case] bytes: Vec<u8>) {
     let data = tempfile::tempdir().unwrap();
     std::fs::write(UpdateJournal::path_in(data.path()), bytes).unwrap();

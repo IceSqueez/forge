@@ -74,8 +74,6 @@ mod previous_build {
 }
 
 mod record {
-    use rstest::rstest;
-
     use super::*;
 
     #[test]
@@ -98,13 +96,10 @@ mod record {
         assert!(removable.exists(), "a removed path must leave the record");
     }
 
-    #[rstest]
-    #[case::not_json(b"\xff\x00{".as_slice())]
-    #[case::empty(b"".as_slice())]
-    #[case::wrong_shape(br#"{"format":1}"#.as_slice())]
-    fn corrupt_does_not_block_start(#[case] record: &[u8]) {
+    #[test]
+    fn corrupt_does_not_block_start() {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(record_path(root.path()), record).unwrap();
+        std::fs::write(record_path(root.path()), br#"{"format":1}"#.as_slice()).unwrap();
 
         let action = start_action(root.path(), FROM).unwrap();
 

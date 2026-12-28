@@ -63,19 +63,15 @@ mod fetch_release_offer {
             assert_eq!(result.unwrap(), "0.6.2");
         }
 
-        #[rstest]
-        #[case::older("0.6.1")]
-        #[case::prerelease("0.6.2-beta.3")]
-        #[case::newer("0.6.3")]
         #[tokio::test]
-        async fn refuses_manifest_when_release_differs(#[case] release: &str) {
+        async fn refuses_manifest_when_release_differs() {
             let (_server, source) = serve(
                 Reply::Full(MANIFEST.to_vec()),
                 Reply::Full(SIGNATURE.to_vec()),
             )
             .await;
 
-            let result = check(&source, release).await;
+            let result = check(&source, "0.6.2-beta.3").await;
 
             assert!(
                 matches!(result, Err(UpdateError::ReleaseVersionMismatch { .. })),

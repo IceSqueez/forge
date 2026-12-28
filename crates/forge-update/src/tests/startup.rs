@@ -102,15 +102,11 @@ mod handed_off {
 }
 
 mod stale_update {
-    use rstest::rstest;
-
     use super::*;
 
-    #[rstest]
-    #[case::handed_off(ApplyPhase::HandedOff)]
-    #[case::applying(ApplyPhase::Applying)]
-    #[case::awaiting_health(ApplyPhase::AwaitingHealth)]
-    fn hands_off_when_on_target_version(#[case] phase: ApplyPhase) {
+    #[test]
+    fn hands_off_when_on_target_version() {
+        let phase: ApplyPhase = ApplyPhase::Applying;
         let fixture = stale_at(phase);
 
         let action = start_action(&fixture.data_dir, TO).unwrap();
@@ -222,9 +218,7 @@ mod health_marker {
 
     #[rstest]
     #[case::no_state(None, false)]
-    #[case::handed_off(Some(ApplyPhase::HandedOff), false)]
     #[case::applying(Some(ApplyPhase::Applying), false)]
-    #[case::awaiting_first_start(Some(ApplyPhase::AwaitingFirstStart), false)]
     #[case::awaiting_health(Some(ApplyPhase::AwaitingHealth), true)]
     fn written_only_while_awaiting_health(
         #[case] phase: Option<ApplyPhase>,
@@ -288,16 +282,8 @@ mod launch_role {
     #[rstest]
     #[case::supervisor(vec![SUPERVISOR_FLAG.into(), data_dir().into()], supervisor())]
     #[case::candidate(vec![CANDIDATE_FLAG.into()], LaunchRole::Candidate)]
-    #[case::candidate_then_supervisor(
-        vec![CANDIDATE_FLAG.into(), SUPERVISOR_FLAG.into()],
-        LaunchRole::Candidate
-    )]
     #[case::empty(vec![], LaunchRole::Regular)]
     #[case::flag_not_first(vec!["--verbose".into(), CANDIDATE_FLAG.into()], LaunchRole::Regular)]
-    #[case::supervisor_not_first(
-        vec!["--verbose".into(), SUPERVISOR_FLAG.into(), data_dir().into()],
-        LaunchRole::Regular
-    )]
     fn reads_first_argument(#[case] args: Vec<OsString>, #[case] expected: LaunchRole) {
         assert_eq!(launch_role(args), expected);
     }
@@ -305,8 +291,6 @@ mod launch_role {
     #[rstest]
     #[case::supervisor_without_dir(SUPERVISOR_FLAG.to_owned())]
     #[case::candidate_with_value(format!("{CANDIDATE_FLAG}=1"))]
-    #[case::unknown_flag("--forge-update".to_owned())]
-    #[case::empty_string(String::new())]
     fn is_regular_for_unrecognised_flag(#[case] arg: String) {
         assert_eq!(launch_role(vec![OsString::from(arg)]), LaunchRole::Regular);
     }

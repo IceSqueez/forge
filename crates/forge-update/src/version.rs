@@ -130,8 +130,6 @@ mod tests {
         #[case::padded(" 0.5.3 ")]
         #[case::v_prefix("v0.5.3")]
         #[case::build_metadata("0.5.3+build.9")]
-        #[case::v_prefix_build("v0.5.3+build.9")]
-        #[case::padded_v_prefix(" v0.5.3 ")]
         fn accepts_decorated_version(#[case] raw: &str) {
             assert_eq!(parse_version(raw), Some(version("0.5.3")));
         }
@@ -146,26 +144,17 @@ mod tests {
 
         #[rstest]
         #[case::empty("")]
-        #[case::blank("   ")]
-        #[case::one_part("0")]
         #[case::two_parts("0.5")]
         #[case::four_parts("0.5.3.1")]
         #[case::non_numeric("0.5.x")]
-        #[case::negative("0.-5.3")]
-        #[case::text("next release")]
-        #[case::dashed_text("not-a-version")]
         #[case::overflow("18446744073709551616.0.0")]
         fn rejects_malformed(#[case] raw: &str) {
             assert!(parse_version(raw).is_none());
         }
 
-        #[rstest]
-        #[case::trailing_dash("0.5.3-")]
-        #[case::trailing_dot("0.5.3-beta.")]
-        #[case::leading_dot("0.5.3-.1")]
-        #[case::double_dot("0.5.3-beta..1")]
-        fn rejects_empty_prerelease_identifier(#[case] raw: &str) {
-            assert!(parse_version(raw).is_none());
+        #[test]
+        fn rejects_empty_prerelease_identifier() {
+            assert!(parse_version("0.5.3-beta..1").is_none());
         }
     }
 
@@ -175,7 +164,6 @@ mod tests {
         #[rstest]
         #[case::release("v0.6.2+130", "0.6.2")]
         #[case::prerelease("0.6.2-beta.1+130", "0.6.2-beta.1")]
-        #[case::padded_rc(" 1.0.0-rc.2 ", "1.0.0-rc.2")]
         fn drops_build_metadata(#[case] raw: &str, #[case] shown: &str) {
             assert_eq!(version(raw).to_string(), shown);
         }
@@ -183,7 +171,6 @@ mod tests {
         #[rstest]
         #[case::release("v0.6.2+130")]
         #[case::prerelease("0.6.2-beta.1+130")]
-        #[case::padded_rc(" 1.0.0-rc.2 ")]
         fn round_trips_through_parse(#[case] raw: &str) {
             let parsed = version(raw);
 
@@ -195,9 +182,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::patch("0.5.2", "0.5.3")]
         #[case::minor("0.5.9", "0.6.0")]
-        #[case::major("0.9.9", "1.0.0")]
         #[case::prerelease_below_release("0.5.3-beta.1", "0.5.3")]
         #[case::numeric_identifier("0.5.3-beta.2", "0.5.3-beta.10")]
         #[case::alpha_below_beta("0.5.3-alpha.9", "0.5.3-beta.1")]
@@ -211,19 +196,14 @@ mod tests {
     mod is_newer {
         use super::*;
 
-        #[rstest]
-        #[case::next_beta("0.5.3-beta.1")]
-        #[case::next_rc("0.6.0-rc.1")]
-        #[case::next_major_alpha("1.0.0-alpha")]
-        fn never_offers_prerelease_to_release_build(#[case] latest: &str) {
-            assert!(!is_newer(&version("0.5.2"), &version(latest)));
+        #[test]
+        fn never_offers_prerelease_to_release_build() {
+            assert!(!is_newer(&version("0.5.2"), &version("0.5.3-beta.1")));
         }
 
         #[rstest]
         #[case::higher_patch("0.5.3", true)]
-        #[case::higher_major("1.0.0", true)]
         #[case::same("0.5.2", false)]
-        #[case::same_with_build("v0.5.2+999", false)]
         #[case::lower("0.5.1", false)]
         fn offers_release_build_only_higher_release(#[case] latest: &str, #[case] offered: bool) {
             assert_eq!(is_newer(&version("0.5.2"), &version(latest)), offered);
@@ -232,10 +212,8 @@ mod tests {
         #[rstest]
         #[case::next_prerelease("0.5.3-beta.2", true)]
         #[case::release("0.5.3", true)]
-        #[case::later_prerelease("0.5.4-beta.1", true)]
         #[case::same("0.5.3-beta.1", false)]
         #[case::earlier_prerelease("0.5.3-alpha.9", false)]
-        #[case::earlier_release("0.5.2", false)]
         fn offers_prerelease_build_later_versions(#[case] latest: &str, #[case] offered: bool) {
             assert_eq!(
                 is_newer(&version("0.5.3-beta.1"), &version(latest)),

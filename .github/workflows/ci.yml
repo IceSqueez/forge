@@ -63,7 +63,7 @@ jobs:
 
   doc:
     name: doc
-    if: "${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && startsWith(github.event.head_commit.message, 'chore(release): ')) }}"
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -142,7 +142,8 @@ jobs:
 
   cache:
     name: cache (${{ matrix.os }})
-    if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    needs: lint
+    if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -174,7 +175,7 @@ jobs:
     name: test (${{ matrix.os }}, ${{ matrix.partition }}/2)
     needs: lint
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

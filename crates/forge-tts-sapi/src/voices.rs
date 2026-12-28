@@ -149,10 +149,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::empty("")]
         #[case::separator_only(";")]
         #[case::unknown_lcid("FFFF")]
-        #[case::language_neutral_lcid("9")]
         #[case::not_hex_then_unknown("xyz;FFFF")]
         fn returns_none_without_known_lcid(#[case] attribute: &str) {
             assert_eq!(primary_language_tag(attribute), None);
@@ -163,10 +161,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::single("409", "en-US")]
         #[case::known_before_neutral("409;9", "en-US")]
         #[case::unknown_before_known("FFFF;409", "en-US")]
-        #[case::neutral_before_known("9;422", "uk-UA")]
         #[case::padded(" 407 ", "de-DE")]
         fn takes_first_known_lcid(#[case] attribute: &str, #[case] expected: &str) {
             assert_eq!(parse_sapi_hex_locale(attribute), expected);

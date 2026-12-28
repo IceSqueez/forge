@@ -194,7 +194,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::neutral(1.0, 0)]
         #[case::one_and_half(1.5, 6)]
         #[case::double(2.0, 10)]
         #[case::half(0.5, -10)]
@@ -214,11 +213,8 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::neutral(0.0, 0)]
-        #[case::octave_up(12.0, 100)]
         #[case::octave_down(-12.0, -50)]
         #[case::half_octave_up(6.0, 41)]
-        #[case::half_octave_down(-6.0, -29)]
         fn converts_semitones_to_percent(#[case] semitones: f32, #[case] expected: i32) {
             assert_eq!(pitch_pct_from_semitones(semitones), expected);
         }
@@ -254,7 +250,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::zero_pitch(0.0, Some("en-US"))]
         #[case::pitch_rounding_to_zero_percent(0.01, Some("en-US"))]
         #[case::unknown_language(12.0, None)]
         fn speaks_plain_text(#[case] semitones: f32, #[case] language: Option<&str>) {

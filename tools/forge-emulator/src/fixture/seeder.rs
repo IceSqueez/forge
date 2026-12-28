@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use forge_discord::DISCORD_CRED_PREFIX;
 use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_twitch::TWITCH_CREDENTIAL_ID;
 use forge_platform_twitch::vocabulary::trigger_ids::CHAT_COMMAND;
 use forge_registry::{COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY};
 use forge_server::ServerSettings;
@@ -13,8 +13,8 @@ use forge_storage::{
 };
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
-    Action, ActionId, ExecutionMode, OAuthToken, Queue, QueueId, SubActionStep, TriggerConfig,
-    TriggerInstance, TriggerInstanceId, Variant,
+    Action, ActionId, ExecutionMode, Queue, QueueId, SubActionStep, TriggerConfig, TriggerInstance,
+    TriggerInstanceId, Variant,
 };
 
 use super::data_dir::{DATA_DIR_VARIABLE, ForgeDataDir, KEY_FILE_VARIABLE};
@@ -395,14 +395,22 @@ async fn seed_twitch_account(
     provider: &dyn DataProvider,
     account: &TwitchAccount,
 ) -> Result<SeededTwitch, EmulatorError> {
-    let credential = StoredCredential {
-        access_token: OAuthToken::new(account.access_token.clone()),
-        refresh_token: None,
-        user_id: account.user_id.clone(),
-        login: account.login.clone(),
-        expires_at: Some(SystemTime::now() + TWITCH_TOKEN_LIFETIME),
-    };
-    store_credential(provider.credentials_repo().as_ref(), &credential)
+    let expires_at_unix = (SystemTime::now() + TWITCH_TOKEN_LIFETIME)
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(|e| EmulatorError::Storage {
+            reason: e.to_string(),
+        })?
+        .as_secs();
+    let credential = serde_json::json!({
+        "access_token": account.access_token,
+        "user_id": account.user_id,
+        "login": account.login,
+        "expires_at_unix": expires_at_unix,
+    })
+    .to_string();
+    provider
+        .credentials_repo()
+        .store(&CredentialId::new(TWITCH_CREDENTIAL_ID), &credential)
         .await
         .map_err(storage_error)?;
     Ok(SeededTwitch {

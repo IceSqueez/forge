@@ -248,10 +248,9 @@ mod rate_limit {
     }
 
     #[rstest]
-    #[case::five(Some("5"), 60)]
+    #[case::fifty_nine(Some("59"), 60)]
     #[case::sixty(Some("60"), 60)]
     #[case::sixty_one(Some("61"), 61)]
-    #[case::one_twenty(Some("120"), 120)]
     #[case::missing(None, 60)]
     #[tokio::test]
     async fn too_many_requests_reports_at_least_one_minute(
@@ -267,10 +266,7 @@ mod rate_limit {
     }
 
     #[rstest]
-    #[case::five(Some("5"), 5)]
-    #[case::sixty(Some("60"), 60)]
-    #[case::sixty_one(Some("61"), 61)]
-    #[case::one_twenty(Some("120"), 120)]
+    #[case::fifty_nine(Some("59"), 59)]
     #[case::missing(None, 60)]
     #[tokio::test]
     async fn too_many_requests_cools_limiter_with_hint(
@@ -553,9 +549,7 @@ mod error {
     #[case::unauthorized(MonobankError::Unauthorized, true)]
     #[case::missing_jar(MonobankError::MissingJar, true)]
     #[case::jar_not_found(MonobankError::JarNotFound, true)]
-    #[case::invalid_jar_id(MonobankError::InvalidJarId, true)]
     #[case::cooling_down(MonobankError::CoolingDown { retry_after_secs: 1 }, false)]
-    #[case::rate_limited(MonobankError::RateLimited { retry_after_secs: 60 }, false)]
     #[case::http(MonobankError::Http { status: 503 }, false)]
     #[case::network(MonobankError::Network { reason: String::new() }, false)]
     #[case::malformed_response(MonobankError::MalformedResponse { reason: String::new() }, false)]

@@ -1,7 +1,6 @@
 mod support;
 
 use forge_test_support::log_capture::{CapturedLine, LogRecording};
-use rstest::rstest;
 use serde_json::json;
 use support::{Bank, Harness, JAR, TOKEN, now_unix, top_up};
 use tracing::Level;
@@ -29,15 +28,20 @@ async fn logs_record_skipped_transaction_id() {
     assert!(lines.iter().any(|line| line.mentions("BAD")), "{lines:?}");
 }
 
-#[rstest]
-#[case::token(TOKEN)]
-#[case::accepted_donor("donor GOOD")]
-#[case::accepted_comment("comment GOOD")]
-#[case::rejected_donor("donor BAD")]
-#[case::rejected_comment("comment BAD")]
 #[tokio::test]
-async fn logs_omit_secret(#[case] secret: &str) {
+async fn logs_omit_secret() {
     let lines = lines_after_rejected_and_accepted_top_up().await;
 
-    assert!(lines.iter().all(|line| !line.mentions(secret)), "{lines:?}");
+    let leaked: Vec<&str> = [
+        TOKEN,
+        "donor GOOD",
+        "comment GOOD",
+        "donor BAD",
+        "comment BAD",
+    ]
+    .into_iter()
+    .filter(|secret| lines.iter().any(|line| line.mentions(secret)))
+    .collect();
+
+    assert!(leaked.is_empty(), "{leaked:?} in {lines:?}");
 }

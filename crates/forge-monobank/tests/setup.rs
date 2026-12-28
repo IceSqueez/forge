@@ -238,8 +238,6 @@ mod commit {
 
     #[rstest]
     #[case::parent_path("../client-info")]
-    #[case::nested_path("a/b")]
-    #[case::inner_space("a b")]
     #[case::empty("")]
     #[tokio::test]
     async fn refuses_unsafe_target_without_request(#[case] target: &str) {

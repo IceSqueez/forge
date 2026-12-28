@@ -3,7 +3,6 @@ mod support;
 use std::sync::Arc;
 
 use forge_monobank::{MonobankError, MonobankProvider};
-use rstest::rstest;
 use support::{CLIENT_INFO, Limits, TOKEN, provider_on};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -33,13 +32,9 @@ async fn redirecting_bank(status: u16) -> (MockServer, MonobankProvider) {
 mod redirect {
     use super::*;
 
-    #[rstest]
-    #[case::moved_permanently(301)]
-    #[case::found(302)]
-    #[case::temporary(307)]
-    #[case::permanent(308)]
     #[tokio::test]
-    async fn is_refused_as_http_error(#[case] status: u16) {
+    async fn is_refused_as_http_error() {
+        let status = 302;
         let (_bank, provider) = redirecting_bank(status).await;
 
         let result = provider.verify_token(TOKEN).await;

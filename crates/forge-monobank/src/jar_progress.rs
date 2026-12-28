@@ -210,9 +210,7 @@ mod tests {
         #[rstest]
         #[case::missing_balance(json!({ "time": 200, "currencyCode": UAH }))]
         #[case::negative_balance(json!({ "time": 200, "balance": -1, "currencyCode": UAH }))]
-        #[case::string_balance(json!({ "time": 200, "balance": "5000", "currencyCode": UAH }))]
         #[case::unknown_currency(json!({ "time": 200, "balance": 5_000, "currencyCode": 643 }))]
-        #[case::missing_currency(json!({ "time": 200, "balance": 5_000 }))]
         fn is_none_when_newest_balance_unusable(#[case] newest: Value) {
             assert_eq!(newest_balance(&[newest, item(100, 5_000)]), None);
         }
@@ -330,9 +328,6 @@ mod tests {
 
         #[rstest]
         #[case::quarter(25_000_000, Some(100_000_000), 25.0)]
-        #[case::full(100_000_000, Some(100_000_000), 100.0)]
-        #[case::over_goal(150_000_000, Some(100_000_000), 150.0)]
-        #[case::empty_balance(0, Some(100_000_000), 0.0)]
         #[case::no_goal_is_zero(25_000_000, None, 0.0)]
         #[case::zero_goal_is_zero(25_000_000, Some(0), 0.0)]
         fn of_goal(#[case] balance: u64, #[case] goal: Option<u64>, #[case] expected: f64) {

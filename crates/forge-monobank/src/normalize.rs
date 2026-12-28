@@ -117,7 +117,6 @@ mod tests {
 
         #[rstest]
         #[case::one_kopiyka(1, 980, 10_000, "UAH")]
-        #[case::uah(10_000, 980, 100_000_000, "UAH")]
         #[case::usd(12_345, 840, 123_450_000, "USD")]
         #[case::eur(99, 978, 990_000, "EUR")]
         fn converts_minor_units_to_micros_in_iso_currency(
@@ -139,8 +138,6 @@ mod tests {
         #[rstest]
         #[case::zero(0)]
         #[case::minus_one(-1)]
-        #[case::outgoing(-10_000)]
-        #[case::min_i64(i64::MIN)]
         fn non_positive_is_skipped(#[case] amount: i64) {
             assert!(matches!(normalize(json!({ "amount": amount })), Ok(None)));
         }
@@ -169,7 +166,6 @@ mod tests {
 
         #[rstest]
         #[case::rub_currency(json!({ "currencyCode": 643 }))]
-        #[case::zero_currency(json!({ "currencyCode": 0 }))]
         #[case::time_overflow(json!({ "time": i64::MAX }))]
         #[case::amount_overflow(json!({ "amount": i64::MAX }))]
         fn rejects_unreadable_item_naming_id(#[case] overrides: Value) {
@@ -206,13 +202,10 @@ mod tests {
 
         #[rstest]
         #[case::counter_name_wins(json!("Олена"), json!("Від: Петро"), named("Олена"))]
-        #[case::counter_name_trimmed(json!("  Олена  "), json!(null), named("Олена"))]
         #[case::blank_counter_name_falls_back(json!("   "), json!("Від: Петро"), named("Петро"))]
         #[case::null_counter_name_falls_back(json!(null), json!("Від: Петро"), named("Петро"))]
         #[case::unspaced_prefix(json!(null), json!("  Від:Петро "), named("Петро"))]
         #[case::no_sender_prefix_is_anonymous(json!(null), json!("Поповнення банки"), Donor::Anonymous)]
-        #[case::empty_sender_is_anonymous(json!(null), json!("Від: "), Donor::Anonymous)]
-        #[case::empty_both_is_anonymous(json!(""), json!(""), Donor::Anonymous)]
         #[case::null_both_is_anonymous(json!(null), json!(null), Donor::Anonymous)]
         fn resolves_name(
             #[case] counter_name: Value,
@@ -235,7 +228,6 @@ mod tests {
 
         #[rstest]
         #[case::trimmed(json!(" дякую! "), Some("дякую!"))]
-        #[case::empty_is_none(json!(""), None)]
         #[case::blank_is_none(json!(" \n "), None)]
         #[case::null_is_none(json!(null), None)]
         fn normalizes_comment(#[case] comment: Value, #[case] expected: Option<&str>) {

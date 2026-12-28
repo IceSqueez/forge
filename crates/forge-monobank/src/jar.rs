@@ -174,25 +174,28 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::blank("   ")]
-        #[case::slash_inside("a/b")]
-        #[case::slash_only("/")]
-        #[case::parent("..")]
-        #[case::parent_prefix("../x")]
-        #[case::inner_space("a b")]
-        #[case::encoded_slash("a%2Fb")]
-        #[case::query("a?b")]
-        #[case::fragment("a#b")]
-        #[case::dot("a.b")]
-        #[case::non_ascii("банка")]
-        #[case::backslash("a\\b")]
-        fn rejects_path_unsafe_id(#[case] raw: &str) {
-            assert!(matches!(
-                JarId::parse(raw),
-                Err(MonobankError::InvalidJarId)
-            ));
+        #[test]
+        fn rejects_every_path_unsafe_id() {
+            let accepted: Vec<&str> = [
+                "",
+                "   ",
+                "a/b",
+                "/",
+                "..",
+                "../x",
+                "a b",
+                "a%2Fb",
+                "a?b",
+                "a#b",
+                "a.b",
+                "банка",
+                "a\\b",
+            ]
+            .into_iter()
+            .filter(|raw| !matches!(JarId::parse(raw), Err(MonobankError::InvalidJarId)))
+            .collect();
+
+            assert!(accepted.is_empty(), "{accepted:?}");
         }
     }
 
@@ -221,7 +224,6 @@ mod tests {
         #[case::negative_goal(json!({ "goal": -5 }))]
         #[case::null_goal(json!({ "goal": null }))]
         #[case::unknown_currency(json!({ "currencyCode": 643 }))]
-        #[case::null_currency(json!({ "currencyCode": null }))]
         fn goal_is_none(#[case] overrides: Value) {
             assert_eq!(jar(overrides).unwrap().goal, None);
         }

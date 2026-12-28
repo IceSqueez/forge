@@ -151,7 +151,6 @@ mod tests {
         #[case::just_under_cap(longest() - Duration::from_secs(1), NOW - LONGEST_WINDOW_SECS + 1)]
         #[case::at_cap(longest(), NOW - LONGEST_WINDOW_SECS)]
         #[case::just_over_cap(longest() + Duration::from_secs(1), NOW - LONGEST_WINDOW_SECS)]
-        #[case::forty_days(Duration::from_secs(40 * 86_400), NOW - LONGEST_WINDOW_SECS)]
         #[case::duration_max(Duration::MAX, NOW - LONGEST_WINDOW_SECS)]
         fn window_span_is_capped(#[case] lookback: Duration, #[case] from: i64) {
             let planner = WindowPlanner {

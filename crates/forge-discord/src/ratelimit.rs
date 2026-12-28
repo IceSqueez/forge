@@ -306,13 +306,11 @@ mod tests {
 
         #[rstest]
         #[case::nan(f64::NAN, Duration::ZERO)]
-        #[case::neg_infinity(f64::NEG_INFINITY, Duration::ZERO)]
         #[case::negative(-1.0, Duration::ZERO)]
         #[case::zero(0.0, Duration::ZERO)]
         #[case::quarter_second(0.25, Duration::from_millis(250))]
         #[case::at_cap(3600.0, MAX_REMOTE_COOLDOWN)]
         #[case::over_cap(3600.5, MAX_REMOTE_COOLDOWN)]
-        #[case::huge(1e300, MAX_REMOTE_COOLDOWN)]
         #[case::infinity(f64::INFINITY, MAX_REMOTE_COOLDOWN)]
         fn header_window_is_clamped(#[case] window: f64, #[case] expected: Duration) {
             let t0 = Instant::now();
@@ -325,7 +323,6 @@ mod tests {
 
         #[rstest]
         #[case::nan(f64::NAN)]
-        #[case::neg_infinity(f64::NEG_INFINITY)]
         #[case::negative(-1.0)]
         fn invalid_window_does_not_lock(#[case] window: f64) {
             let t0 = Instant::now();

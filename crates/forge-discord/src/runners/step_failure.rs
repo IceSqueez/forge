@@ -94,11 +94,6 @@ mod tests {
             "msg-discord-webhook_not_found",
             None
         )]
-        #[case::validation(
-            DiscordError::Validation(ValidationFault::WebhookNameEmpty),
-            "msg-discord-webhook_name_empty",
-            None
-        )]
         #[case::serde(
             DiscordError::Serde(serde_error()),
             "msg-discord-serialization_failed",

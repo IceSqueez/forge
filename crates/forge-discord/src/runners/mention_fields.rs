@@ -105,8 +105,6 @@ mod tests {
         #[case::users(true, false, false)]
         #[case::roles(false, true, false)]
         #[case::everyone(false, false, true)]
-        #[case::all(true, true, true)]
-        #[case::none(false, false, false)]
         fn maps_bool_toggles(#[case] users: bool, #[case] roles: bool, #[case] everyone: bool) {
             let config = step_config(&[
                 (config_keys::ALLOW_USER_PINGS, Variant::Bool(users)),

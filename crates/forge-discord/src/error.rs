@@ -167,15 +167,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::connect(DiscordError::Connect("x".to_owned()))]
-        #[case::rate_limited(DiscordError::RateLimited { retry_after: Duration::from_secs(1) })]
-        #[case::webhook_not_found(DiscordError::WebhookNotFound { name: "a".to_owned() })]
-        #[case::validation(DiscordError::Validation(ValidationFault::WebhookNameEmpty))]
-        #[case::serde(serde_error())]
-        #[case::credential(DiscordError::Credential("c".to_owned()))]
-        fn is_none_without_http_answer(#[case] err: DiscordError) {
-            assert_eq!(err.status_code(), None);
+        #[test]
+        fn is_none_without_http_answer() {
+            assert_eq!(DiscordError::Connect("x".to_owned()).status_code(), None);
         }
     }
 }

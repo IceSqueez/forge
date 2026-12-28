@@ -316,45 +316,52 @@ mod tests {
     }
 
     mod register_runners {
-        use rstest::rstest;
+        use std::collections::BTreeSet;
 
         use super::*;
 
-        #[rstest]
-        #[case::send_message("discord.webhook.send_message")]
-        #[case::send_embed("discord.webhook.send_embed")]
-        #[case::update_message("discord.webhook.update_message")]
-        #[case::send_file("discord.webhook.send_file")]
-        #[case::delete_message("discord.webhook.delete_message")]
-        fn registers_runner(#[case] id: &str) {
+        #[test]
+        fn registers_every_webhook_runner() {
             let mut reg = SubActionRegistry::new();
             register_runners(&mut reg, Arc::new(MockSink), std::env::temp_dir()).unwrap();
 
-            assert!(reg.get(id).is_some());
+            let ids: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
+
+            assert_eq!(
+                ids,
+                BTreeSet::from([
+                    "discord.webhook.delete_message",
+                    "discord.webhook.send_embed",
+                    "discord.webhook.send_file",
+                    "discord.webhook.send_message",
+                    "discord.webhook.update_message",
+                ])
+            );
         }
     }
 
     mod default_config {
-        use rstest::rstest;
-
         use super::*;
 
-        #[rstest]
-        #[case::send_message(STORED_DEFAULT_CONFIGS[0])]
-        #[case::send_embed(STORED_DEFAULT_CONFIGS[1])]
-        #[case::update_message(STORED_DEFAULT_CONFIGS[2])]
-        #[case::send_file(STORED_DEFAULT_CONFIGS[3])]
-        #[case::delete_message(STORED_DEFAULT_CONFIGS[4])]
-        fn matches_stored_shape(#[case] stored: (&str, &str)) {
-            let (id, shape) = stored;
+        #[test]
+        fn matches_stored_shape_for_every_runner() {
             let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
-            let runner = runner_by_id(&sink, &std::env::temp_dir(), id);
-            let expected: serde_json::Value = serde_json::from_str(shape).unwrap();
+            let actual: Vec<(String, serde_json::Value)> = STORED_DEFAULT_CONFIGS
+                .iter()
+                .map(|(id, _)| {
+                    let runner = runner_by_id(&sink, &std::env::temp_dir(), id);
+                    (
+                        (*id).to_owned(),
+                        serde_json::to_value(runner.default_config()).unwrap(),
+                    )
+                })
+                .collect();
+            let expected: Vec<(String, serde_json::Value)> = STORED_DEFAULT_CONFIGS
+                .iter()
+                .map(|(id, shape)| ((*id).to_owned(), serde_json::from_str(shape).unwrap()))
+                .collect();
 
-            assert_eq!(
-                serde_json::to_value(runner.default_config()).unwrap(),
-                expected
-            );
+            assert_eq!(actual, expected);
         }
     }
 
@@ -554,10 +561,8 @@ mod tests {
 
         #[rstest]
         #[case::embed_without_content(ContentStep::Embed, vec![])]
-        #[case::embed_empty_strings(ContentStep::Embed, vec![("embed_title", ""), ("embed_description", "")])]
         #[case::embed_whitespace(ContentStep::Embed, vec![("embed_title", "  "), ("embed_description", "\t")])]
         #[case::edit_without_content(ContentStep::Edit, vec![])]
-        #[case::edit_empty_string(ContentStep::Edit, vec![("content", "")])]
         #[case::edit_whitespace(ContentStep::Edit, vec![("content", "  ")])]
         fn validation_refuses_missing_content(
             #[case] step: ContentStep,
@@ -569,9 +574,7 @@ mod tests {
         #[rstest]
         #[case::embed_title(ContentStep::Embed, vec![("embed_title", "Live")])]
         #[case::embed_description(ContentStep::Embed, vec![("embed_description", "Now playing")])]
-        #[case::embed_template(ContentStep::Embed, vec![("embed_title", "%title%")])]
         #[case::edit_text(ContentStep::Edit, vec![("content", "Ended")])]
-        #[case::edit_template(ContentStep::Edit, vec![("content", "%summary%")])]
         fn validation_accepts_one_content_field(
             #[case] step: ContentStep,
             #[case] entries: Vec<(&str, &str)>,

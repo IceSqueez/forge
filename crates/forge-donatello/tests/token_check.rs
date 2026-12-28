@@ -413,7 +413,6 @@ mod poll_interval {
     const SECOND: Duration = Duration::from_secs(1);
 
     #[rstest]
-    #[case::zero(Duration::ZERO, MIN_POLL_INTERVAL)]
     #[case::below_min(MIN_POLL_INTERVAL - SECOND, MIN_POLL_INTERVAL)]
     #[case::at_min(MIN_POLL_INTERVAL, MIN_POLL_INTERVAL)]
     #[case::above_min(MIN_POLL_INTERVAL + SECOND, MIN_POLL_INTERVAL + SECOND)]

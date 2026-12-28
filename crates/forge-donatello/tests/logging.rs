@@ -1,7 +1,6 @@
 mod support;
 
 use forge_test_support::log_capture::{CapturedLine, LogRecording};
-use rstest::rstest;
 use serde_json::json;
 use support::{Harness, Order, donate};
 use tracing::Level;
@@ -29,14 +28,14 @@ async fn logs_record_skipped_donation_id() {
     assert!(lines.iter().any(|line| line.mentions("BAD")), "{lines:?}");
 }
 
-#[rstest]
-#[case::good_donor("donor GOOD")]
-#[case::good_message("message GOOD")]
-#[case::rejected_donor("donor BAD")]
-#[case::rejected_message("message BAD")]
 #[tokio::test]
-async fn logs_omit_donor_data(#[case] pii: &str) {
+async fn logs_omit_donor_data() {
     let lines = lines_after_good_and_rejected_donation().await;
 
-    assert!(lines.iter().all(|line| !line.mentions(pii)), "{lines:?}");
+    let leaked: Vec<&str> = ["donor GOOD", "message GOOD", "donor BAD", "message BAD"]
+        .into_iter()
+        .filter(|pii| lines.iter().any(|line| line.mentions(pii)))
+        .collect();
+
+    assert!(leaked.is_empty(), "{leaked:?} in {lines:?}");
 }

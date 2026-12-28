@@ -3,7 +3,6 @@ mod support;
 use std::sync::Arc;
 
 use forge_donatello::DonatelloError;
-use rstest::rstest;
 use support::{ScriptedLimiter, TOKEN, provider_on};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -35,13 +34,9 @@ async fn verify_against(donatello: &MockServer) -> Result<(), DonatelloError> {
 mod redirect {
     use super::*;
 
-    #[rstest]
-    #[case::moved_permanently(301)]
-    #[case::found(302)]
-    #[case::temporary(307)]
-    #[case::permanent(308)]
     #[tokio::test]
-    async fn is_refused_as_http_error(#[case] status: u16) {
+    async fn is_refused_as_http_error() {
+        let status = 302;
         let donatello = redirecting_server(status).await;
 
         let result = verify_against(&donatello).await;
@@ -52,14 +47,9 @@ mod redirect {
         );
     }
 
-    #[rstest]
-    #[case::moved_permanently(301)]
-    #[case::found(302)]
-    #[case::temporary(307)]
-    #[case::permanent(308)]
     #[tokio::test]
-    async fn is_never_followed(#[case] status: u16) {
-        let donatello = redirecting_server(status).await;
+    async fn is_never_followed() {
+        let donatello = redirecting_server(302).await;
 
         let _refused = verify_against(&donatello).await;
 

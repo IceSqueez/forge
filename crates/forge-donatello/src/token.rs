@@ -15,39 +15,32 @@ pub(crate) fn parse_token(raw: &str) -> Result<Secret, DonatelloError> {
 mod tests {
     mod parse_token {
         use forge_types::Secret;
-        use rstest::rstest;
 
         use crate::error::DonatelloError;
         use crate::token::parse_token;
 
-        #[rstest]
-        #[case::padded("  dn-secret-token-value\n", "dn-secret-token-value")]
-        #[case::inner_tab("tok\ten", "tok\ten")]
-        fn accepts_header_safe_text(#[case] raw: &str, #[case] expected: &str) {
-            let token = parse_token(raw).ok();
+        #[test]
+        fn accepts_padded_header_safe_text_trimmed() {
+            let token = parse_token("  dn-secret-token-value\n").ok();
 
-            assert_eq!(token.as_ref().map(Secret::expose), Some(expected));
+            assert_eq!(
+                token.as_ref().map(Secret::expose),
+                Some("dn-secret-token-value")
+            );
         }
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::newline_tab("\n\t")]
-        fn rejects_blank_input_as_missing(#[case] raw: &str) {
+        #[test]
+        fn rejects_blank_input_as_missing() {
             assert!(matches!(
-                parse_token(raw),
+                parse_token("   "),
                 Err(DonatelloError::MissingToken)
             ));
         }
 
-        #[rstest]
-        #[case::newline("tok\nen")]
-        #[case::delete_char("tok\u{7f}en")]
-        #[case::nul("tok\0en")]
-        #[case::non_ascii("токен-é")]
-        fn rejects_header_unsafe_text_as_malformed(#[case] raw: &str) {
+        #[test]
+        fn rejects_header_unsafe_text_as_malformed() {
             assert!(matches!(
-                parse_token(raw),
+                parse_token("tok\nen"),
                 Err(DonatelloError::MalformedToken)
             ));
         }

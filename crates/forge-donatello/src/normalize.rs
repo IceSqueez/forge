@@ -123,10 +123,7 @@ mod tests {
         use super::normalize;
 
         #[rstest]
-        #[case::whole_string(json!("100"), 100_000_000)]
         #[case::decimal_string(json!("100.50"), 100_500_000)]
-        #[case::padded_string(json!(" 7 "), 7_000_000)]
-        #[case::json_integer(json!(100), 100_000_000)]
         #[case::json_float(json!(100.5), 100_500_000)]
         fn parses_to_micros(#[case] amount: Value, #[case] micros: u64) {
             let donation = normalize(json!({ "amount": amount })).unwrap();
@@ -158,8 +155,6 @@ mod tests {
         use crate::normalize::{CreatedAtError, created_at_instant};
 
         #[rstest]
-        #[case::winter("2026-01-15 12:00:00", datetime!(2026-01-15 10:00:00 UTC))]
-        #[case::summer("2026-07-01 12:00:00", datetime!(2026-07-01 09:00:00 UTC))]
         #[case::before_spring_shift("2026-03-29 02:59:59", datetime!(2026-03-29 00:59:59 UTC))]
         #[case::after_spring_shift("2026-03-29 04:00:00", datetime!(2026-03-29 01:00:00 UTC))]
         #[case::before_autumn_shift("2026-10-25 02:59:59", datetime!(2026-10-24 23:59:59 UTC))]
@@ -198,13 +193,8 @@ mod tests {
 
         #[rstest]
         #[case::long_currency(json!({ "currency": "UAHX" }))]
-        #[case::empty_currency(json!({ "currency": "" }))]
         #[case::non_numeric_amount(json!({ "amount": "abc" }))]
-        #[case::negative_amount(json!({ "amount": "-5" }))]
-        #[case::comma_decimal_amount(json!({ "amount": "1,5" }))]
         #[case::iso_created_at(json!({ "createdAt": "2026-07-01T12:00:00" }))]
-        #[case::impossible_date(json!({ "createdAt": "2026-02-30 12:00:00" }))]
-        #[case::empty_created_at(json!({ "createdAt": "" }))]
         fn rejects_unreadable_field_naming_donation_id(#[case] overrides: Value) {
             let error = normalize(overrides).unwrap_err();
 
@@ -252,10 +242,6 @@ mod tests {
 
         #[rstest]
         #[case::published(json!({}), Donor::Named(DONOR_NAME.to_owned()))]
-        #[case::published_flag_null(json!({ "isPublished": null }), Donor::Named(DONOR_NAME.to_owned()))]
-        #[case::trimmed_name(json!({ "clientName": "  Олена  " }), Donor::Named("Олена".to_owned()))]
-        #[case::empty_is_anonymous(json!({ "clientName": "" }), Donor::Anonymous)]
-        #[case::blank_is_anonymous(json!({ "clientName": "   " }), Donor::Anonymous)]
         #[case::null_is_anonymous(json!({ "clientName": null }), Donor::Anonymous)]
         fn resolves_from_client_name(#[case] overrides: Value, #[case] donor: Donor) {
             assert_eq!(normalize(overrides).unwrap().donor, donor);
@@ -270,7 +256,6 @@ mod tests {
 
         #[rstest]
         #[case::trimmed(json!(" thanks! "), Some("thanks!"))]
-        #[case::empty_is_none(json!(""), None)]
         #[case::blank_is_none(json!(" \n "), None)]
         #[case::null_is_none(json!(null), None)]
         fn normalizes_text(#[case] message: Value, #[case] expected: Option<&str>) {

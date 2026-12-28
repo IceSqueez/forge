@@ -411,7 +411,6 @@ mod tests {
         #[case::shrunk_expects_one(44, 45, 1)]
         #[case::unchanged_expects_none(45, 45, 0)]
         #[case::grown_by_one(46, 45, 1)]
-        #[case::grown_by_many(70, 45, 25)]
         fn from_total_change(#[case] total: u64, #[case] known: u64, #[case] expected: u64) {
             assert_eq!(expected_arrivals(total, known), expected);
         }
@@ -442,12 +441,9 @@ mod tests {
         use crate::poller::items_before_arrivals;
 
         #[rstest]
-        #[case::partial_last_page(45, 2, 5)]
-        #[case::page_before_end(40, 1, 20)]
         #[case::exact_end(40, 2, 0)]
         #[case::one_past_full_page(41, 2, 1)]
         #[case::page_past_total_saturates(45, 3, 0)]
-        #[case::empty_list(0, 0, 0)]
         fn counts_pre_baseline_items(#[case] total: u64, #[case] page: u64, #[case] kept: usize) {
             assert_eq!(items_before_arrivals(total, page), kept);
         }

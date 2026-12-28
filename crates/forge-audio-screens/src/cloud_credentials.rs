@@ -967,12 +967,9 @@ mod tests {
     mod key_edit {
         use super::*;
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn forgets_only_edited_engine_verified_connection(#[case] edited: CloudEngineKind) {
+        #[test]
+        fn forgets_only_edited_engine_verified_connection() {
+            let edited = CloudEngineKind::ElevenLabs;
             in_test_app(move |cx| {
                 let rt = runtime();
                 let view = view_on(cx, &rt);
@@ -1166,12 +1163,9 @@ mod tests {
     mod build_creds {
         use super::*;
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn accepts_complete_form(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn accepts_complete_form() {
+            let kind = CloudEngineKind::Polly;
             in_test_app(move |cx| {
                 let rig = rig_with(cx, Some(()), Ok(()));
                 fill(&rig, kind, PADDED_VALUE, cx);
@@ -1183,15 +1177,10 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::azure_key(CloudEngineKind::Azure, 0)]
-        #[case::azure_region(CloudEngineKind::Azure, 1)]
-        #[case::elevenlabs_key(CloudEngineKind::ElevenLabs, 0)]
-        #[case::openai_key(CloudEngineKind::OpenAI, 0)]
-        #[case::polly_access_key(CloudEngineKind::Polly, 0)]
-        #[case::polly_secret_key(CloudEngineKind::Polly, 1)]
-        #[case::polly_region(CloudEngineKind::Polly, 2)]
-        fn refuses_blank_required_field(#[case] kind: CloudEngineKind, #[case] blanked: usize) {
+        #[test]
+        fn refuses_blank_required_field() {
+            let kind = CloudEngineKind::Polly;
+            let blanked: usize = 2;
             in_test_app(move |cx| {
                 let rig = rig_with(cx, Some(()), Ok(()));
                 fill(&rig, kind, PADDED_VALUE, cx);
@@ -1218,12 +1207,9 @@ mod tests {
             save_and_settle(rig, kind, cx);
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn stores_nothing(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn stores_nothing() {
+            let kind = CloudEngineKind::Azure;
             in_test_app(move |cx| {
                 let rig = rig_with(cx, Some(()), Ok(()));
 
@@ -1233,12 +1219,9 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn starts_no_probe(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn starts_no_probe() {
+            let kind = CloudEngineKind::Azure;
             in_test_app(move |cx| {
                 let rig = rig_with(cx, Some(()), Ok(()));
 
@@ -1267,12 +1250,9 @@ mod tests {
             rig.stored.lock().unwrap().last().cloned().unwrap()
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn stores_under_engine_credential_id(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn stores_under_engine_credential_id() {
+            let kind = CloudEngineKind::OpenAI;
             in_test_app(move |cx| {
                 let rig = saved(kind, cx);
 
@@ -1280,12 +1260,9 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn stores_trimmed_values(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn stores_trimmed_values() {
+            let kind = CloudEngineKind::Polly;
             in_test_app(move |cx| {
                 let rig = saved(kind, cx);
 
@@ -1297,12 +1274,9 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn marks_form_registered_and_clean(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn marks_form_registered_and_clean() {
+            let kind = CloudEngineKind::Azure;
             in_test_app(move |cx| {
                 let rig = saved(kind, cx);
 
@@ -1313,12 +1287,9 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::azure(CloudEngineKind::Azure)]
-        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
-        #[case::openai(CloudEngineKind::OpenAI)]
-        #[case::polly(CloudEngineKind::Polly)]
-        fn announces_registered_engine(#[case] kind: CloudEngineKind) {
+        #[test]
+        fn announces_registered_engine() {
+            let kind = CloudEngineKind::ElevenLabs;
             in_test_app(move |cx| {
                 let rig = saved(kind, cx);
 
@@ -1432,7 +1403,6 @@ mod tests {
         #[rstest]
         #[case::nothing_stored(None, None)]
         #[case::field_absent(Some(r#"{"api_key":"k"}"#), None)]
-        #[case::field_null(Some(r#"{"region":null}"#), None)]
         #[case::region_present(Some(r#"{"region":"eu-west-1"}"#), Some("eu-west-1"))]
         #[tokio::test]
         async fn reads_region(

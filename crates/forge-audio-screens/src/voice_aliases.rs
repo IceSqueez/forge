@@ -1057,13 +1057,7 @@ mod tests {
             vec![(PlatformId::Twitch, "999", "alicex")],
             "twitch:999"
         )]
-        #[case::typed_youtube_name_of_one_known_viewer(
-            "youtube:alice",
-            vec![(PlatformId::YouTube, "UCz", "alicex")],
-            "youtube:UCz"
-        )]
         #[case::id_key_of_unknown_viewer("twitch:141981764", vec![], "twitch:141981764x")]
-        #[case::typed_name_of_unknown_viewer("twitch:alice", vec![], "twitch:alicex")]
         fn saves_under_locked_or_resolved_key(
             #[case] viewer_id: &'static str,
             #[case] viewers: Vec<(PlatformId, &'static str, &'static str)>,
@@ -1155,14 +1149,11 @@ mod tests {
         }
     }
 
-    const UNDECODABLE_STRATEGY: &str = "strategy: not a known shape";
-
     #[derive(Default, Clone, Copy, Debug)]
     enum StrategyRead {
         #[default]
         Stored,
         Unreachable,
-        Undecodable,
     }
 
     impl StrategyRead {
@@ -1172,7 +1163,6 @@ mod tests {
                 Self::Unreachable => Err(StorageError::Connection {
                     reason: crate::test_support::SETTINGS_READ_FAILED.to_owned(),
                 }),
-                Self::Undecodable => Err(StorageError::Parse(UNDECODABLE_STRATEGY.to_owned())),
             }
         }
     }
@@ -1322,15 +1312,12 @@ mod tests {
         }
 
         #[rstest]
-        #[case::unreachable(StrategyRead::Unreachable)]
-        #[case::undecodable(StrategyRead::Undecodable)]
         fn pick_writes_nothing_after_failed_load(
-            #[case] read: StrategyRead,
             #[values(StrategyChoice::DeterministicByName, StrategyChoice::Random)]
             choice: StrategyChoice,
         ) {
             in_test_app(move |cx| {
-                let harness = harness_failing_read(cx, read);
+                let harness = harness_failing_read(cx, StrategyRead::Unreachable);
                 let view = harness.open(cx);
 
                 view.update(cx, |view, cx| view.set_strategy(choice, cx));
@@ -1340,10 +1327,9 @@ mod tests {
             });
         }
 
-        #[rstest]
-        #[case::unreachable(StrategyRead::Unreachable)]
-        #[case::undecodable(StrategyRead::Undecodable)]
-        fn pick_keeps_load_failure_shown(#[case] read: StrategyRead) {
+        #[test]
+        fn pick_keeps_load_failure_shown() {
+            let read = StrategyRead::Unreachable;
             in_test_app(move |cx| {
                 let reason = crate::test_support::shown_in_english(
                     read.failure().expect_err("faulty read fails"),

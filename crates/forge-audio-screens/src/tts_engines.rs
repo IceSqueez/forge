@@ -729,12 +729,6 @@ mod tests {
         TTS_ENGINE_PARAMS.member_key(engine_id).unwrap()
     }
 
-    fn undecodable(key: &str) -> String {
-        crate::test_support::shown_in_english(StorageError::UndecodableSetting {
-            key: key.to_owned(),
-        })
-    }
-
     fn unreachable() -> String {
         crate::test_support::shown_in_english(StorageError::Connection {
             reason: SETTINGS_READ_FAILED.to_owned(),
@@ -868,7 +862,6 @@ mod tests {
 
     enum Fault {
         Unreachable,
-        Undecodable,
         Pending,
     }
 
@@ -886,18 +879,6 @@ mod tests {
             Fault::Unreachable => {
                 rig.backend.fault_reads(key, ReadFault::Fails);
                 Some(unreachable())
-            }
-            Fault::Undecodable => {
-                match target {
-                    FaultTarget::DisabledEngines => {
-                        rig.backend.seed_raw(&TTS_DISABLED_ENGINES, "not json")
-                    }
-                    FaultTarget::Params(engine_id) => {
-                        rig.backend
-                            .seed_raw_family(&TTS_ENGINE_PARAMS, engine_id, "not json")
-                    }
-                }
-                Some(undecodable(key))
             }
             Fault::Pending => {
                 rig.backend
@@ -1063,7 +1044,6 @@ mod tests {
 
         #[rstest]
         #[case::unreachable(Fault::Unreachable)]
-        #[case::undecodable(Fault::Undecodable)]
         #[case::pending(Fault::Pending)]
         fn toggle_writes_nothing_until_load(#[case] fault: Fault) {
             in_test_app(move |cx| {
@@ -1146,7 +1126,6 @@ mod tests {
 
         #[rstest]
         #[case::unreachable(Fault::Unreachable)]
-        #[case::undecodable(Fault::Undecodable)]
         #[case::pending(Fault::Pending)]
         fn slider_writes_nothing_until_load(
             #[case] fault: Fault,

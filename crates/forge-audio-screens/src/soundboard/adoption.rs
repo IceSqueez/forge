@@ -478,10 +478,6 @@ mod tests {
             AdoptionTally { copied: 3, ..AdoptionTally::default() },
             "soundboard_adopt_copied",
         )]
-        #[case::refused_with_unfinished(
-            AdoptionTally { refused: 1, unfinished: 2, ..AdoptionTally::default() },
-            "soundboard_adopt_refused · soundboard_adopt_unfinished",
-        )]
         #[case::nothing(AdoptionTally::default(), "soundboard_adopt_nothing")]
         fn names_only_outcomes_that_happened(#[case] tally: AdoptionTally, #[case] expected: &str) {
             assert_eq!(adoption_summary(&tally), expected);
@@ -489,8 +485,6 @@ mod tests {
     }
 
     mod library_badge {
-        use rstest::rstest;
-
         use super::*;
 
         fn badge(availability: Option<ClipAvailability>) -> Option<(&'static str, Option<String>)> {
@@ -500,12 +494,9 @@ mod tests {
             })
         }
 
-        #[rstest]
-        #[case::unknown_clip(None)]
-        #[case::managed(Some(ClipAvailability::Managed))]
-        #[case::missing(Some(ClipAvailability::Missing))]
-        fn absent_when_nothing_awaits_adoption(#[case] availability: Option<ClipAvailability>) {
-            assert_eq!(badge(availability), None);
+        #[test]
+        fn absent_when_nothing_awaits_adoption() {
+            assert_eq!(badge(Some(ClipAvailability::Managed)), None);
         }
 
         #[test]

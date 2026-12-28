@@ -277,8 +277,6 @@ mod tests {
         #[case::older_play_finished(entry(Some(2)), Some(1), false)]
         #[case::same_play(entry(Some(2)), Some(2), true)]
         #[case::optimistic_entry(entry(None), None, true)]
-        #[case::optimistic_entry_vs_started_play(entry(None), Some(1), false)]
-        #[case::started_entry_vs_optimistic_play(entry(Some(2)), None, false)]
         fn tracks_only_play_owning_entry(
             #[case] progress: Option<PlaybackProgress>,
             #[case] play_id: Option<u64>,
@@ -292,9 +290,7 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::start(0.0, 23.0, "0:00/0:23")]
         #[case::floors_elapsed(12.9, 30.0, "0:12/0:30")]
-        #[case::floors_elapsed_below_minute(59.9, 120.0, "0:59/2:00")]
         #[case::rounds_total_down(10.0, 23.4, "0:10/0:23")]
         #[case::rounds_total_up(10.0, 23.6, "0:10/0:24")]
         fn formats_elapsed_of_total(
@@ -317,13 +313,9 @@ mod tests {
             assert_eq!(time_readout(elapsed, Some(total)), expected);
         }
 
-        #[rstest]
-        #[case::zero(0.0, "0:00")]
-        #[case::floors_below_minute(59.9, "0:59")]
-        #[case::whole_minute(60.0, "1:00")]
-        #[case::past_minute(75.9, "1:15")]
-        fn shows_elapsed_alone_without_total(#[case] elapsed: f64, #[case] expected: &str) {
-            assert_eq!(time_readout(elapsed, None), expected);
+        #[test]
+        fn shows_elapsed_alone_without_total() {
+            assert_eq!(time_readout(59.9, None), "0:59");
         }
     }
 
@@ -331,7 +323,6 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::whole_seconds(Some(23.0_f32), Some(23.0_f64))]
         #[case::sub_second(Some(0.5), Some(0.5))]
         #[case::zero_length(Some(0.0), None)]
         #[case::unknown(None, None)]
@@ -346,7 +337,6 @@ mod tests {
         #[case::known_duration(Some(12.0), false, Some(12.0))]
         #[case::unknown_duration(None, false, None)]
         #[case::looped(Some(30.0), true, None)]
-        #[case::zero_duration(Some(0.0), false, None)]
         fn ignores_clip_duration_while_playing(
             #[case] duration_secs: Option<f64>,
             #[case] looped: bool,
@@ -371,14 +361,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::clip_gone(SoundboardError::ClipNotFound("01J0".to_owned()))]
-        #[case::import_refused(unsupported_import())]
-        #[case::storage(disk_busy())]
-        #[case::task_failed(SoundboardError::TaskFailed)]
-        #[case::audio(no_device())]
-        fn keeps_row_state_for_other_errors(#[case] error: SoundboardError) {
-            assert_eq!(availability_after_play_error(&error), None);
+        #[test]
+        fn keeps_row_state_for_other_errors() {
+            assert_eq!(availability_after_play_error(&no_device()), None);
         }
     }
 

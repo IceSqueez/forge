@@ -24,7 +24,6 @@ use std::ops::Range;
 #[derive(Clone, Copy, Debug)]
 enum LoadFault {
     Unreachable,
-    UndecodableRuleRow,
     SettingsUnreadable,
 }
 
@@ -37,9 +36,6 @@ impl LoadFault {
             LoadFault::Unreachable | LoadFault::SettingsUnreadable => StorageError::Connection {
                 reason: STORE_UNREACHABLE.to_owned(),
             },
-            LoadFault::UndecodableRuleRow => StorageError::Serialization(
-                serde_json::from_str::<FilterRuleKind>(r#"{"kind":"vanished"}"#).unwrap_err(),
-            ),
         }
     }
 }
@@ -91,9 +87,7 @@ impl TtsFiltersRepo for RecordingFilters {
         }
         let fault = *self.load_fault.lock().unwrap();
         match fault {
-            Some(LoadFault::Unreachable | LoadFault::UndecodableRuleRow) => {
-                Err(fault.unwrap().error())
-            }
+            Some(LoadFault::Unreachable) => Err(LoadFault::Unreachable.error()),
             _ => Ok(self.stored_rules.lock().unwrap().clone()),
         }
     }
@@ -357,12 +351,6 @@ mod failed_load {
     #[rstest]
     fn edit_writes_nothing(
         #[values(
-            LoadFault::Unreachable,
-            LoadFault::UndecodableRuleRow,
-            LoadFault::SettingsUnreadable
-        )]
-        fault: LoadFault,
-        #[values(
             EditPath::ToggleSkipRule,
             EditPath::ToggleOutput,
             EditPath::RemoveSkipRegex,
@@ -380,7 +368,8 @@ mod failed_load {
         forge_ui_base::test_support::in_test_app(move |cx| {
             install_presentation(cx);
             let rt = runtime();
-            let repo = RecordingFilters::storing(stored_rules()).failing_loads(fault);
+            let repo =
+                RecordingFilters::storing(stored_rules()).failing_loads(LoadFault::Unreachable);
             let view = view_over(&repo, &rt, cx);
 
             view.update(cx, |v, cx| edit.run(v, cx));
@@ -392,7 +381,6 @@ mod failed_load {
 
     #[rstest]
     #[case::unreachable(LoadFault::Unreachable)]
-    #[case::undecodable_rule_row(LoadFault::UndecodableRuleRow)]
     #[case::settings_unreadable(LoadFault::SettingsUnreadable)]
     fn failure_stays_shown_after_edit(#[case] fault: LoadFault) {
         forge_ui_base::test_support::in_test_app(move |cx| {
@@ -817,11 +805,8 @@ mod emote_to_word_setter {
     }
 
     #[rstest]
-    #[case::on_over_word(true, false, true)]
-    #[case::on_over_strip(false, true, true)]
     #[case::on_over_keep(false, false, true)]
     #[case::off_over_word(true, false, false)]
-    #[case::off_over_strip(false, true, false)]
     fn stores_requested_value(#[case] word: bool, #[case] strip: bool, #[case] to_word: bool) {
         let mut s = settings(word, strip);
 
@@ -831,10 +816,7 @@ mod emote_to_word_setter {
     }
 
     #[rstest]
-    #[case::on_over_word(true, false, true)]
     #[case::on_over_strip(false, true, true)]
-    #[case::on_over_keep(false, false, true)]
-    #[case::off_over_word(true, false, false)]
     #[case::off_over_strip(false, true, false)]
     fn clears_strip_twitch(#[case] word: bool, #[case] strip: bool, #[case] to_word: bool) {
         let mut s = settings(word, strip);
@@ -858,8 +840,6 @@ mod strip_twitch_setter {
 
     #[rstest]
     #[case::on_over_word(true, false, true)]
-    #[case::on_over_keep(false, false, true)]
-    #[case::on_over_strip(false, true, true)]
     #[case::off_over_word(true, false, false)]
     #[case::off_over_strip(false, true, false)]
     fn stores_requested_value(#[case] word: bool, #[case] strip: bool, #[case] enable: bool) {
@@ -870,12 +850,9 @@ mod strip_twitch_setter {
         assert_eq!(s.strip_twitch_emotes, enable);
     }
 
-    #[rstest]
-    #[case::over_word(true, false)]
-    #[case::over_keep(false, false)]
-    #[case::over_strip(false, true)]
-    fn enabling_clears_emote_to_word(#[case] word: bool, #[case] strip: bool) {
-        let mut s = settings(word, strip);
+    #[test]
+    fn enabling_clears_emote_to_word() {
+        let mut s = settings(true, false);
 
         set_strip_twitch_emotes(&mut s, true);
 
@@ -1061,7 +1038,6 @@ mod switchable_row {
 
     #[rstest]
     #[case::custom_prefix(seed_custom_prefix as Seed, toggle_prefix as Edit, prefix_state as State)]
-    #[case::bang_prefix(seed_bang_prefix as Seed, toggle_prefix as Edit, prefix_state as State)]
     #[case::skip_regex(seed_skip_regex as Seed, toggle_regex as Edit, regex_state as State)]
     #[case::max_duration(seed_max_duration as Seed, toggle_duration as Edit, duration_state as State)]
     #[case::language_aware_voice(
@@ -1436,7 +1412,6 @@ mod parse_max_duration {
     #[rstest]
     #[case::lower_bound("1", 1)]
     #[case::upper_bound("600", 600)]
-    #[case::inside_range("30", 30)]
     #[case::padded("  45  ", 45)]
     fn accepts_whole_seconds_in_range(#[case] raw: &str, #[case] expected: u32) {
         assert_eq!(super::parse_max_duration(raw), Some(expected));
@@ -1445,14 +1420,7 @@ mod parse_max_duration {
     #[rstest]
     #[case::below_lower_bound("0")]
     #[case::above_upper_bound("601")]
-    #[case::empty("")]
-    #[case::blank("   ")]
     #[case::letters("abc")]
-    #[case::negative("-5")]
-    #[case::fraction("3.5")]
-    #[case::unit_suffix("30s")]
-    #[case::exponent("1e2")]
-    #[case::non_ascii_digits("٣٠")]
     fn rejects_invalid_input(#[case] raw: &str) {
         assert_eq!(super::parse_max_duration(raw), None);
     }

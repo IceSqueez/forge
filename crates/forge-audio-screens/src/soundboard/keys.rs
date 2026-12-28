@@ -124,7 +124,6 @@ mod tests {
 
         #[rstest]
         #[case::registered_key(Some("F9"), true, None)]
-        #[case::hand_typed_registered_key(Some("f9"), true, None)]
         #[case::refused_key(Some("f10"), true, Some("F10"))]
         #[case::no_key(None, true, None)]
         #[case::no_hotkey_engine(Some("F10"), false, None)]

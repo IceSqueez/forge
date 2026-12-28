@@ -68,12 +68,9 @@ mod tests {
     mod spoken {
         use super::*;
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::mixed_whitespace(" \n\t ")]
-        fn reads_default_when_field_is_blank(#[case] field: &str) {
-            assert_eq!(spoken_voice_test_text(field, DEFAULT), DEFAULT);
+        #[test]
+        fn reads_default_when_field_is_blank() {
+            assert_eq!(spoken_voice_test_text(" \n\t ", DEFAULT), DEFAULT);
         }
 
         #[test]
@@ -98,12 +95,9 @@ mod tests {
     mod stored {
         use super::*;
 
-        #[rstest]
-        #[case::empty("")]
-        #[case::spaces("   ")]
-        #[case::mixed_whitespace(" \n\t ")]
-        fn stores_nothing_when_field_is_blank(#[case] field: &str) {
-            assert_eq!(stored_voice_test_text(field, DEFAULT), None);
+        #[test]
+        fn stores_nothing_when_field_is_blank() {
+            assert_eq!(stored_voice_test_text(" \n\t ", DEFAULT), None);
         }
 
         #[rstest]

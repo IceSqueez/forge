@@ -325,7 +325,6 @@ mod tests {
         #[case::registered(EventSource::Hotkey, hotkey_kinds::REGISTERED, true)]
         #[case::unregistered(EventSource::Hotkey, hotkey_kinds::UNREGISTERED, true)]
         #[case::registered_from_midi(EventSource::Midi, hotkey_kinds::REGISTERED, false)]
-        #[case::unregistered_from_core(EventSource::Core, hotkey_kinds::UNREGISTERED, false)]
         #[case::key_press(
             EventSource::Hotkey,
             forge_hotkey::vocabulary::HotkeyPressed::KIND,

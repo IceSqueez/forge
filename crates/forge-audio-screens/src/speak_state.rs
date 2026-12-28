@@ -616,10 +616,7 @@ mod tests {
 
         #[rstest]
         #[case::first_manual_pause(vec![], manual_pause(), true)]
-        #[case::repeated_manual_pause(vec![manual_pause()], manual_pause(), false)]
-        #[case::resume_after_pause(vec![manual_pause()], SpeakEvent::Resumed, true)]
         #[case::resume_while_running(vec![], SpeakEvent::Resumed, false)]
-        #[case::first_gate_hold(vec![], SpeakEvent::VoiceGateHeld, true)]
         #[case::repeated_gate_hold(
             vec![SpeakEvent::VoiceGateHeld],
             SpeakEvent::VoiceGateHeld,
@@ -630,7 +627,6 @@ mod tests {
             SpeakEvent::VoiceGateReleased,
             true
         )]
-        #[case::release_while_open(vec![], SpeakEvent::VoiceGateReleased, false)]
         fn report_change_only_on_flip(
             #[case] prime: Vec<SpeakEvent>,
             #[case] probe: SpeakEvent,

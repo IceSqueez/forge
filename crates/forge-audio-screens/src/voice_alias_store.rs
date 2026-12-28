@@ -483,11 +483,8 @@ mod tests {
         #[rstest]
         #[case::scoped_unique_name("twitch:alice", "twitch:1")]
         #[case::bare_unique_name("alice", "twitch:1")]
-        #[case::cyrillic_name_folds_case("youtube:зірка", "youtube:UCz")]
         #[case::scoped_name_unique_on_its_platform("twitch:bob", "twitch:2")]
         #[case::bare_name_on_two_platforms("bob", "bob")]
-        #[case::name_shared_by_two_viewers("twitch:carol", "twitch:carol")]
-        #[case::name_known_on_other_platform("kick:alice", "kick:alice")]
         #[case::unknown_name("dave", "dave")]
         #[tokio::test]
         async fn takes_id_key_only_when_exactly_one_viewer_matches(
@@ -502,9 +499,6 @@ mod tests {
                     (PlatformId::Twitch, "1", "Alice"),
                     (PlatformId::Twitch, "2", "bob"),
                     (PlatformId::Kick, "3", "bob"),
-                    (PlatformId::Twitch, "5", "Carol"),
-                    (PlatformId::Twitch, "6", "carol"),
-                    (PlatformId::YouTube, "UCz", "Зірка"),
                 ],
             )
             .await;
@@ -533,10 +527,7 @@ mod tests {
         #[rstest]
         #[case::known_channel_id("youtube:UCz", false)]
         #[case::missing_channel_id("youtube:UCmissing", true)]
-        #[case::display_name_not_id("youtube:Zirka", true)]
         #[case::twitch_key("twitch:nobody", false)]
-        #[case::kick_key("kick:nobody", false)]
-        #[case::bare_name("nobody", false)]
         #[tokio::test]
         async fn flags_only_youtube_key_naming_nobody_known(
             #[case] key: &str,

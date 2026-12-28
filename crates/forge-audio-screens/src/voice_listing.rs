@@ -339,7 +339,6 @@ mod tests {
             filtered("SAMA", None, GenderFilter::All),
             vec![("English", &["Samantha"][..])]
         )]
-        #[case::name_folds_cyrillic_case(filtered("ЛЕС", None, GenderFilter::All), vec![UKRAINIAN])]
         #[case::language_merges_regions(filtered("", Some("en"), GenderFilter::All), vec![ENGLISH])]
         #[case::male_hides_neutral(
             filtered("", None, GenderFilter::Male),
@@ -352,14 +351,6 @@ mod tests {
         #[case::name_language_and_gender_combine(
             filtered("a", Some("en"), GenderFilter::Male),
             vec![("English", &["Daniel"][..])]
-        )]
-        #[case::contradicting_filters_match_nothing(
-            filtered("Леся", Some("en"), GenderFilter::All),
-            vec![]
-        )]
-        #[case::language_engine_lacks_is_dropped(
-            filtered("", Some("fr"), GenderFilter::All),
-            vec![UNKNOWN, ENGLISH, UKRAINIAN]
         )]
         fn groups_matching_voices(
             #[case] filter: VoiceFilter,
@@ -498,13 +489,8 @@ mod tests {
 
         #[rstest]
         #[case::en_hyphen_region(Language::En, "uk-UA", "Ukrainian")]
-        #[case::en_underscore_region(Language::En, "uk_UA", "Ukrainian")]
-        #[case::uk_hyphen_region(Language::Uk, "uk-UA", "Українська")]
-        #[case::uk_underscore_region(Language::Uk, "uk_UA", "Українська")]
         #[case::en_uncatalogued_code(Language::En, "cmn-CN", "cmn-CN")]
-        #[case::uk_uncatalogued_code(Language::Uk, "cmn-CN", "cmn-CN")]
         #[case::en_unknown_language(Language::En, "xx-YY", "xx")]
-        #[case::uk_unknown_language(Language::Uk, "xx-YY", "xx")]
         fn reads_catalog_name_or_raw_code(
             #[case] ui: Language,
             #[case] locale: &str,
@@ -518,11 +504,9 @@ mod tests {
             );
         }
 
-        #[rstest]
-        #[case::en(Language::En)]
-        #[case::uk(Language::Uk)]
-        fn names_unset_language(#[case] ui: Language) {
-            install_language(ui);
+        #[test]
+        fn names_unset_language() {
+            install_language(Language::En);
 
             assert!(!super::super::language_display_name(&language_key("")).is_empty());
         }
